@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Still frames from a job, for reviewing a finished video after build/frames is gone.
 //   p2v frames <job> [--at S[,S...]] [--scene N|id] [--every S] [--all] [--exact] [--out DIR]
+// <job> may be a short: <id>/shorts/<slug>.
 // Default: decode the frames from build/<job>.mp4 with ffmpeg. Fast, but the MP4 is lossy H.264, so are the stills.
 // --exact: re-render just those frames from scenes.js in headless Chromium (lossless PNG, via render.mjs --frames).
 //   It uses the current scenes.js and engine, so it also shows edits made since the MP4 was rendered.
@@ -17,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { jobsDir, resolveFfmpeg, run, mediaSeconds, formatFrameSpec, FRAMES_TOLERANCE, jobFormat } from './lib.mjs';
+import { jobsDir, resolveFfmpeg, run, mediaSeconds, formatFrameSpec, FRAMES_TOLERANCE, jobFormat, JOB_REF_RE, outBase } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FPS = 30;   // default; main() passes the job's own rate (script.json "format")
@@ -108,9 +109,9 @@ export function decodeFrames(ffmpeg, mp4, frames, dir, ext, { maxRuns = 40, fps 
 function main(argv) {
   const job = argv[0];
   if (!job || job.startsWith('--')) { console.error(USAGE); return 2; }
-  if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(job)) { console.error(`not a job id: ${job}`); return 2; }
+  if (!JOB_REF_RE.test(job)) { console.error(`not a job id: ${job}`); return 2; }
   let o; try { o = parseArgs(argv.slice(1)); } catch (e) { console.error(e.message); return 2; }
-  const B = path.join(jobsDir(ROOT), job, 'build'), mp4 = path.join(B, `${job}.mp4`), timingFile = path.join(B, 'timing.json');
+  const B = path.join(jobsDir(ROOT), job, 'build'), mp4 = path.join(B, `${outBase(job)}.mp4`), timingFile = path.join(B, 'timing.json');
   const timing = fs.existsSync(timingFile) ? JSON.parse(fs.readFileSync(timingFile, 'utf8')) : null;
   const outDir = path.resolve(o.out || path.join(B, 'frames_extract'));
   let fps; try { fps = jobFormat(ROOT, job).fps; } catch (e) { console.error(e.message); return 2; }

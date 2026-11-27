@@ -37,16 +37,19 @@ need_tools() {
 }
 need_job() {
   [ -n "${1:-}" ] || { echo "usage: p2v $CMD <job>"; exit 2; }
-  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || { echo "p2v: '$1' is not a job id (letters, digits, . _ - only)"; exit 2; }
+  # a job id, or a short of a job: <id>/shorts/<slug> (same rule as JOB_REF_RE in scripts/lib.mjs)
+  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*(/shorts/[a-z0-9][a-z0-9-]{0,39})?$ ]] || { echo "p2v: '$1' is not a job id (letters, digits, . _ - only)"; exit 2; }
   seed_job "$1"
   [ -d "$P2V_JOBS/$1" ] || { echo "p2v: no job '$1' in $P2V_JOBS (run: p2v fetch <arxiv link> first)"; exit 2; }
 }
 # Bundled example jobs (2610.30340, _smoke, _smoke_ko) ship inside the skill folder.
 # Copy one into the work dir the first time it is used, so builds never write into the skill folder.
+# A bundled short (jobs/_smoke/shorts/demo) is seeded after its job, also into a copy made before shorts existed.
 seed_job() {
-  local j="$1"
+  local j="$1" top="${1%%/*}"
+  [ "$top" = "$j" ] || seed_job "$top"
   [ -d "$P2V_JOBS/$j" ] || [ ! -d "$ROOT/jobs/$j" ] && return 0
-  mkdir -p "$P2V_JOBS" && cp -R "$ROOT/jobs/$j" "$P2V_JOBS/$j" && rm -rf "$P2V_JOBS/$j/build"
+  mkdir -p "$(dirname "$P2V_JOBS/$j")" && cp -R "$ROOT/jobs/$j" "$P2V_JOBS/$j" && rm -rf "$P2V_JOBS/$j/build" "$P2V_JOBS/$j"/shorts/*/build
 }
 
 # macOS: files downloaded by a quarantine-aware parent (some sandboxes, GUI apps) carry com.apple.quarantine,

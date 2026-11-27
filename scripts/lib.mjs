@@ -21,6 +21,23 @@ export const workDir = root => process.env.P2V_HOME ? expand(process.env.P2V_HOM
   : under(root, path.join(HOME, '.claude')) ? path.join(HOME, 'paper2video') : root;
 export const jobsDir = root => process.env.P2V_JOBS ? expand(process.env.P2V_JOBS) : path.join(workDir(root), 'jobs');
 export const videosDir = root => process.env.P2V_OUT ? expand(process.env.P2V_OUT) : path.join(workDir(root), 'videos');
+// Job references. A job is "<id>" (jobs/<id>/). A short of that job is the nested folder "<id>/shorts/<slug>"
+// (jobs/<id>/shorts/<slug>/): it has its own script.json, scenes.js and build/, so tts, render, mux, frames and clean
+// treat it like any job. The id rule is the one p2v always had; a slug is lowercase letters, digits and dashes.
+const JOB_ID = '[A-Za-z0-9_][A-Za-z0-9_.-]*', SLUG = '[a-z0-9][a-z0-9-]{0,39}';
+export const SLUG_RE = new RegExp(`^${SLUG}$`);
+export const JOB_REF_RE = new RegExp(`^(${JOB_ID})(?:/shorts/(${SLUG}))?$`);
+export function parseRef(ref) { const m = JOB_REF_RE.exec(String(ref ?? '')); return m ? { ref: m[0], id: m[1], slug: m[2] || null } : null; }
+export const shortRef = (id, slug) => `${id}/shorts/${slug}`;
+// File name stem of a job's MP4 in its build folder: "<id>", or "<id>_<slug>" for a short.
+export function outBase(ref) { const r = parseRef(ref); return r && r.slug ? `${r.id}_${r.slug}` : String(ref); }
+export const mp4Path = (jobs, ref) => path.join(jobs, ref, 'build', `${outBase(ref)}.mp4`);
+// Every job folder under `jobs`, each followed by its shorts: ["2610.30340", "2610.30340/shorts/half-the-memory", ...].
+export function listRefs(jobs) {
+  const dirs = d => { try { return fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.')).map(e => e.name).sort(); } catch { return []; } };
+  return dirs(jobs).flatMap(id => [id, ...dirs(path.join(jobs, id, 'shorts')).filter(s => SLUG_RE.test(s)).map(s => shortRef(id, s))]);
+}
+
 // Node packages (three, ffmpeg-static, playwright) live in <tools>/node_modules.
 export const toolsRequire = root => createRequire(path.join(toolsDir(root), 'package.json'));
 
@@ -109,7 +126,8 @@ export function formatFrameSpec(frames) {
   return parts.join(',');
 }
 
-export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0) {
+// `publish: false` leaves the MP4 in build/ only (p2v short checks it first, then calls publish itself).
+export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0, { publish: link = true } = {}) {
   const b = path.join(jobsDir(root), job, 'build');
   const { fps } = jobFormat(root, job);
   // ffmpeg's image sequence stops silently at the first gap, so check that every frame arrived.
@@ -119,7 +137,7 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0) {
   if (missing.length || have.size < want) throw new Error(`frames incomplete: have ${have.size}/${want}, first missing ${missing.join(', ')}`);
   const frames = path.join(b, 'frames', '%05d.jpg');
   const audio = path.join(b, 'narration.wav');
-  const output = path.join(b, `${job}.mp4`);
+  const output = path.join(b, `${outBase(job)}.mp4`);
   // The video must cover the whole narration: -shortest below would otherwise cut the audio tail silently.
   if (fs.existsSync(audio)) {
     const sec = wavSeconds(audio), vid = want / fps;
@@ -135,7 +153,7 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0) {
   const step = Math.max(1, Math.floor(want / 16));
   const contact = path.join(b, 'contact.jpg');
   run(ffmpeg, ['-y', '-loglevel', 'error', '-i', output, '-vf', `select='not(mod(n+${Math.floor(step / 2)}\\,${step}))',scale=480:-1,tile=4x4`, '-fps_mode', 'vfr', '-frames:v', '1', contact]);
-  const shortcut = publish(root, job, output);
+  const shortcut = link ? publish(root, job, output) : null;
   // The JPEG frames are only the input to this mux (a full render deletes and redraws them first) and are ~99% of
   // a job's disk. Reviews use preview_*.jpg, contact.jpg and onscreen.json, so drop the frames once the MP4 is real.
   // Keep them with `p2v render <id> --keep-frames` or P2V_KEEP_FRAMES=1. Before deleting, measure the MP4: if its
@@ -150,8 +168,11 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0) {
 }
 
 // Final videos land in one flat folder: videosDir() ($P2V_OUT or <work>/videos/), named "<id>_<Short-Title>[_ko].mp4".
+// A short takes its job's name plus the angle: "<id>_<Short-Title>[_ko]_short-<slug>.mp4".
 // Hard link when possible (no extra disk), copy otherwise. Re-renders overwrite the same name.
 export function videoName(root, job) {
+  const r = parseRef(job);
+  if (r && r.slug) return videoName(root, r.id).replace(/\.mp4$/, '') + `_short-${r.slug}.mp4`;
   const J = path.join(jobsDir(root), job);
   const read = f => { try { return JSON.parse(fs.readFileSync(path.join(J, f), 'utf8')); } catch { return {}; } };
   const meta = read('paper/meta.json'), script = read('script.json');

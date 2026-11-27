@@ -3,6 +3,7 @@
 //   node scripts/serve.mjs [--port 8765]
 // Routes:
 //   GET  /...                  static files: /jobs/* from the jobs dir, /node_modules/* from the tools dir, the rest from the skill folder
+//   <job> is a job id, or a short's reference "<id>/shorts/<slug>" sent as one URL-encoded path part
 //   POST /frame/<job>/<n>      save JPEG body to <jobs>/<job>/build/frames/<n>.jpg
 //   POST /text/<job>           save the on-screen strings to <jobs>/<job>/build/onscreen.json (read by check_claims.py)
 //   POST /done/<job>?frames=N  mux frames + narration into <jobs>/<job>/build/<job>.mp4, write contact sheet
@@ -12,12 +13,11 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveFfmpeg, mux, jobsDir, toolsDir } from './lib.mjs';
+import { resolveFfmpeg, mux, jobsDir, toolsDir, JOB_REF_RE } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
 const status = {};
-const JOB_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;   // same rule as p2v
 const inside = (base, p) => p === base || p.startsWith(base + path.sep);
 const MAX_BODY = 32 * 1024 * 1024;  // a 1080p JPEG frame is well under 1 MB
 const readBody = req => new Promise((res, rej) => {
@@ -36,7 +36,7 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
       const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
       if (req.method === 'POST') {
         const [kind, job, n] = parts;
-        if (!JOB_RE.test(job || '')) { res.writeHead(400); res.end('bad job id'); return; }
+        if (!JOB_REF_RE.test(job || '')) { res.writeHead(400); res.end('bad job id'); return; }
         const B = path.join(JOBS, job, 'build');
         if (!fs.existsSync(path.join(JOBS, job))) { res.writeHead(404); res.end('no such job'); return; }
         const body = await readBody(req);

@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
-import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec, jobFormat } from './lib.mjs';
+import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec, jobFormat, JOB_REF_RE } from './lib.mjs';
 import { gpuLaunch, CPU_LAUNCH, isSoftware } from './gpu.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,7 +31,7 @@ const GPU_MODE = opt('--gpu', 'P2V_GPU') || 'auto', GPU_DEVICE = opt('--gpu-devi
 const Q = parseFloat(opt('--quality', 'P2V_JPEG_Q') || '0.9');
 const FRAMES_SPEC = opt('--frames'), FRAMES_OUT = opt('--out');
 if (!job) { console.error('usage: node scripts/render.mjs <job> [--preview|--manual|--frames SPEC --out DIR] [--keep-frames] [--allow-stale] [--workers N] [--gpu MODE] [--gpu-device D]'); process.exit(2); }
-if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(job)) { console.error(`not a job id: ${job}`); process.exit(2); }
+if (!JOB_REF_RE.test(job)) { console.error(`not a job id: ${job}`); process.exit(2); }
 let exactFrames = null;
 if (FRAMES_SPEC !== undefined || FRAMES_OUT !== undefined) {
   if (!FRAMES_SPEC || !FRAMES_OUT) { console.error('--frames and --out go together'); process.exit(2); }
