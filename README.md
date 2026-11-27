@@ -22,6 +22,7 @@ All visuals are generated; every on-screen number traces back to a quote or tabl
 - **Narration:** English by default (Kokoro, local, Apache-2.0); Korean and 30 other languages with `ko`, `ja`, ... (Supertonic 3, local, OpenRAIL-M). No API keys
 - **Cross-check:** every number and claim is tied to a quote or table row in the paper and checked mechanically against the paper text and against every string the renderer actually drew (`scripts/check_claims.py`), then by an independent verifier subagent (`references/verification.md`)
 - **Output:** 1080p30 MP4, contact sheet, verification report. It never uploads or posts anything.
+- **Shorts:** 45-60 s vertical videos (1080x1920) on one angle of a finished video, re-rendered for a phone inside the platforms' safe area, using only claims the full video already verified (`references/shorts.md`)
 
 ## Install
 
@@ -58,6 +59,8 @@ In any Claude Code session:
 /paper2video <arxiv link or id> [overrides]
 /paper2video 2610.35607 3 min, voice am_michael
 /paper2video 2610.35607 한국어
+/paper2video short 2610.35607 --plan           # 2-3 candidate angles for a vertical short of a finished job
+/paper2video short 2610.35607 fast-guidance    # build one of them
 ```
 
 The skill only runs when you call it (`disable-model-invocation: true`); pasting a paper link in a normal chat does nothing special.
@@ -69,14 +72,17 @@ Everything the skill does is also a terminal command, `p2v` in the skill folder:
 
 ```bash
 p2v doctor                 # folders and what is installed
-p2v smoke [--ko]           # toolchain test, should end with ALL PASS
-p2v test                   # fast regression tests for the checker, the local server, frames and clean
+p2v smoke [--ko] [--short] # toolchain test, should end with ALL PASS (--short also renders a portrait fixture)
+p2v test                   # fast regression tests for the checker, the local server, frames, clean and shorts
 p2v run <arxiv link>       # unattended run through `claude -p` (for cron or another bot)
 p2v render <job> [--workers N] [--gpu auto|cpu]   # GPU (Metal on macOS, Vulkan on Linux) and parallel pages by default
                            # build/frames is deleted once the MP4 checks out; --keep-frames keeps it
 p2v frames <job> --at 42.5         # still from the MP4 -> jobs/<job>/build/frames_extract/
 p2v frames <job> --scene 3 --exact # lossless PNG re-rendered from the scenes (also --every <sec>, --all, --out <dir>)
 p2v clean [--yes]          # list leftover build/frames and their size; --yes deletes them
+p2v short <job> --plan     # shorts: check and show the angles in jobs/<job>/shorts/plan.json (a brief if there is none)
+p2v short <job> <slug>     # shorts: checks, narration, preview, then render once the angle's VERIFY.md passes
+                           # -> videos/<video name>_short-<slug>.mp4 (1080x1920, 30 fps, H.264 + AAC, 45-60 s)
 p2v gpus                   # Linux: list GPUs; pick one with --gpu-device <n> (or P2V_GPU_DEVICE)
 p2v help                   # every command and option (fetch, check, tts, preview, collect, setup, paths, ...)
 ```
@@ -87,7 +93,7 @@ p2v help                   # every command and option (fetch, check, tts, previe
 - `engine/` timeline player, 3D/2D primitives, templates
 - `p2v` single command for every step; `scripts/` fetch (with license detection), TTS, claims check, render/mux
 - `.claude-plugin/` plugin and marketplace manifests; `install.sh` for the git-clone route
-- `references/` verification layers, scene authoring, licensing
+- `references/` verification layers, scene authoring, shorts, licensing
 - `local/` optional, git-ignored: put your own extra steps here (e.g. a publishing checklist); the skill runs them after its final report
 - `jobs/2610.30340/` worked example (Foundation4D, NVIDIA, CC BY 4.0), `jobs/_smoke/`, `jobs/_smoke_ko/` toolchain tests
 

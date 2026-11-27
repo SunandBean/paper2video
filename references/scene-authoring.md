@@ -62,3 +62,10 @@ export const rig = () => {               // custom 3D scene
 - Long English labels overflow cards: keep chip text under ~45 characters, use `maxW`.
 - Viewers need a location cue before a mechanism (where on the car / which part of the pipeline).
 - Keep the subtitle band (bottom ~170 px) clear of content.
+
+## Portrait scenes (shorts)
+A short (`jobs/<id>/shorts/<slug>/`) has `"format": { "w": 1080, "h": 1920, "fps": 30 }` in its script.json, and `W`, `H`
+and `FPS` from `core.js` follow it. Its scenes use `engine/templates_vertical.js` (`hookCard`, `keyFigure`, `shortEndCard`),
+which keep everything inside `SAFE` (840x960 at 48, 288), the part of the frame platform UI never covers; `core.js` also
+exports `PORTRAIT`, `SAFE`, `FEED` (the 4:5 feed crop) and `CAPTION_BAND`. The templates in `templates.js` are laid out in
+1920x1080 pixels and do not work in a portrait job yet. Layout, sizes and rules: `references/shorts.md`.
