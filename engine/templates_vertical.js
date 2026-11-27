@@ -64,7 +64,7 @@ export function pill(ctx, s, x, y, { size = 36, weight = 700, color = C.white, b
   txt(ctx, s, x0 + size * .45, y + size * 1.04, { size, weight, color, alpha });
   return w;
 }
-export const tagChip = (ctx, tag, a = 1) => { if (tag) chip(ctx, tag, ZONE.x + 4, ZONE.y + 48, '#ffffff', a, 36); };
+export const tagChip = (ctx, tag, a = 1) => (tag ? chip(ctx, tag, ZONE.x + 4, ZONE.y + 48, '#ffffff', a, 36) : 0);   // returns the chip's width
 
 // ---------- full-frame layers (no text) ----------
 // Animated backdrop that fills the frame: a colour wash, two slow glows, a perspective floor that scrolls in the
@@ -126,10 +126,15 @@ function soft(img) {
   return SOFT.get(img);
 }
 // Draw `img` in rect r (clipped): its point `focus` ([0..1, 0..1] of the image) lands on the frame point `at` ([x, y]
-// in px), and the image is `zoom` frame widths wide. Where the image does not reach the rect's edge, a dim blurred
-// copy fills in. Returns the placement { x, y, w, h } so marks can be put on image points.
+// in px), and the image is `zoom` frame widths wide. An image that is at least as large as the rect always covers
+// it: it is moved just far enough that no edge of the rect is left bare, so `focus` lands as near to `at` as that
+// allows. Only where the image is smaller than the rect does a dim blurred copy fill in.
+// Returns the placement { x, y, w, h } so marks can be put on image points.
 export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y + r.h / 2], zoom = 1, alpha = 1 } = {}) {
-  const w = W * zoom, h = w * img.height / img.width, x = at[0] - focus[0] * w, y = at[1] - focus[1] * h;
+  const w = W * zoom, h = w * img.height / img.width;
+  let x = at[0] - focus[0] * w, y = at[1] - focus[1] * h;
+  if (w >= r.w) x = clamp(x, r.x + r.w - w, r.x);
+  if (h >= r.h) y = clamp(y, r.y + r.h - h, r.y);
   if (alpha > 0) {
     ctx.save(); ctx.globalAlpha = alpha; ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
@@ -153,12 +158,14 @@ export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y 
 // zoom: image width in frame widths at the start; push: how much it grows over the scene (a slow push-in).
 // note and credit are required: the figure note ("selected example (paper Fig. 1) · cropped") and the credit
 // ("K. Kim, arXiv 2610.35607 · CC BY 4.0"). heading: an optional box of up to two lines under the upper label from
-// sentence headingAt on. All text stays in SAFE; the images run to the frame edges.
-export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .05, tag = '', aside = '', note, credit, heading = '', headingAt = 0, color = C.green }) {
+// sentence headingAt on. labelInTagRow: true puts the upper label next to the tag instead of under it (a short label),
+// which leaves the upper image more room. All text stays in SAFE; the images run to the frame edges.
+export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .05, tag = '', aside = '', labelInTagRow = false, note, credit, heading = '', headingAt = 0, color = C.green }) {
   for (const [k, p] of [['top', top], ['bottom', bottom]]) need(p && Array.isArray(p.frames) && p.frames.length >= 1 && p.frames.length <= 2 && String(p.label ?? '').trim(), `figureCompare ${k} needs frames (1 or 2) and a label`);
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figureCompare needs note and credit (a paper figure is shown with its source, license and changes)');
-  const half = CAPTION_BAND / 2, row = 58, yTop = SAFE.y + (tag ? 62 : 6), yBottom = seam + half + 8, yNote = SAFE.y + SAFE.h - 112;
-  need(seam - half - (yTop + row) >= 200 && yNote - (yBottom + row) >= 200, 'figureCompare: the seam must leave both images at least 200 px between their label and the captions or the small print');
+  const inRow = labelInTagRow && tag, half = CAPTION_BAND / 2, row = 58, yTop = SAFE.y + (tag ? 62 : 6), yBottom = seam + half + 8, yNote = SAFE.y + SAFE.h - 112;
+  const roomTop = inRow ? yTop + 8 : yTop + row;   // where the upper image's own room starts
+  need(seam - half - roomTop >= 200 && yNote - (yBottom + row) >= 200, 'figureCompare: the seam must leave both images at least 200 px between their label and the captions or the small print');
   const side = (ctx, S, p, r, at0, z) => {
     const sw = p.frames.length > 1 ? clamp(p.swap ? p.swap(S) : eo(S.P(1, .05, .3))) : 0, o = { focus: p.focus || [.5, .5], at: p.at || at0, zoom: (p.zoom || 1) * z };
     const box = place(ctx, p.frames[0], r, o);
@@ -171,25 +178,27 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
     }
   };
   // the label of a side, and its verdict once that sentence starts
-  const label = (ctx, S, p, y) => {
-    const a = eo(seg(S.t, .05, .45)), w = pill(ctx, p.label, SAFE.x + 6, y, { size: 40, weight: 800, alpha: a });
-    if (p.verdict) { const f = p.verdict.from ?? 0, va = eo(S.P(p.verdict.at ?? 1, f, f + .15)); pill(ctx, p.verdict.text, SAFE.x + 6 + w + 12, y, { size: 40, weight: 800, color: '#0b0f14', bg: p.verdict.color || color, alpha: va }); }
+  const label = (ctx, S, p, y, x = SAFE.x + 6) => {
+    const a = eo(seg(S.t, .05, .45)), w = pill(ctx, p.label, x, y, { size: 40, weight: 800, alpha: a });
+    const full = x + width(ctx, p.label, 40, 800) + 36 + (p.verdict ? 12 + width(ctx, p.verdict.text, 40, 800) + 36 : 0);
+    need(full <= SAFE.x + SAFE.w, `figureCompare: the label "${p.label}" does not fit its row (shorten it)`);
+    if (p.verdict) { const f = p.verdict.from ?? 0, va = eo(S.P(p.verdict.at ?? 1, f, f + .15)); pill(ctx, p.verdict.text, x + w + 12, y, { size: 40, weight: 800, color: '#0b0f14', bg: p.verdict.color || color, alpha: va }); }
   };
   return {
     captionTop: seam - half,   // engine/main.js draws this scene's captions here, between the two images
     draw(ctx, S) {
       const z = zoom * (1 + push * ease(clamp(S.t / S.dur)));
-      side(ctx, S, top, { x: 0, y: 0, w: W, h: seam }, [W / 2, (yTop + row + seam - half) / 2], z);
+      side(ctx, S, top, { x: 0, y: 0, w: W, h: seam }, [W / 2, (roomTop + seam - half) / 2], z);
       side(ctx, S, bottom, { x: 0, y: seam, w: W, h: H - seam }, [W / 2, (yBottom + row + yNote) / 2], z);
       rrect(ctx, 0, seam - 4, W, 8, 0, C.bg, null, 0, 1);
-      tagChip(ctx, tag);
+      const tw = tagChip(ctx, tag);
       if (aside) pill(ctx, aside, SAFE.x + SAFE.w - 6, SAFE.y + 6, { size: 36, weight: 600, color: '#dfe6ee', align: 'right', alpha: eo(seg(S.t, .15, .6)) });
-      label(ctx, S, top, yTop);
+      if (inRow) label(ctx, S, top, SAFE.y + 8, SAFE.x + 4 + tw + 12); else label(ctx, S, top, yTop);
       if (heading) {
         const ha = eo(S.P(headingAt, 0, .2)), hs = fit(ctx, heading, SAFE.w - 60, 42, 36, 700, 2), ls = lines(ctx, heading, SAFE.w - 60, hs, 700);
         need(ls.length <= 2, 'figureCompare: the heading needs more than 2 lines (shorten it)');
-        rrect(ctx, SAFE.x + 6, yTop + row + 4, SAFE.w - 12, ls.length * hs * 1.22 + 24, 16, 'rgba(8,12,18,.78)', null, 0, ha);
-        block(ctx, heading, SAFE.x + 28, yTop + row + 15, SAFE.w - 60, { size: hs, weight: 700, alpha: ha });
+        rrect(ctx, SAFE.x + 6, roomTop + 4, SAFE.w - 12, ls.length * hs * 1.22 + 24, 16, 'rgba(8,12,18,.78)', null, 0, ha);
+        block(ctx, heading, SAFE.x + 28, roomTop + 15, SAFE.w - 60, { size: hs, weight: 700, alpha: ha });
       }
       label(ctx, S, bottom, yBottom);
       // the small print sits at the bottom of the safe area, on the lower image
