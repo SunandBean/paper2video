@@ -521,9 +521,11 @@ def credits_text(ref):
     _, figs = load_figures(P)
     cited = [figs[i] for i in sorted({i for ids in ((script.get('short') or {}).get('figures') or {}).values() for i in ids}) if i in figs]
     authors = ', '.join(' '.join(reversed([p.strip() for p in a.split(',', 1)])) for a in meta.get('authors') or [])
-    out = [f'# Credits: {ref}', '', 'Put these lines in the description wherever this short is posted.', '',
+    lic = str(meta.get('license', 'unknown')) + (f' ({meta["license_url"]})' if meta.get('license_url') else '')
+    out = [f'# Credits: {ref}', '', '## For the description', '', 'Copy these lines into the description wherever this short is posted.', '',
            f'Paper: "{meta.get("title") or script.get("title", "")}"' + (f', {authors}' if authors else '') + '.',
-           f'{meta.get("abs_url", "")} · License: {meta.get("license", "unknown")}'.strip(' ·'), 'Not affiliated with the author.' if len(meta.get('authors') or []) == 1 else 'Not affiliated with the authors.']
+           f'{meta.get("abs_url", "")} · License: {lic}'.strip(' ·'), 'Not affiliated with the author.' if len(meta.get('authors') or []) == 1 else 'Not affiliated with the authors.']
+    opens = []
     if cited:
         labels = ', '.join(dict.fromkeys(str(f.get('figure', '')) for f in cited))
         changes = ', '.join(dict.fromkeys(str(f.get('changes') or 'cropped') for f in cited))
@@ -531,8 +533,9 @@ def credits_text(ref):
         tps = [f['third_party'] for f in cited if isinstance(f.get('third_party'), dict)]
         for c in dict.fromkeys(str(tp.get('credit', '')).strip() for tp in tps if tp.get('status') in ('cleared', 'open')):
             if c: out.append(c)
-        opens = list(dict.fromkeys(str(tp.get('open', '')).strip() for tp in tps if tp.get('status') == 'open'))
-        if any(opens): out += ['', '## Not cleared: the user decides before this short is published'] + [f'- {o}' for o in opens if o]
+        opens = [o for o in dict.fromkeys(str(tp.get('open', '')).strip() for tp in tps if tp.get('status') == 'open') if o]
+    out += ['', '## For the user (not part of the description)', '']
+    out += ['Third-party content that is not cleared. Decide before this short is published:'] + [f'- {o}' for o in opens] if opens else ['Nothing is open: every paper figure shown is cleared or has no third-party content.' if cited else 'This short shows no paper figure.']
     B = os.path.join(P, 'shorts', slug, 'build'); os.makedirs(B, exist_ok=True)
     path = os.path.join(B, 'CREDITS.md')
     with open(path, 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')

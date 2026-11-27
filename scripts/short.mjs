@@ -36,7 +36,8 @@ export function verifyOverall(file) {
   return hits.length ? hits[hits.length - 1][1].toUpperCase() : null;
 }
 // The files a verifier judged: script.json and scenes*.js of the short, the job's claims.json and, when the short
-// cites paper figures (short.figures), the job's figures.json and every cited image file. VERIFY.md repeats this
+// cites paper figures (short.figures), the figures.json entry and the image file of each cited figure (an entry
+// another short uses is not an input of this one). VERIFY.md repeats this
 // value on an `inputs:` line, so a change after verification sends the short back to the verifier.
 export function inputsHash(jobDir, shortDir) {
   const h = crypto.createHash('sha256');
@@ -45,10 +46,10 @@ export function inputsHash(jobDir, shortDir) {
   const cited = [...new Set(Object.values(readJson(path.join(shortDir, 'script.json'))?.short?.figures || {}).flat().map(String))].sort();
   if (cited.length) {
     const reg = path.join(jobDir, 'figures.json'), byId = Object.fromEntries((readJson(reg)?.figures || []).map(f => [f?.id, f]));
-    h.update('figures.json\n'); if (fs.existsSync(reg)) h.update(fs.readFileSync(reg));
+    h.update('figures.json\n');
     for (const id of cited) {
       const file = byId[id]?.file ? path.resolve(jobDir, String(byId[id].file)) : null;
-      h.update(`figure ${id}\n`); if (file && fs.existsSync(file) && fs.statSync(file).isFile()) h.update(fs.readFileSync(file));
+      h.update(`figure ${id}\n${JSON.stringify(byId[id] ?? null)}\n`); if (file && fs.existsSync(file) && fs.statSync(file).isFile()) h.update(fs.readFileSync(file));
     }
   }
   return h.digest('hex').slice(0, 12);

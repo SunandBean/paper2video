@@ -439,7 +439,7 @@ class Shorts(unittest.TestCase):
         self.assertEqual(code, 0, out)
         with open(out.strip(), encoding='utf-8') as f: credits = f.read()
         for want in ('Paper figures shown: Fig. 11 (cropped; selected examples), from the paper under CC BY 4.0.', 'Frames rendered in the Example simulator (example.org/sim)',
-                     '## Not cleared: the user decides before this short is published', '- the scene assets have no stated license', 'Not affiliated with the authors.'):
+                     '## For the description', '## For the user (not part of the description)', 'Decide before this short is published:', '- the scene assets have no stated license', 'Not affiliated with the authors.'):
             self.assertIn(want, credits)
         add_figures(self.base, 'p1', figs=[{**FIG, 'file': '../p01_obj5.jpg'}])
         self.fig_short(js="export const end = 'shortEndCard';\nconst img = 'p01_obj5.jpg';\n")

@@ -164,7 +164,9 @@ t('VERIFY.md: the last overall line is the verdict; the inputs line names the fi
   const f0 = short.inputsHash(J, S);
   write(path.join(J, 'paper', 'figures', 'b.jpg'), 'B2'); assert.equal(short.inputsHash(J, S), f0);
   write(path.join(J, 'paper', 'figures', 'a.jpg'), 'A2'); const f1 = short.inputsHash(J, S); assert.notEqual(f1, f0, 'the cited image changed');
-  write(path.join(J, 'figures.json'), { figures: [{ id: 'f1', file: 'paper/figures/a.jpg', shows: 'something else' }] }); assert.notEqual(short.inputsHash(J, S), f1, 'the registry changed');
+  write(path.join(J, 'figures.json'), { figures: [{ id: 'f1', file: 'paper/figures/a.jpg' }, { id: 'f2', file: 'paper/figures/b.jpg', shows: 'edited' }] });
+  assert.equal(short.inputsHash(J, S), f1, 'the entry of a figure this short does not cite is not an input');
+  write(path.join(J, 'figures.json'), { figures: [{ id: 'f1', file: 'paper/figures/a.jpg', shows: 'something else' }] }); assert.notEqual(short.inputsHash(J, S), f1, 'the cited entry changed');
   fs.rmSync(path.join(J, 'figures.json')); assert.match(short.inputsHash(J, S), /^[0-9a-f]{12}$/, 'a missing registry is hashed as missing, not a crash');
 });
 t('probe: what makes an MP4 not a short', () => {
