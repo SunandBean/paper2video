@@ -171,6 +171,10 @@ function build(job, slug, pass) {
 
   const video = publish(ROOT, ref, mp4);
   console.log(`\n[done] ${ref} -> ${video}`);
+  // third-party content of the paper figures that nobody has cleared yet: the user's call before anything is published
+  const cited = new Set(Object.values((readJson(path.join(S, 'script.json'))?.short?.figures) || {}).flat());
+  const open = [...new Set(((readJson(path.join(J, 'figures.json')) || {}).figures || []).filter(f => cited.has(f.id) && f.third_party?.status === 'open').map(f => f.third_party.open))];
+  if (open.length) console.log(`\nBefore this short is published, the user decides on third-party content in its paper figures:\n${open.map(o => '  - ' + o).join('\n')}`);
   console.log(JSON.stringify({ state: 'done', video, output: mp4, rev: shortRev(S) || 1, seconds: info.seconds, size: `${info.width}x${info.height}`, fps: info.fps, video_codec: info.vcodec, audio_codec: info.acodec,
     contact: path.join(B, 'contact.jpg'), contact_safe: path.join(B, 'contact_safe.jpg'), verify: path.join(S, 'VERIFY.md') }, null, 1));
   return 0;

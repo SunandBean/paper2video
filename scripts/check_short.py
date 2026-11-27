@@ -41,6 +41,8 @@ Rules (each one is a FAIL):
     (a WARN if pypdf is missing); its caption quote is in paper.txt; scenes.js loads no image that is not a cited
     figure; and the scene that shows a figure also shows "paper Fig. N", "selected example" (unless "selected": false),
     the license and the change ("cropped")
+  * every figure records what else is in the picture and under which terms (third_party); an open item is listed
+    for the user, it does not fail
   * no text outside the safe area, and no empty frame above or below it (build/onscreen.json "violations" and "fill",
     written by preview and render): backgrounds, figures and animation fill the frame
 Then the claims the short uses go through the same checks as a job (scripts/check_claims.py): quotes and table rows
@@ -224,6 +226,25 @@ def on_screen_needs(fig, license_name):
     """What the scene that shows a figure must also show: its source, the license, the change, and the selection note."""
     return [f'paper {fig.get("figure", "")}', license_name, str(fig.get('changes') or 'cropped')] + ([] if fig.get('selected') is False else ['selected example'])
 
+def third_party_rows(f, tag):
+    """What else is in the picture. A paper's license covers what its authors made; a frame rendered in someone's
+    simulator, an image from a dataset or the output of another model carries that party's terms too. Every figure
+    records the answer in "third_party": { "status": "none" | "cleared" | "open", "what", "terms", "sources": [urls],
+    "checked": "YYYY-MM-DD", "open": what is still unverified }. "open" does not stop the build (nothing is published
+    by it), but it is shown to the verifier and printed when the short is done: the user decides before publishing."""
+    tp = f.get('third_party')
+    if not isinstance(tp, dict) or tp.get('status') not in ('none', 'cleared', 'open'):
+        return [('FAIL', tag, 'figures.json entry needs "third_party": { "status": "none" | "cleared" | "open", ... }: say what else is in the picture '
+                 '(a simulator scene, a dataset image, another model\'s output) and what its terms are (references/shorts.md, "Paper figures")')]
+    if tp['status'] == 'none':
+        return [] if str(tp.get('what', '')).strip() else [('FAIL', tag, 'third_party status "none" needs "what": one line saying why nothing in the picture is someone else\'s')]
+    miss = [k for k in ('what', 'terms', 'checked') if not str(tp.get(k, '')).strip()] + ([] if isinstance(tp.get('sources'), list) and tp['sources'] else ['sources'])
+    if tp['status'] == 'open' and not str(tp.get('open', '')).strip(): miss.append('open')
+    if miss: return [('FAIL', tag, f'third_party (status "{tp["status"]}") needs {miss}')]
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(tp['checked'])): return [('FAIL', tag, 'third_party "checked" must be a date (YYYY-MM-DD)')]
+    if tp['status'] == 'open': return [('REVIEW', tag, f'third-party content not cleared, tell the user before this short is published: {str(tp["open"])[:200]}')]
+    return []
+
 def figure_rows(P, job, S, script, on):
     """(rows, allow_numbers) for the paper figures a short cites. The numbers of their labels ("Fig. 11") and of the
     license name ("CC BY 4.0") are allowed, because the scene has to show both."""
@@ -261,6 +282,7 @@ def figure_rows(P, job, S, script, on):
             rows.append(('FAIL', tag, f'figure {i} is not in {job}/figures.json' if doc is not None else f'figure {i} is cited but {job}/figures.json does not exist')); continue
         miss = [x for x in ('figure', 'page', 'object', 'file', 'caption', 'shows') if f.get(x) in (None, '')]
         if miss: rows.append(('FAIL', tag, f'figures.json entry needs {miss}')); continue
+        rows += third_party_rows(f, tag)
         for n in nums(str(f['figure'])): allow[n] = 'paper figure number'
         rel = str(f['file']); path = os.path.normpath(os.path.join(P, rel))
         if os.path.isabs(rel) or not path.startswith(os.path.join(os.path.normpath(P), '')): rows.append(('FAIL', tag, f'file "{rel}" is outside the job folder')); continue
@@ -534,6 +556,10 @@ def cmd_verify_brief(ref, digest):
                     f'- file: {os.path.normpath(os.path.join(P, str(f.get("file", ""))))}' + (' (stored upside down in the PDF, "flip": "v": the short draws it flipped back)' if f.get('flip') else ''),
                     f'- panel: {cell(f.get("panel") or "(not given)")}', f'- caption quote: "{cell(f.get("caption", ""))}"', f'- shows: {cell(f.get("shows", ""))}']
             if f.get('note'): out.append(f'- note: {cell(f["note"])}')
+            tp = f.get('third_party') if isinstance(f.get('third_party'), dict) else {}
+            out.append(f'- third-party content ({tp.get("status", "not recorded")}): {cell(tp.get("what", ""))}')
+            if tp.get('terms'): out.append(f'  - terms found: {cell(tp["terms"])} (checked {tp.get("checked", "?")}; sources: {", ".join(map(str, tp.get("sources") or []))})')
+            if tp.get('open'): out.append(f'  - still open, for the user: {cell(tp["open"])}')
             for k in [x[0] for x in sent if i in fmap.get(x[0], [])]: out.append(f'- short {k}: {cell(by_key.get(k, ""))}')
             out += ['- must be on screen in the same scene: ' + ', '.join(f'"{x}"' for x in on_screen_needs(f, str(meta.get('license', '')))), '']
     fill = on.get('fill') if isinstance(on.get('fill'), dict) else None

@@ -18,8 +18,9 @@ Also check:
 - Result images of the paper itself (model outputs, renders the authors made) may be shown under a CC BY / CC BY-SA / CC0
   paper: take the image from the PDF unchanged (`p2v figures`), register it in `figures.json`, and show on screen where it
   is from, the license, the change ("cropped") and that it is a selected example (`references/shorts.md`, "Paper figures").
-  Renders from a third-party simulator or benchmark sit between the two cases: record them in BRIEF.md and tell the user
-  before anything is published.
+  Before such an image is used, check what else is in it (a simulator scene, objects from an asset set, another party's
+  model output) and under which terms, and record it in the figure's `third_party` entry of `figures.json` (status
+  `none`, `cleared` or `open`). An `open` item goes into BRIEF.md and the final report: publishing is the user's decision.
 - Never draw a picture that passes for a model output. A project page, a video or a repository is not the paper: its
   material has its own terms (often none stated) and is not used.
 - Company names in narration are fine; logos and liveries are not.

@@ -221,7 +221,7 @@ try:
 except ImportError:
     HAVE_PYPDF = False
 FIG = {'id': 'f1', 'figure': 'Fig. 11', 'page': 1, 'object': 5, 'file': 'paper/figures/p01_obj5.jpg', 'panel': 'left panel',
-       'caption': 'The dataset has 42 scenes', 'shows': 'two pixels'}
+       'caption': 'The dataset has 42 scenes', 'shows': 'two pixels', 'third_party': {'status': 'none', 'what': 'a plot drawn by the authors'}}
 FIG_JS = "export const end = 'shortEndCard';\nconst img = '/jobs/p1/paper/figures/p01_obj5.jpg';\n"
 FIG_TEXT = ['selected example (paper Fig. 11)', 'Figure: A. Author, CC BY 4.0, cropped']
 
@@ -422,6 +422,18 @@ class Shorts(unittest.TestCase):
         self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])   # used by id through loadFigures()
         self.fig_short(js="export const end = 'shortEndCard';\nconst F = '/jobs/p1/paper/figures/', img = F + 'p01_obj5.jpg';   // not 'x.png'\n")
         self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])   # a file name joined to a folder is fine too
+        # what else is in the picture, and under which terms
+        TP = {'status': 'open', 'what': 'a frame of the Example simulator', 'terms': 'code MIT; scene assets not stated', 'sources': ['https://example.org/sim'], 'checked': '2026-11-27', 'open': 'the scene assets have no stated license'}
+        for tp, want in ((None, 'figures.json entry needs "third_party"'), ({'status': 'fine'}, 'figures.json entry needs "third_party"'), ({'status': 'none'}, 'third_party status "none" needs "what"'),
+                         ({**TP, 'sources': []}, "needs ['sources']"), ({**TP, 'open': ''}, "needs ['open']"), ({**TP, 'checked': 'today'}, 'must be a date')):
+            add_figures(self.base, 'p1', figs=[{k: v for k, v in {**FIG, 'third_party': tp}.items() if v is not None}])
+            self.fig_short(js="export const end = 'shortEndCard';\nconst img = 'p01_obj5.jpg';\n")
+            self.assertIn(want, self.short()[1])
+        add_figures(self.base, 'p1', figs=[{**FIG, 'third_party': TP}])
+        self.fig_short(js="export const end = 'shortEndCard';\nconst img = 'p01_obj5.jpg';\n")
+        code, out = self.short(strict=HAVE_PYPDF)
+        self.assertEqual(code, 0, out)   # an open item is for the user: it is listed, it does not fail
+        self.assertIn('third-party content not cleared, tell the user before this short is published: the scene assets have no stated license', out)
         add_figures(self.base, 'p1', figs=[{**FIG, 'file': '../p01_obj5.jpg'}])
         self.fig_short(js="export const end = 'shortEndCard';\nconst img = 'p01_obj5.jpg';\n")
         self.assertIn('is outside the job folder', self.short()[1])

@@ -133,9 +133,12 @@ the panel. For each figure:
   one) is not contradicted.
 - **No look-alikes.** Nothing the short drew itself looks like a model output or a robot rollout. Original pictures
   that stand for model behaviour carry the word `illustration` on screen.
-- **License.** `meta.json` allows reuse; nothing comes from a project page, a video or a dataset whose terms the
-  paper's license does not cover. Images a figure shows from a third-party dataset or simulator are flagged for the
-  user (verdict `ok` with a note, or BLOCKED if the terms clearly forbid it).
+- **License.** `meta.json` allows reuse; nothing comes from a project page or a video.
+- **Third-party content.** The brief shows each figure's `third_party` record. Look at the image: is anything in it
+  not the authors' own work (a simulator scene, a dataset image, another model's output, a product, a logo) that the
+  record does not name? Does `status` follow from `terms` (`cleared` only when every part has terms that allow it)?
+  An `open` item is not a failure: repeat it under "for the user" in VERIFY.md so it reaches the final report.
+  BLOCKED if the recorded terms clearly forbid the use, FIX-AND-RERUN if the record misses something in the picture.
 
 Output: `jobs/<id>/shorts/<slug>/VERIFY.md`
 ```

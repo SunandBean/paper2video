@@ -158,8 +158,30 @@ short may show the paper's own result images, and should when the real model out
 6. **Never draw a model output.** A picture made for the short must not look like a result. Pictures that stand for
    how a model behaves carry the word `illustration` on screen.
 7. **Only the paper.** Project pages, videos and repositories have their own terms, usually none stated: do not use
-   them. Images inside a figure that come from a third-party dataset or simulator may have terms the paper's
-   license does not cover: record that in `BRIEF.md` and tell the user before anything is published.
+   them.
+8. **Check what else is in the picture, before the image goes into a scene.** The paper's license covers what its
+   authors made. A figure often shows more: a frame rendered in someone's simulator, an image from a dataset, the
+   output of another party's model, a product or a logo. For every figure, find out and write it down in
+   `figures.json`:
+   ```json
+   "third_party": { "status": "open",
+     "what": "frame rendered in the X simulator: robot arm (Y), objects from Z, textures",
+     "terms": "X: code MIT, datasets CC BY 4.0. Z: CC BY 4.0. Object W is a stock model: license type not stated",
+     "sources": ["https://github.com/.../X", "https://.../license"],
+     "checked": "2026-11-27",
+     "open": "what is still unverified, in one or two sentences for the user" }
+   ```
+   - How to check: read the paper's own words on where the image comes from (setup and appendix), then the license
+     file and the asset folders of the simulator, dataset or model it names, then the license of each asset source
+     those name (stock model sites, scanned-object sets, texture packs). Record the pages you read in `sources`.
+   - `status`: `none` (everything in the picture is the authors' own work; `what` says why), `cleared` (every
+     third-party part has terms that allow showing it in a published video, and `terms` names them) or `open`
+     (something could not be verified, or its terms restrict use; `open` says what).
+   - `open` does not stop the build, because nothing is published by it. It is listed by the check, shown to the
+     verifier, printed when the short is done and written into the License section of `BRIEF.md`. Tell the user in
+     the final report, with what was found and what was not: publishing is their decision.
+   - If the terms clearly forbid the use (no redistribution of renders, non-commercial only for a monetized
+     channel, "editorial use only"), do not use the image: pick another panel or draw an illustration.
 
 ## Templates (`engine/templates_vertical.js`)
 
