@@ -75,6 +75,7 @@ export function hookCard({ value, unit = '', label, qualifier = '', tag = '', co
       // value and unit share one line, fitted to the zone width and to the height left above the label
       ctx.save(); font(ctx, 300, 800); const vw = ctx.measureText(value).width; font(ctx, 132, 800); const uw = unit ? ctx.measureText(' ' + unit).width : 0; ctx.restore();
       const room = bottom - top - lh - 70, k = Math.min(1, (ZONE.w - 40) / (vw + uw), room / (300 * .74)), vs = 300 * k, us = 132 * k, x0 = -(vw + uw) * k / 2;
+      need(vs >= 110, 'hookCard: label and qualifier leave no room for the number (shorten them)');
       const group = vs * .74 + 70 + lh, y0 = top + Math.max(0, (bottom - top - group) / 2), base = y0 + vs * .74;
       backdrop(ctx, color, base - vs * .37);
       tagChip(ctx, tag, 1);
@@ -122,8 +123,9 @@ export function keyFigure({ heading, kind = 'bars', rows = [], steps = [], draw 
       let bottom = ZONE.y + ZONE.h - 4;
       if (footnote) {
         const fs = fit(ctx, footnote, ZONE.w - 16, 40, 36, 600, 2), n = lines(ctx, footnote, ZONE.w - 16, fs, 600).length;
+        need(n <= 3, 'keyFigure: the footnote needs more than 3 lines (shorten it)');
         bottom -= n * fs * 1.22 + 8;
-        block(ctx, footnote, ZONE.x + 8, bottom + 6, ZONE.w - 16, { size: fs, color: C.gray, alpha: eo(seg(S.t, .4, 1)) });
+        block(ctx, footnote, ZONE.x + 8, bottom + 6, ZONE.w - 16, { size: fs, color: '#b4bfcc', alpha: eo(seg(S.t, .4, 1)) });   // the conditions: readable, not dimmed
         bottom -= 14;
       }
       const box = { x: ZONE.x, y, w: ZONE.w, h: bottom - y };
