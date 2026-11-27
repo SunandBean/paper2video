@@ -291,7 +291,7 @@ def fill_rows(on):
     """The full-bleed audit of the last preview or render: no empty band above or below the safe area."""
     rows, fill = [], on.get('fill')
     if not isinstance(fill, dict): return rows
-    for region, where in (('top', 'above the safe area (y < 288)'), ('bottom', 'below the safe area (y > 1248)')):
+    for region, where in (('top', 'above the safe area (y < 288)'), ('bottom', 'below the safe area (y > 1440)')):
         r = fill.get(region) or {}
         if isinstance(r.get('min'), (int, float)) and r['min'] < MIN_FILL:
             rows.append(('FAIL', 'full bleed', f'the frame {where} is only {r["min"] * 100:.0f}% filled at {r.get("at", "?")} s (minimum {MIN_FILL * 100:.0f}%): '

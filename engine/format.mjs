@@ -20,14 +20,18 @@ export const isPortrait = f => f.h > f.w;
 
 // Part of the frame that platform UI never covers. Text and key graphics stay inside it; backgrounds may fill the frame.
 // Portrait: on a 1080x1920 frame, YouTube Shorts and Instagram Reels draw over the top 288 px (search, tabs),
-// the bottom 672 px (title, caption, audio), the left 48 px and the right 192 px (like, comment, share).
-// That leaves 840x960 at (48, 288). Other portrait sizes scale these margins. A job cannot change them.
+// the bottom 480 px (title, caption, audio), the left 48 px and the right 192 px (like, comment, share).
+// That leaves 840x1152 at (48, 288). Other portrait sizes scale these margins. A job cannot change them.
+// Top, left and right are the margins Google publishes for vertical video ads. Its bottom margin for ads is 672 px
+// (35% of the frame), which leaves a normal post with a third of the screen it cannot write on; on a normal post the
+// title, caption and audio rows take about 300-450 px, so 480 px (25%) is used here. The platforms publish no
+// figure for normal posts: check a new layout on a phone.
 // Landscape: the whole frame.
 export function safeRect(f) {
   if (!isPortrait(f)) return { x: 0, y: 0, w: f.w, h: f.h };
   const sx = f.w / 1080, sy = f.h / 1920;
   const x = Math.round(48 * sx), y = Math.round(288 * sy);
-  return { x, y, w: f.w - x - Math.round(192 * sx), h: f.h - y - Math.round(672 * sy) };
+  return { x, y, w: f.w - x - Math.round(192 * sx), h: f.h - y - Math.round(480 * sy) };
 }
 
 // The centred 4:5 crop Instagram uses for a Reel's tile in the feed and on the profile grid.

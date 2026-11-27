@@ -2,17 +2,17 @@
 // templates.js, and is called from a short's scenes.js.
 //
 // A short is full bleed. On a 1080x1920 frame platform UI (YouTube Shorts, Instagram Reels) covers the top 288 px, the
-// bottom 672 px, the left 48 px and the right 192 px, so everything a viewer must READ (text, numbers, captions) stays
-// inside SAFE = 840x960 at (48, 288). Everything else (backgrounds, paper figures, charts, animation) fills the whole
-// frame: a template that only draws inside SAFE leaves the lower third of a phone screen empty.
+// bottom 480 px, the left 48 px and the right 192 px (engine/format.mjs), so everything a viewer must READ (text,
+// numbers, captions) stays inside SAFE = 840x1152 at (48, 288). Everything else (backgrounds, paper figures, charts,
+// animation) fills the whole frame: a template that only draws inside SAFE leaves the rest of a phone screen empty.
 //
 //   y    0..288    picture only
-//   y  288..1016   ZONE: text and numbers (x 48..888, centre x = 468, not the frame centre 540)
-//   y 1016..1248   caption band (engine/main.js draws the captions there)
-//   y 1248..1920   picture only: figures, columns and animation carry on down to the bottom edge
+//   y  288..1208   ZONE: text and numbers (x 48..888, centre x = 468, not the frame centre 540)
+//   y 1208..1440   caption band (engine/main.js draws the captions there)
+//   y 1440..1920   picture only: figures, columns and animation carry on down to the bottom edge
 //
 // Charts use the frame as their axis: columns stand on the bottom edge and only their labels sit in ZONE.
-// Paper figures cover their part of the frame; whatever in them carries the point is kept close to the caption band.
+// Paper figures cover their part of the frame; whatever in them carries the point is kept inside SAFE.
 // Text sizes follow phone legibility: a 1080 px frame is shown about 390-430 pt wide, so 36 px (13-14 pt) is the floor
 // for notes and credits and 40 px and up is used for everything else.
 // Numbers are never animated as counting digits: every string drawn is checked against claims.json.
@@ -20,8 +20,8 @@ import { W, H, C, FONT, SAFE, CAPTION_BAND, clamp, lerp, ease, eo, seg, rng, txt
 
 export const ZONE = { x: SAFE.x, y: SAFE.y, w: SAFE.w, h: SAFE.h - CAPTION_BAND, cx: SAFE.x + SAFE.w / 2 };
 export const FRAME = { x: 0, y: 0, w: W, h: H };
-// The middle of the caption band: figureCompare splits the frame here, so the captions sit on the seam.
-export const SEAM = SAFE.y + SAFE.h - CAPTION_BAND / 2;
+// Where figureCompare puts the middle of its captions by default: the two images then get the same room in SAFE.
+export const SEAM = Math.round(SAFE.y + SAFE.h / 2 - 5);
 
 const need = (ok, msg) => { if (!ok) throw new Error(`template input: ${msg}`); };
 const font = (ctx, size, weight) => { ctx.font = `${weight} ${size}px ${FONT}`; };
@@ -139,20 +139,26 @@ export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y 
   return { x, y, w, h };
 }
 
-// Two paper images compared on the whole frame: `top` above the middle of the caption band, `bottom` below it, so
-// the captions sit on the seam. Each side: { frames: [canvas, ...] (two frames cross-fade: a "before" and an "after"),
-// swap: S => 0..1 (how far the second frame has replaced the first; default: early in sentence 1), focus: [fx, fy] the
-// image point that carries the point, at: [x, y] where it lands on the frame, label, verdict: { text, color, at } a
-// second chip from sentence `at` on ("fail", "success"), ring: { at: [fx, fy], rx, ry, from } an outline around an
-// image region from sentence `from` on (delay 0..1: how far into that sentence) }. verdict.from (0..1) delays the chip
-// within its sentence.
+// Two paper images compared on the whole frame, one above the other, with the captions between them. `seam` is the
+// middle of the caption band: `top` covers the frame above it, `bottom` the frame below it, down to the bottom edge.
+// From the top of SAFE down: the tag (paper name) with an optional `aside` at the end of its row, the label of the
+// upper image, the upper image's point of interest, the captions, the label of the lower image, the lower image's
+// point of interest, then the figure note and the credit at the bottom of SAFE. Every label sits on the image it names.
+// Each side: { frames: [canvas, ...] (two frames cross-fade: a "before" and an "after"), swap: S => 0..1 (how far the
+// second frame has replaced the first; default: early in sentence 1), focus: [fx, fy] the image point that carries
+// the point, at: [x, y] where it lands on the frame (default: the middle of the room its side has), zoom (multiplies
+// the common zoom), label, verdict: { text, color, at, from } a second chip from sentence `at` on ("fail", "success";
+// from 0..1 delays it within that sentence), ring: { at: [fx, fy], rx, ry, from, delay } an outline around an image
+// region from sentence `from` on (delay 0..1: how far into that sentence) }.
 // zoom: image width in frame widths at the start; push: how much it grows over the scene (a slow push-in).
 // note and credit are required: the figure note ("selected example (paper Fig. 1) · cropped") and the credit
-// ("K. Kim, arXiv 2610.35607 · CC BY 4.0"). info: more one-line notes under them (model, prompt). heading: an
-// optional box of up to two lines under those (the task) from sentence headingAt on. All text stays in ZONE; the images run to the frame edges.
-export function figureCompare({ top, bottom, zoom = 1.2, push = .08, note, credit, info = [], heading = '', headingAt = 0, color = C.green }) {
+// ("K. Kim, arXiv 2610.35607 · CC BY 4.0"). heading: an optional box of up to two lines under the upper label from
+// sentence headingAt on. All text stays in SAFE; the images run to the frame edges.
+export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .05, tag = '', aside = '', note, credit, heading = '', headingAt = 0, color = C.green }) {
   for (const [k, p] of [['top', top], ['bottom', bottom]]) need(p && Array.isArray(p.frames) && p.frames.length >= 1 && p.frames.length <= 2 && String(p.label ?? '').trim(), `figureCompare ${k} needs frames (1 or 2) and a label`);
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figureCompare needs note and credit (a paper figure is shown with its source, license and changes)');
+  const half = CAPTION_BAND / 2, row = 58, yTop = SAFE.y + (tag ? 62 : 6), yBottom = seam + half + 8, yNote = SAFE.y + SAFE.h - 112;
+  need(seam - half - (yTop + row) >= 200 && yNote - (yBottom + row) >= 200, 'figureCompare: the seam must leave both images at least 200 px between their label and the captions or the small print');
   const side = (ctx, S, p, r, at0, z) => {
     const sw = p.frames.length > 1 ? clamp(p.swap ? p.swap(S) : eo(S.P(1, .05, .3))) : 0, o = { focus: p.focus || [.5, .5], at: p.at || at0, zoom: (p.zoom || 1) * z };
     const box = place(ctx, p.frames[0], r, o);
@@ -164,33 +170,31 @@ export function figureCompare({ top, bottom, zoom = 1.2, push = .08, note, credi
       }
     }
   };
-  // label row: a triangle pointing at the side it names, the label, and the verdict once its sentence starts
-  const row = (ctx, S, p, y, up) => {
-    const x = ZONE.x + 6, a = eo(seg(S.t, .05, .45));
-    ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = C.white; ctx.beginPath();
-    if (up) { ctx.moveTo(x + 18, y + 10); ctx.lineTo(x + 36, y + 42); ctx.lineTo(x, y + 42); } else { ctx.moveTo(x, y + 12); ctx.lineTo(x + 36, y + 12); ctx.lineTo(x + 18, y + 44); }
-    ctx.closePath(); ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 10; ctx.fill(); ctx.restore();
-    const w = pill(ctx, p.label, x + 48, y, { size: 40, weight: 800, alpha: a });
-    if (p.verdict) { const f = p.verdict.from ?? 0, va = eo(S.P(p.verdict.at ?? 1, f, f + .15)); pill(ctx, p.verdict.text, x + 48 + w + 12, y, { size: 40, weight: 800, color: '#0b0f14', bg: p.verdict.color || color, alpha: va }); }
+  // the label of a side, and its verdict once that sentence starts
+  const label = (ctx, S, p, y) => {
+    const a = eo(seg(S.t, .05, .45)), w = pill(ctx, p.label, SAFE.x + 6, y, { size: 40, weight: 800, alpha: a });
+    if (p.verdict) { const f = p.verdict.from ?? 0, va = eo(S.P(p.verdict.at ?? 1, f, f + .15)); pill(ctx, p.verdict.text, SAFE.x + 6 + w + 12, y, { size: 40, weight: 800, color: '#0b0f14', bg: p.verdict.color || color, alpha: va }); }
   };
   return {
+    captionTop: seam - half,   // engine/main.js draws this scene's captions here, between the two images
     draw(ctx, S) {
       const z = zoom * (1 + push * ease(clamp(S.t / S.dur)));
-      side(ctx, S, top, { x: 0, y: 0, w: W, h: SEAM }, [W / 2, ZONE.y + ZONE.h * .52], z);
-      side(ctx, S, bottom, { x: 0, y: SEAM, w: W, h: H - SEAM }, [W / 2, SAFE.y + SAFE.h + (H - SAFE.y - SAFE.h) * .3], z);
-      rrect(ctx, 0, SEAM - 4, W, 8, 0, C.bg, null, 0, 1);
-      // top of ZONE: label of the upper image, the figure note, the credit, the optional heading
-      row(ctx, S, top, ZONE.y + 6, true);
-      const a = eo(seg(S.t, .15, .6)); let y = ZONE.y + 6 + 64;
-      for (const s of [note, credit, ...info]) { const size = fit(ctx, s, ZONE.w - 44, 36, 36, 600); need(lines(ctx, s, ZONE.w - 44, size, 600).length === 1, `figureCompare: "${s}" does not fit on one line (shorten it)`); pill(ctx, s, ZONE.x + 6, y, { size, weight: 600, color: '#dfe6ee', alpha: a }); y += 56; }
+      side(ctx, S, top, { x: 0, y: 0, w: W, h: seam }, [W / 2, (yTop + row + seam - half) / 2], z);
+      side(ctx, S, bottom, { x: 0, y: seam, w: W, h: H - seam }, [W / 2, (yBottom + row + yNote) / 2], z);
+      rrect(ctx, 0, seam - 4, W, 8, 0, C.bg, null, 0, 1);
+      tagChip(ctx, tag);
+      if (aside) pill(ctx, aside, SAFE.x + SAFE.w - 6, SAFE.y + 6, { size: 36, weight: 600, color: '#dfe6ee', align: 'right', alpha: eo(seg(S.t, .15, .6)) });
+      label(ctx, S, top, yTop);
       if (heading) {
-        const ha = eo(S.P(headingAt, 0, .2)), hs = fit(ctx, heading, ZONE.w - 60, 44, 38, 700, 2), ls = lines(ctx, heading, ZONE.w - 60, hs, 700);
+        const ha = eo(S.P(headingAt, 0, .2)), hs = fit(ctx, heading, SAFE.w - 60, 42, 36, 700, 2), ls = lines(ctx, heading, SAFE.w - 60, hs, 700);
         need(ls.length <= 2, 'figureCompare: the heading needs more than 2 lines (shorten it)');
-        rrect(ctx, ZONE.x + 6, y, ZONE.w - 12, ls.length * hs * 1.22 + 26, 16, 'rgba(8,12,18,.78)', null, 0, ha);
-        block(ctx, heading, ZONE.x + 28, y + 12, ZONE.w - 60, { size: hs, weight: 700, alpha: ha });
+        rrect(ctx, SAFE.x + 6, yTop + row + 4, SAFE.w - 12, ls.length * hs * 1.22 + 24, 16, 'rgba(8,12,18,.78)', null, 0, ha);
+        block(ctx, heading, SAFE.x + 28, yTop + row + 15, SAFE.w - 60, { size: hs, weight: 700, alpha: ha });
       }
-      // bottom of ZONE, right above the captions: label of the lower image
-      row(ctx, S, bottom, ZONE.y + ZONE.h - 64, false);
+      label(ctx, S, bottom, yBottom);
+      // the small print sits at the bottom of the safe area, on the lower image
+      const a = eo(seg(S.t, .15, .6));
+      [note, credit].forEach((s, i) => { need(lines(ctx, s, SAFE.w - 44, 36, 600).length === 1, `figureCompare: "${s}" does not fit on one line (shorten it)`); pill(ctx, s, SAFE.x + 6, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee', alpha: a }); });
     }
   };
 }

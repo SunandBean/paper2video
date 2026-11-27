@@ -86,27 +86,33 @@ verification sends the short back to the verifier.
 1080 x 1920
 +----------------------------+    y    0..288    picture only (platform UI)
 |  picture                   |
-|+----------------------+....|    y  288..1016   ZONE: text and numbers, x 48..888 (centre x = 468, not 540)
-|| ZONE  840 x 728      |    |
-||  text, numbers       |192 |    y 1016..1248   caption band: 64 px bold, at most two lines; a longer sentence is
-||                      |    |                   shown as chunks, each timed by its share of the sentence
-|| captions             |    |
-|+----------------------+....|    y 1248..1920   picture only: figures, columns and animation carry on to the
-|  picture                   |                   bottom edge
-+----------------------------+    SAFE = ZONE + caption band = x 48..888, y 288..1248 (840 x 960)
+|+----------------------+....|    y  288..1208   ZONE: text and numbers, x 48..888 (centre x = 468, not 540)
+|| ZONE  840 x 920      |    |
+||  text, numbers       |192 |
+||                      |    |    y 1208..1440   caption band: 64 px bold, at most two lines; a longer sentence is
+|| captions             |    |                   shown as chunks, each timed by its share of the sentence
+|+----------------------+....|
+|  picture                   |    y 1440..1920   picture only: figures, columns and animation carry on to the
++----------------------------+                   bottom edge
+SAFE = ZONE + caption band = x 48..888, y 288..1440 (840 x 1152)
 ```
 
 **The safe area is a rule for what must be read: text, numbers and captions.** Platform UI covers the top 288 px, the
-bottom 672 px, the left 48 px and the right 192 px, so none of those go there. Everything else fills the whole
+bottom 480 px, the left 48 px and the right 192 px, so none of those go there. Everything else fills the whole
 frame: backgrounds, paper figures, charts, illustration and animation run to all four edges. A short that draws only
-inside SAFE leaves the lower third of a phone screen empty.
+inside SAFE leaves the rest of a phone screen empty.
+
+The top, left and right margins are the ones Google publishes for vertical video ads. Its bottom margin for ads is
+672 px, a third of the screen; on a normal post the title, caption and audio rows take about 300-450 px, so 480 px
+is used. The platforms publish no figure for normal posts, so look at a new layout on a phone before it is posted.
 
 - **Charts use the frame as their axis.** Columns stand on the bottom edge (value 0) and grow upward; only their
   labels sit in ZONE, with a dotted stem to a column that ends below it.
 - **Cards run to the bottom edge.** Their text is at the top, inside ZONE; a picture fills the rest.
-- **Figures cover the frame.** `figureCompare` splits it at the middle of the caption band, so the captions sit on
-  the seam. Keep the part of an image that carries the point close to the caption band, not at the very top or
-  bottom, where the platform's own text is densest.
+- **Figures cover the frame, and the text spreads over the whole safe area.** `figureCompare` stacks two images with
+  the captions between them: the paper's name, then each image with its label on it and its point of interest inside
+  SAFE, and the note and credit at the bottom of SAFE. Do not pile every label on the upper image.
+- **The paper is named from the first frame** (the `tag` chip: short name and arXiv id), in the hook too.
 - **Something moves.** A still image gets a slow push-in, a pan, a cross-fade between two frames or a wipe.
 - SAFE lies inside the centred 4:5 crop (y 285..1635) that Instagram shows in the feed.
 
@@ -159,7 +165,7 @@ short may show the paper's own result images, and should when the real model out
 
 | Template | Use |
 |---|---|
-| `figureCompare({ top, bottom, note, credit, info, heading })` | Two paper images on the whole frame, one above the captions and one below. Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
+| `figureCompare({ top, bottom, tag, aside, note, credit, heading })` | Two paper images on the whole frame, one above the captions and one below (this scene moves the captions to `seam`, between the images). Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
 | `payoffCard({ value, unit, label, qualifier, rows, race })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times) |
 | `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame) |
 | `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions |
@@ -167,7 +173,7 @@ short may show the paper's own result images, and should when the real model out
 
 Helpers for a scene written by hand (`{ draw(ctx, S) { ... } }`): `ambient` (animated full-frame backdrop),
 `loadFigures`, `place` (an image by focus point and zoom), `columns`, `pill` (text on a dark plate), `block`, `lines`,
-`fit`, `tagChip`, `ZONE`, `FRAME`, `SEAM`. Start a hand-written scene with `ambient(...)` or a picture that covers the
+`fit`, `tagChip`, `ZONE`, `FRAME`, `SEAM`. A scene object may set `captionTop` to move its captions inside SAFE. Start a hand-written scene with `ambient(...)` or a picture that covers the
 frame.
 
 Numbers are never animated as counting digits: every string drawn is checked against the claims. A template throws

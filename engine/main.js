@@ -142,14 +142,16 @@ function captionChunks(sub) {
   const chunks = texts.map(s => { const a = acc / sum; acc += weight(s); return { lines: fit(s), a, b: acc / sum }; });
   CHUNKS.set(sub, chunks); return chunks;
 }
-function caption(sc, t) {
-  const lh = CAP.size * 1.3, cx = SAFE.x + SAFE.w / 2, band = SAFE.y + SAFE.h - CAPTION_BAND;
+// A scene may move the band inside SAFE with `captionTop` (the y of the band's top edge), e.g. between two stacked images.
+function caption(sc, t, top) {
+  const lh = CAP.size * 1.3, cx = SAFE.x + SAFE.w / 2, band = Number.isFinite(top) ? Math.min(Math.max(top, SAFE.y), SAFE.y + SAFE.h - CAPTION_BAND) : SAFE.y + SAFE.h - CAPTION_BAND;
   for (const s of sc.sents) {
     const chunks = captionChunks(s.sub), end = s.start + s.dur;
     chunks.forEach((c, i) => {
       const t0 = s.start + c.a * s.dur, t1 = s.start + c.b * s.dur;
-      const a = Math.min(i === 0 ? eo(seg(t, t0 - .15, t0 + .1)) : seg(t, t0, t0 + .08),
-        i === chunks.length - 1 ? 1 - eo(seg(t, end + .15, end + .4)) : 1 - seg(t, t1 - .08, t1));
+      // a sentence is gone before the next one comes in (0.35 s apart in a portrait job): two captions never overlap
+      const a = Math.min(i === 0 ? eo(seg(t, t0 - .12, t0 + .08)) : seg(t, t0, t0 + .08),
+        i === chunks.length - 1 ? 1 - eo(seg(t, end + .02, end + .2)) : 1 - seg(t, t1 - .08, t1));
       if (a <= 0) return;
       const h = c.lines.length * lh + 40, y0 = band + (CAPTION_BAND - 16 - h) / 2;
       ctx.save(); ctx.font = `700 ${CAP.size}px ${FONT}`; const mw = Math.max(...c.lines.map(l => ctx.measureText(l).width)); ctx.restore();
@@ -175,7 +177,7 @@ export function renderAt(T) {
   if (PORTRAIT) {
     // Label and captions inside the safe area; no progress bar (the platform draws its own over the bottom of the frame).
     if (lab) chip(ctx, lab, SAFE.x, SAFE.y + 46, '#ffffff', eo(seg(t, .2, .7)), 36);
-    caption(sc, t);
+    caption(sc, t, obj.captionTop);
   } else {
     if (lab) chip(ctx, lab, 60, 92, '#ffffff', eo(seg(t, .2, .7)), 28);
     subtitle(sc, t);

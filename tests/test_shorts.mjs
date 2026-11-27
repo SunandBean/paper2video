@@ -38,13 +38,13 @@ t('format: landscape by default, portrait when the job says so, bad values refus
   for (const bad of [{ w: 1081, h: 1920 }, { w: 1080, h: 8000 }, { w: '1080', h: 1920 }, { fps: 0 }, { fps: 29.97 }, [1080, 1920], 'portrait'])
     assert.throws(() => normalizeFormat(bad), /script\.json/, JSON.stringify(bad));
 });
-t('safe area: 840x960 at (48, 288) on 1080x1920, inside the 4:5 feed crop; the whole frame in landscape', () => {
-  assert.deepEqual(safeRect(PORTRAIT), { x: 48, y: 288, w: 840, h: 960 });
+t('safe area: 840x1152 at (48, 288) on 1080x1920, inside the 4:5 feed crop; the whole frame in landscape', () => {
+  assert.deepEqual(safeRect(PORTRAIT), { x: 48, y: 288, w: 840, h: 1152 });
   const c = feedCropRect(PORTRAIT), s = safeRect(PORTRAIT);
   assert.deepEqual(c, { x: 0, y: 285, w: 1080, h: 1350 });
   assert.ok(s.y >= c.y && s.y + s.h <= c.y + c.h);
   assert.deepEqual(safeRect(normalizeFormat()), { x: 0, y: 0, w: 1920, h: 1080 });
-  assert.deepEqual(safeRect({ w: 540, h: 960, fps: 30 }), { x: 24, y: 144, w: 420, h: 480 });
+  assert.deepEqual(safeRect({ w: 540, h: 960, fps: 30 }), { x: 24, y: 144, w: 420, h: 576 });
 });
 t('job refs: <id> and <id>/shorts/<slug>, nothing else', () => {
   assert.deepEqual(lib.parseRef('2610.30340'), { ref: '2610.30340', id: '2610.30340', slug: null });

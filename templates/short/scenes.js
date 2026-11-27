@@ -11,7 +11,7 @@ import { C, W, H, rrect } from '/engine/core.js';
 //    script.json "short.figures", then
 //      import { figureCompare, loadFigures } from '/engine/templates_vertical.js';
 //      const FIG = await loadFigures();
-//      export const hook = () => figureCompare({ top: { frames: [FIG['a']], label: 'Base' }, bottom: { frames: [FIG['b']], label: 'Ours' },
+//      export const hook = () => figureCompare({ tag: 'Paper name', top: { frames: [FIG['a']], label: 'Base' }, bottom: { frames: [FIG['b']], label: 'Ours' },
 //        note: 'selected example (paper Fig. 1) · cropped', credit: 'Authors, arXiv id · CC BY 4.0' });
 //  - an original animation that fills the frame (below). Never draw something that looks like a model output; a
 //    picture that stands for how the model behaves says "illustration".

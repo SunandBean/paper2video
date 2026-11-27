@@ -375,7 +375,7 @@ class Shorts(unittest.TestCase):
         self.assertEqual(self.short()[0], 0, self.short()[1])
         make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'bottom': {'min': 0.07, 'at': 3.1}}})
         code, out = self.short()
-        self.assertEqual(code, 1); self.assertIn('the frame below the safe area (y > 1248) is only 7% filled at 3.1 s (minimum 50%)', out)
+        self.assertEqual(code, 1); self.assertIn('the frame below the safe area (y > 1440) is only 7% filled at 3.1 s (minimum 50%)', out)
         make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'top': {'min': 0.2, 'at': 0}}})
         self.assertIn('the frame above the safe area (y < 288) is only 20% filled at 0 s', self.short()[1])
 
