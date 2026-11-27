@@ -69,3 +69,53 @@ overall: PASS | FIX-AND-RERUN | BLOCKED (needs user)
 ```
 Loop: fix → re-run layer 1 → re-verify changed claims. Stop after 3 loops and report BLOCKED with
 the open items. Only a PASS goes to the final render.
+
+## Shorts (`jobs/<id>/shorts/<slug>/`)
+A short retells part of a job that already passed, in 6-9 sentences. It cannot add claims: it cites claim ids of the
+job's `claims.json`. What can go wrong is the shortening itself, so that is what its verifier checks. The verifier is
+again a fresh context that did not write the short. It reads only the files listed in `build/VERIFY_brief.md`
+(written by `p2v short <id> <slug>` when it stops with exit code 5), which also puts the paper's words, the full
+video's sentence and the short's sentence side by side for every claim.
+
+**S1. Mechanical** (`p2v check <id>/shorts/<slug>` = `scripts/check_short.py`). Required: **FAIL 0, WARN 0**.
+On top of layer 1 it checks: 1080x1920 at 30 fps; 6-9 sentences; every claim id exists in the job; every sentence
+but the last cites a claim; the first sentence has a number that its `hook_claims` vouch for; the last sentence cites
+nothing, has no number and points to the full video; no other short of the job hooks on the same claim or number;
+at most 3 shorts per job; no text outside the safe area (`build/onscreen.json` `violations`).
+
+**S2. Qualifiers kept** (the main job of this verifier). For every claim in the brief, list the conditions the paper
+attaches (benchmark, split, metric direction, comparison set, training or tuning condition, number of seeds,
+simulation vs. real, hardware and input size, "up to", "on average") and check that the short keeps each one that
+changes how the number reads. A condition may be spoken or shown (hook card qualifier, figure footnote), but it must
+be on screen in the same scene as the number. Verdict per claim: `ok` / `missing-qualifier` / `misleading` / `wrong`.
+The full video's sentence is the reference: a condition it kept and the short dropped needs a reason.
+
+**S3. Nothing new.** No number, comparison, cause, ranking or superlative that the cited claims do not carry.
+A ratio the short computes itself ("three times faster") is new unless the job has a `derived` claim for it.
+`derived` and `opinion` claims keep their `on_screen_label`.
+
+**S4. The hook.** The number is the claim's number, it is the paper's own result under the stated condition, it is
+not a cherry-picked row set against the paper's headline, and the sentence could not open a video about another paper.
+
+**S5. Screen** (with `build/preview_*.jpg` and `build/preview_safe_*.jpg`). On-screen numbers = captions = claims.
+Text is readable at phone size and nothing overlaps. On the safe-area sheets (yellow box = safe area, red = covered
+by platform UI, cyan = the 4:5 feed crop) every word and every key graphic is inside the yellow box; only background
+and decoration may lie outside. Captions are chunks of a sentence: check that no chunk reads as a different claim on
+its own.
+
+**S6. End card and licensing.** The last sentence points to the full video and claims nothing. The end card carries
+what the long video's end card carries (authors, arXiv id, license, "not affiliated", narration voice). Layer 5 applies.
+
+Output: `jobs/<id>/shorts/<slug>/VERIFY.md`
+```
+# Verification: <id>/shorts/<slug>
+verifier: <model/agent>, date
+inputs: <12 hex characters from build/VERIFY_brief.md>
+layer S1: FAIL 0 WARN 0
+| claim | check | verdict | qualifiers the paper attaches | kept in the short? | fix |
+...
+overall: PASS | FIX-AND-RERUN | BLOCKED (needs user)
+```
+The `inputs:` line names the exact files that were judged (the short's `script.json` and `scenes*.js`, and the job's
+`claims.json`). `p2v short` renders only when it matches the files on disk and the last `overall:` line is PASS, so
+any edit after verification sends the short back here. Loop as above: at most 3 rounds, then BLOCKED.

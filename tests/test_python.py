@@ -149,6 +149,183 @@ class Checker(unittest.TestCase):
         self.assertIn('duplicate claim id', out)
 
 
+SHORT_PAPER = ('Our method reaches 60.9 accuracy on the test split. The baseline reaches 59.2 accuracy. '
+               'It runs in 15.4 seconds per image. All experiments use one seed. The dataset has 42 scenes.\n')
+SHORT_CLAIMS = [
+    {'id': 'c1', 'kind': 'quote', 'text': '60.9 accuracy, test split', 'quote': 'Our method reaches 60.9 accuracy on the test split', 'used_in': ['a.0']},
+    {'id': 'c2', 'kind': 'quote', 'text': 'baseline 59.2', 'quote': 'The baseline reaches 59.2 accuracy', 'used_in': ['a.1']},
+    {'id': 'c3', 'kind': 'quote', 'text': '15.4 s per image', 'quote': 'It runs in 15.4 seconds per image', 'used_in': ['a.2']},
+    {'id': 'c4', 'kind': 'quote', 'text': 'one seed', 'quote': 'All experiments use one seed', 'used_in': ['a.3']},
+    {'id': 'c5', 'kind': 'quote', 'text': '42 scenes', 'quote': 'The dataset has 42 scenes', 'used_in': ['a.4']},
+]
+PARENT_SCENES = [{'id': 'a', 'label': '', 's': [[c['quote'] + '.', c['quote'] + '.'] for c in SHORT_CLAIMS]}]
+SHORT_SENTS = [('hook', '60.9 accuracy on the test split.', ['c1']), ('body', 'The baseline reaches 59.2.', ['c2']),
+               ('body', 'It runs in 15.4 seconds per image.', ['c3']), ('body', 'All experiments use one seed.', ['c4']),
+               ('body', 'The dataset has 42 scenes.', ['c5']), ('end', 'The full video explains the rest.', [])]
+
+
+def make_short(base, job, slug, sents=SHORT_SENTS, hook_claims=('c1',), fmt=None, js="export const end = 'shortEndCard';\n", onscreen=None):
+    """A short of `job` (made with make_job): scenes grouped from (scene id, sentence, claim ids)."""
+    S = os.path.join(base, job, 'shorts', slug); os.makedirs(S, exist_ok=True)
+    scenes, cmap = [], {}
+    for sid, text, ids in sents:
+        if not scenes or scenes[-1]['id'] != sid: scenes.append({'id': sid, 'label': '', 's': []})
+        if ids: cmap[f'{sid}.{len(scenes[-1]["s"])}'] = ids
+        scenes[-1]['s'].append([text, text])
+    script = {'lang': 'en', 'format': fmt or {'w': 1080, 'h': 1920, 'fps': 30}, 'short': {'hook_claims': list(hook_claims), 'claims': cmap}, 'scenes': scenes}
+    with open(os.path.join(S, 'script.json'), 'w', encoding='utf-8') as f: json.dump(script, f)
+    with open(os.path.join(S, 'scenes.js'), 'w', encoding='utf-8') as f: f.write(js)
+    if onscreen is not None:
+        os.makedirs(os.path.join(S, 'build'), exist_ok=True)
+        with open(os.path.join(S, 'build', 'onscreen.json'), 'w', encoding='utf-8') as f: json.dump(onscreen, f)
+    return S
+
+
+def write_plan(base, job, angles):
+    os.makedirs(os.path.join(base, job, 'shorts'), exist_ok=True)
+    with open(os.path.join(base, job, 'shorts', 'plan.json'), 'w', encoding='utf-8') as f: json.dump({'job': job, 'angles': angles}, f)
+
+
+ANGLES = [{'slug': 'accuracy', 'hook': '60.9 accuracy on the test split.', 'hook_claims': ['c1'], 'claims': ['c1', 'c2'], 'est_seconds': 50},
+          {'slug': 'speed', 'hook': '15.4 seconds per image.', 'hook_claims': ['c3'], 'claims': ['c3', 'c4'], 'est_seconds': 50}]
+
+
+class Shorts(unittest.TestCase):
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix='p2vshort-')
+        J = make_job(self.base, 'p1', SHORT_PAPER, PARENT_SCENES, SHORT_CLAIMS, allow={'100': 'GPU name H100'})
+        with open(os.path.join(J, 'VERIFY.md'), 'w') as f: f.write('# Verification\noverall: FIX-AND-RERUN\n\n## Round 2\noverall: PASS\n')
+        write_plan(self.base, 'p1', ANGLES)
+
+    def tearDown(self):
+        shutil.rmtree(self.base, ignore_errors=True)
+
+    def run_py(self, *args):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', *args[:1]), *args[1:]],
+                           env={**{k: v for k, v in os.environ.items() if not k.startswith('P2V_')}, 'P2V_JOBS': self.base}, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def short(self, slug='accuracy', strict=True):
+        return self.run_py('check_claims.py', f'p1/shorts/{slug}', *(['--strict'] if strict else []))
+
+    def test_good_short_passes(self):
+        make_short(self.base, 'p1', 'accuracy')
+        code, out = self.short()
+        self.assertEqual(code, 0, out)
+        self.assertIn('FAIL 0  WARN 0', out)
+        self.assertTrue(os.path.exists(os.path.join(self.base, 'p1', 'shorts', 'accuracy', 'build', 'VERIFY_auto.md')))
+        self.assertFalse(os.path.exists(os.path.join(self.base, 'p1', 'build', 'VERIFY_auto.md')), 'the job itself is not written to')
+
+    def test_parent_must_have_passed(self):
+        make_short(self.base, 'p1', 'accuracy')
+        with open(os.path.join(self.base, 'p1', 'VERIFY.md'), 'w') as f: f.write('overall: PASS\n\n## Round 2\noverall: FIX-AND-RERUN\n')
+        code, out = self.short()
+        self.assertEqual(code, 1); self.assertIn('does not end in "overall: PASS"', out)
+
+    def test_only_claims_of_the_job(self):
+        sents = [list(s) for s in SHORT_SENTS]; sents[1][2] = ['c99']
+        make_short(self.base, 'p1', 'accuracy', sents)
+        code, out = self.short()
+        self.assertEqual(code, 1); self.assertIn('claim c99 is not in p1/claims.json', out)
+
+    def test_new_number_fails_in_strict_mode(self):
+        sents = [list(s) for s in SHORT_SENTS]; sents[1][1] = 'The baseline reaches 59.2, which is 77.7 times better.'
+        make_short(self.base, 'p1', 'accuracy', sents)
+        code, out = self.short()
+        self.assertEqual(code, 1); self.assertIn('num 77.7', out)
+        self.assertEqual(self.short(strict=False)[0], 0, 'a WARN only fails with --strict')
+
+    def test_number_needs_its_own_sentence_claim(self):
+        sents = [list(s) for s in SHORT_SENTS]; sents[2][2] = ['c4']; sents[3][2] = ['c4', 'c3']   # 15.4 is said in body.1, c3 is cited only in body.2
+        make_short(self.base, 'p1', 'accuracy', sents)
+        code, out = self.short()
+        self.assertEqual(code, 1); self.assertIn('15.4 is covered by a claim, but not by one whose used_in lists body.1', out)
+
+    def test_hook_rules(self):
+        sents = [list(s) for s in SHORT_SENTS]; sents[0][1] = 'A strong accuracy on the test split.'
+        make_short(self.base, 'p1', 'accuracy', sents)
+        self.assertIn('the first sentence has no number', self.short()[1])
+        sents[0][1] = '59.2 accuracy on the test split.'
+        make_short(self.base, 'p1', 'accuracy', sents)
+        self.assertIn("hook number 59.2 is not in hook_claims ['c1']", self.short()[1])
+        sents[0][1] = 'Did you know? 60.9 accuracy on the test split.'
+        make_short(self.base, 'p1', 'accuracy', sents)
+        self.assertIn('stock opener "did you know"', self.short()[1])
+
+    def test_last_sentence_points_to_the_full_video(self):
+        sents = [list(s) for s in SHORT_SENTS]; sents[-1][1] = 'Watch more on this channel.'
+        make_short(self.base, 'p1', 'accuracy', sents)
+        self.assertIn('must point to the full video', self.short()[1])
+        sents[-1] = ['end', 'The full video has 42 scenes.', ['c5']]
+        make_short(self.base, 'p1', 'accuracy', sents)
+        out = self.short()[1]
+        self.assertIn('cites no claim', out); self.assertIn('has no number', out)
+        make_short(self.base, 'p1', 'accuracy', js='export const end = 1;\n')
+        self.assertIn('scenes.js does not use shortEndCard', self.short()[1])
+
+    def test_sentence_count_and_format(self):
+        make_short(self.base, 'p1', 'accuracy', SHORT_SENTS[:3] + SHORT_SENTS[-1:])
+        self.assertIn('4 sentences; a short has 6-9', self.short()[1])
+        make_short(self.base, 'p1', 'accuracy', fmt={'w': 1920, 'h': 1080, 'fps': 30})
+        self.assertIn('a short is 1080x1920 at 30 fps', self.short()[1])
+
+    def test_hooks_do_not_overlap(self):
+        make_short(self.base, 'p1', 'accuracy')
+        speed = [('hook', '15.4 seconds per image.', ['c3'])] + [s for s in SHORT_SENTS[1:] if s[2] != ['c3']] + [('body', 'It reaches 60.9 accuracy on the test split.', ['c1'])]
+        speed = [speed[0]] + [s for s in speed[1:] if s[0] != 'end'] + [SHORT_SENTS[-1]]
+        make_short(self.base, 'p1', 'speed', speed, hook_claims=('c3',))
+        self.assertEqual(self.short('speed')[0], 0, self.short('speed')[1])           # a different claim and number: fine
+        make_short(self.base, 'p1', 'speed', SHORT_SENTS, hook_claims=('c1',))      # same hook as "accuracy"
+        code, out = self.short('speed')
+        self.assertEqual(code, 1)
+        self.assertIn("hook overlaps with accuracy: both rest on claim ['c1']", out)
+        self.assertIn("hook overlaps with accuracy: both open with ['60.9']", out)
+        self.assertIn('differ from the plan', out)
+
+    def test_at_most_three_shorts(self):
+        for slug in ('accuracy', 'b', 'c', 'd'): make_short(self.base, 'p1', slug)
+        self.assertIn('already has 3 shorts', self.short()[1])
+
+    def test_slug_must_be_in_the_plan(self):
+        make_short(self.base, 'p1', 'unplanned')
+        self.assertIn('unplanned is not an angle of shorts/plan.json', self.short('unplanned')[1])
+
+    def test_text_outside_the_safe_area_fails(self):
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [{'text': '60.9', 'scene': 'hook'}],
+                                                      'violations': [{'text': 'too wide', 'scene': 'hook', 'over': 40, 'box': [0, 0, 1, 1]}]})
+        code, out = self.short()
+        self.assertEqual(code, 1); self.assertIn('"too wide" (hook) is drawn 40 px outside the safe area', out)
+
+    def test_plan(self):
+        before = sorted(os.path.join(d, f) for d, _, fs in os.walk(self.base) for f in fs)
+        code, out = self.run_py('check_short.py', '--plan', 'p1')
+        self.assertEqual(code, 0, out); self.assertIn('plan: 2 angles, FAIL 0', out)
+        self.assertEqual(before, sorted(os.path.join(d, f) for d, _, fs in os.walk(self.base) for f in fs), 'checking a plan writes nothing')
+        write_plan(self.base, 'p1', [ANGLES[0], {**ANGLES[1], 'hook': 'Also 60.9 accuracy, in 15.4 seconds.', 'hook_claims': ['c3', 'c1'], 'claims': ['c1', 'c3']}])
+        code, out = self.run_py('check_short.py', '--plan', 'p1')
+        self.assertEqual(code, 1); self.assertIn('hook overlaps with speed', out)
+        write_plan(self.base, 'p1', [ANGLES[0]])
+        self.assertIn('1 angles; a plan offers 2-3', self.run_py('check_short.py', '--plan', 'p1')[1])
+        write_plan(self.base, 'p1', [ANGLES[0], {**ANGLES[1], 'est_seconds': 20, 'claims': ['c3', 'zz']}])
+        out = self.run_py('check_short.py', '--plan', 'p1')[1]
+        self.assertIn('est_seconds 20 is outside 45-60', out); self.assertIn('claim zz is not in p1/claims.json', out)
+
+    def test_brief_lists_claims_and_hooks(self):
+        make_short(self.base, 'p1', 'accuracy')
+        code, out = self.run_py('check_short.py', '--brief', 'p1')
+        self.assertEqual(code, 0, out)
+        self.assertIn('c3 | quote | 15.4', out); self.assertIn('- accuracy: c1: 60.9 accuracy on the test split.', out)
+
+    def test_verify_brief(self):
+        S = make_short(self.base, 'p1', 'accuracy')
+        code, out = self.run_py('check_short.py', '--verify-brief', 'p1/shorts/accuracy', 'abcdef012345')
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(S, 'build', 'VERIFY_brief.md'), encoding='utf-8') as f: brief = f.read()
+        self.assertIn('    inputs: abcdef012345', brief)
+        self.assertIn('- full video a.0: Our method reaches 60.9 accuracy on the test split.', brief)
+        self.assertIn('- short hook.0: 60.9 accuracy on the test split.', brief)
+
+
 class Paths(unittest.TestCase):
     def paths(self, root_link, home, **env):
         r = subprocess.run([sys.executable, os.path.join(root_link, 'scripts', 'p2v_paths.py')],
