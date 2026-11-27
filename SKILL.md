@@ -97,7 +97,7 @@ paper figures and the templates.
 | 5 | Build | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → check FAIL 0 / WARN 0, narration, 45-60 s, preview sheets, check again. Fix what it reports until it stops with exit 5. Look at every `build/preview_*.jpg` and `preview_safe_*.jpg`: text inside the yellow box, the frame full outside it |
 | 6 | Verify | Fresh-context verifier subagent, given only `build/VERIFY_brief.md` to follow → `shorts/<slug>/VERIFY.md` (qualifiers kept, nothing new, hook and payoff, screen, end card, paper figures). Fix and repeat 5-6, at most 3 rounds, then BLOCKED |
 | 7 | Render | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → `<videos>/<video name>_short-<slug>.mp4`, `build/contact.jpg`, `build/contact_safe.jpg`. Look at both sheets: no large empty area |
-| 8 | Report | Path, length, size and codecs of the MP4, the verifier's verdict, every open third-party item of the paper figures (what was found, what was not), anything the user should look at first |
+| 8 | Report | Path, length, size and codecs of the MP4, the verifier's verdict, `build/CREDITS.md` (the credit lines for a description), every open third-party item of the paper figures (what was found, what was not), anything the user should look at first |
 
 Build one angle unless the user asks for more; a job has at most 3, and their payoffs must rest on different claims
 and numbers. Running a slug again rebuilds only that angle; `"rev": 2` in `short` gives a revised short new file names

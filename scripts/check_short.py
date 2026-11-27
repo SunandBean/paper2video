@@ -6,6 +6,7 @@ only use claims of the job's claims.json, and paper figures registered in the jo
     python3 scripts/check_short.py <id>/shorts/<slug> [--strict]   full check (also: p2v check <id>/shorts/<slug>)
     python3 scripts/check_short.py --plan <id>                     check and print shorts/plan.json (writes nothing)
     python3 scripts/check_short.py --brief <id>                    what a planner needs: claims, figures, payoffs taken, schema
+    python3 scripts/check_short.py --credits <id>/shorts/<slug>      write build/CREDITS.md (what a description must credit)
     python3 scripts/check_short.py --verify-brief <id>/shorts/<slug> <inputs hash>
                                                                    write build/VERIFY_brief.md for the verifier
 
@@ -230,7 +231,8 @@ def third_party_rows(f, tag):
     """What else is in the picture. A paper's license covers what its authors made; a frame rendered in someone's
     simulator, an image from a dataset or the output of another model carries that party's terms too. Every figure
     records the answer in "third_party": { "status": "none" | "cleared" | "open", "what", "terms", "sources": [urls],
-    "checked": "YYYY-MM-DD", "open": what is still unverified }. "open" does not stop the build (nothing is published
+    "checked": "YYYY-MM-DD", "credit": the line that names the third party wherever the short is described,
+    "open": what is still unverified }. "open" does not stop the build (nothing is published
     by it), but it is shown to the verifier and printed when the short is done: the user decides before publishing."""
     tp = f.get('third_party')
     if not isinstance(tp, dict) or tp.get('status') not in ('none', 'cleared', 'open'):
@@ -238,7 +240,7 @@ def third_party_rows(f, tag):
                  '(a simulator scene, a dataset image, another model\'s output) and what its terms are (references/shorts.md, "Paper figures")')]
     if tp['status'] == 'none':
         return [] if str(tp.get('what', '')).strip() else [('FAIL', tag, 'third_party status "none" needs "what": one line saying why nothing in the picture is someone else\'s')]
-    miss = [k for k in ('what', 'terms', 'checked') if not str(tp.get(k, '')).strip()] + ([] if isinstance(tp.get('sources'), list) and tp['sources'] else ['sources'])
+    miss = [k for k in ('what', 'terms', 'checked', 'credit') if not str(tp.get(k, '')).strip()] + ([] if isinstance(tp.get('sources'), list) and tp['sources'] else ['sources'])
     if tp['status'] == 'open' and not str(tp.get('open', '')).strip(): miss.append('open')
     if miss: return [('FAIL', tag, f'third_party (status "{tp["status"]}") needs {miss}')]
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(tp['checked'])): return [('FAIL', tag, 'third_party "checked" must be a date (YYYY-MM-DD)')]
@@ -508,6 +510,34 @@ def cmd_brief(job):
         print('the paper prints them, with "selected example (paper Fig. N)", the source, the license and the change on screen.')
     return 0
 
+def credits_text(ref):
+    """What a description of the short has to credit: the paper, the paper figures it shows, and whoever else made
+    something in those figures. Written to build/CREDITS.md with the verification brief and again when the short is
+    done, so the credit does not depend on anyone remembering it at upload time."""
+    job, slug = re.fullmatch(rf'(.+)/shorts/({SLUG})', ref).groups()
+    P = os.path.join(JOBS, job)
+    script = read_json(os.path.join(P, 'shorts', slug, 'script.json'), {}) or {}
+    meta = read_json(os.path.join(P, 'paper', 'meta.json'), {}) or {}
+    _, figs = load_figures(P)
+    cited = [figs[i] for i in sorted({i for ids in ((script.get('short') or {}).get('figures') or {}).values() for i in ids}) if i in figs]
+    authors = ', '.join(' '.join(reversed([p.strip() for p in a.split(',', 1)])) for a in meta.get('authors') or [])
+    out = [f'# Credits: {ref}', '', 'Put these lines in the description wherever this short is posted.', '',
+           f'Paper: "{meta.get("title") or script.get("title", "")}"' + (f', {authors}' if authors else '') + '.',
+           f'{meta.get("abs_url", "")} · License: {meta.get("license", "unknown")}'.strip(' ·'), 'Not affiliated with the authors.']
+    if cited:
+        labels = ', '.join(dict.fromkeys(str(f.get('figure', '')) for f in cited))
+        changes = ', '.join(dict.fromkeys(str(f.get('changes') or 'cropped') for f in cited))
+        out += ['', f'Paper figures shown: {labels} ({changes}; selected examples), from the paper under {meta.get("license", "its license")}.']
+        tps = [f['third_party'] for f in cited if isinstance(f.get('third_party'), dict)]
+        for c in dict.fromkeys(str(tp.get('credit', '')).strip() for tp in tps if tp.get('status') in ('cleared', 'open')):
+            if c: out.append(c)
+        opens = list(dict.fromkeys(str(tp.get('open', '')).strip() for tp in tps if tp.get('status') == 'open'))
+        if any(opens): out += ['', '## Not cleared: the user decides before this short is published'] + [f'- {o}' for o in opens if o]
+    B = os.path.join(P, 'shorts', slug, 'build'); os.makedirs(B, exist_ok=True)
+    path = os.path.join(B, 'CREDITS.md')
+    with open(path, 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')
+    return path
+
 def cmd_verify_brief(ref, digest):
     job, slug = re.fullmatch(rf'(.+)/shorts/({SLUG})', ref).groups()
     rows, C, script, S, P = short_rows(job, slug)
@@ -585,6 +615,8 @@ def cmd_verify_brief(ref, digest):
         for k in full.get('used_in', []): out.append(f'- full video {k}: {cell(psent.get(k, "(sentence not found)"))}')
         for k in c['used_in']: out.append(f'- short {k}: {cell(by_key.get(k, ""))}')
         out.append('')
+    out += ['', '## Credits', '', f'{credits_text(ref)} is what a description of this short has to carry (check S6): the paper, the figures shown,',
+            'and every third party whose work is in those figures. Check that nobody is missing and that open items are listed.']
     os.makedirs(os.path.join(S, 'build'), exist_ok=True)
     path = os.path.join(S, 'build', 'VERIFY_brief.md')
     with open(path, 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')
@@ -596,6 +628,7 @@ def main():
     if len(a) == 2 and a[0] == '--plan': sys.exit(cmd_plan(a[1]))
     if len(a) == 2 and a[0] == '--brief': sys.exit(cmd_brief(a[1]))
     if len(a) == 3 and a[0] == '--verify-brief': sys.exit(cmd_verify_brief(a[1], a[2]))
+    if len(a) == 2 and a[0] == '--credits': print(credits_text(a[1])); sys.exit(0)
     args = [x for x in a if x != '--strict']
     if len(args) != 1 or args[0].startswith('-'): sys.exit(__doc__)
     sys.exit(check_ref(args[0], strict='--strict' in a))

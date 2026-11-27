@@ -11,7 +11,7 @@ jobs/<id>/shorts/plan.json            the 2-3 candidate angles (the only file pl
 jobs/<id>/shorts/<slug>/script.json   format, short { payoff, payoff_claims, claims, figures, allow_numbers }, scenes
 jobs/<id>/shorts/<slug>/scenes.js     one factory per scene, built from engine/templates_vertical.js
 jobs/<id>/shorts/<slug>/VERIFY.md     written by the fresh-context verifier
-jobs/<id>/shorts/<slug>/build/        <id>_<slug>.mp4, contact.jpg, contact_safe.jpg, preview_*.jpg, VERIFY_brief.md ...
+jobs/<id>/shorts/<slug>/build/        <id>_<slug>.mp4, contact.jpg, contact_safe.jpg, preview_*.jpg, VERIFY_brief.md, CREDITS.md ...
 jobs/<id>/figures.json                the paper figures shorts may show (only when one does)
 jobs/<id>/paper/figures/              those images, as paper.pdf stores them
 <videos>/<job's video name>_short-<slug>.mp4
@@ -33,7 +33,7 @@ did not already source. A short is also a job with the id `<id>/shorts/<slug>`: 
 | 6 | Build | `p2v short <id> <slug>`: check, narration, length 45-60 s, preview, check again. It stops with exit 5 and `build/VERIFY_brief.md` |
 | 7 | Look | Every `build/preview_*.jpg` and `preview_safe_*.jpg`: nothing overlaps, text reads, text inside the yellow box, the frame full outside it |
 | 8 | Verify | A fresh-context verifier follows `build/VERIFY_brief.md` and the Shorts section of `references/verification.md`, and writes `VERIFY.md`. Fix and repeat 6-8, at most 3 rounds |
-| 9 | Render | `p2v short <id> <slug>` once more: renders, checks the MP4 (1080x1920, 30 fps, h264 + aac, 45-60 s), checks the text and the fill of the frames, then links the video into the videos folder. Look at `contact_safe.jpg`: no large empty area |
+| 9 | Render | `p2v short <id> <slug>` once more: renders, checks the MP4 (1080x1920, 30 fps, h264 + aac, 45-60 s), checks the text and the fill of the frames, then links the video into the videos folder and writes `build/CREDITS.md` (what a description has to credit, and what is not cleared). Look at `contact_safe.jpg`: no large empty area |
 
 Exit codes of `p2v short`: 0 done, 1 a check failed, 2 usage or the job may not have shorts, 4 something has to be
 written first, 5 the short needs verification. Running a slug again rebuilds only that angle; other angles are read
@@ -169,6 +169,7 @@ short may show the paper's own result images, and should when the real model out
      "terms": "X: code MIT, datasets CC BY 4.0. Z: CC BY 4.0. Object W is a stock model: license type not stated",
      "sources": ["https://github.com/.../X", "https://.../license"],
      "checked": "2026-11-27",
+     "credit": "Robot frames were rendered by the paper's authors in the X simulator (link; license).",
      "open": "what is still unverified, in one or two sentences for the user" }
    ```
    - How to check: read the paper's own words on where the image comes from (setup and appendix), then the license
@@ -177,6 +178,9 @@ short may show the paper's own result images, and should when the real model out
    - `status`: `none` (everything in the picture is the authors' own work; `what` says why), `cleared` (every
      third-party part has terms that allow showing it in a published video, and `terms` names them) or `open`
      (something could not be verified, or its terms restrict use; `open` says what).
+   - `credit` is the sentence that names the third party wherever the short is described. The build collects it,
+     with the paper's own credit and the list of figures shown, in `build/CREDITS.md`: the description of an upload
+     is copied from that file, so the credit does not depend on anyone remembering it.
    - `open` does not stop the build, because nothing is published by it. It is listed by the check, shown to the
      verifier, printed when the short is done and written into the License section of `BRIEF.md`. Tell the user in
      the final report, with what was found and what was not: publishing is their decision.

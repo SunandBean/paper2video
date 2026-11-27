@@ -115,7 +115,8 @@ sentence: check that no chunk reads as a different claim on its own.
 
 **S6. End card and licensing.** The last sentence points to the full video and claims nothing. The end card carries
 what the long video's end card carries (authors, arXiv id, license, "not affiliated", narration voice), plus the
-credit of any paper figure the short showed. Layer 5 applies.
+credit of any paper figure the short showed. `build/CREDITS.md` (the lines for a description) names the paper, the
+figures shown and every third party whose work is in them, and lists what is not cleared. Layer 5 applies.
 
 **S7. Paper figures** (only when the brief lists any). Open `paper/paper.pdf` at the page the brief gives and find
 the panel. For each figure:

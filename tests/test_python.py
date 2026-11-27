@@ -423,9 +423,10 @@ class Shorts(unittest.TestCase):
         self.fig_short(js="export const end = 'shortEndCard';\nconst F = '/jobs/p1/paper/figures/', img = F + 'p01_obj5.jpg';   // not 'x.png'\n")
         self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])   # a file name joined to a folder is fine too
         # what else is in the picture, and under which terms
-        TP = {'status': 'open', 'what': 'a frame of the Example simulator', 'terms': 'code MIT; scene assets not stated', 'sources': ['https://example.org/sim'], 'checked': '2026-11-27', 'open': 'the scene assets have no stated license'}
+        TP = {'status': 'open', 'what': 'a frame of the Example simulator', 'terms': 'code MIT; scene assets not stated', 'sources': ['https://example.org/sim'], 'checked': '2026-11-27',
+              'credit': 'Frames rendered in the Example simulator (example.org/sim)', 'open': 'the scene assets have no stated license'}
         for tp, want in ((None, 'figures.json entry needs "third_party"'), ({'status': 'fine'}, 'figures.json entry needs "third_party"'), ({'status': 'none'}, 'third_party status "none" needs "what"'),
-                         ({**TP, 'sources': []}, "needs ['sources']"), ({**TP, 'open': ''}, "needs ['open']"), ({**TP, 'checked': 'today'}, 'must be a date')):
+                         ({**TP, 'sources': []}, "needs ['sources']"), ({**TP, 'open': ''}, "needs ['open']"), ({**TP, 'credit': ''}, "needs ['credit']"), ({**TP, 'checked': 'today'}, 'must be a date')):
             add_figures(self.base, 'p1', figs=[{k: v for k, v in {**FIG, 'third_party': tp}.items() if v is not None}])
             self.fig_short(js="export const end = 'shortEndCard';\nconst img = 'p01_obj5.jpg';\n")
             self.assertIn(want, self.short()[1])
@@ -434,6 +435,12 @@ class Shorts(unittest.TestCase):
         code, out = self.short(strict=HAVE_PYPDF)
         self.assertEqual(code, 0, out)   # an open item is for the user: it is listed, it does not fail
         self.assertIn('third-party content not cleared, tell the user before this short is published: the scene assets have no stated license', out)
+        code, out = self.run_py('check_short.py', '--credits', 'p1/shorts/accuracy')   # what a description has to credit
+        self.assertEqual(code, 0, out)
+        with open(out.strip(), encoding='utf-8') as f: credits = f.read()
+        for want in ('Paper figures shown: Fig. 11 (cropped; selected examples), from the paper under CC BY 4.0.', 'Frames rendered in the Example simulator (example.org/sim)',
+                     '## Not cleared: the user decides before this short is published', '- the scene assets have no stated license', 'Not affiliated with the authors.'):
+            self.assertIn(want, credits)
         add_figures(self.base, 'p1', figs=[{**FIG, 'file': '../p01_obj5.jpg'}])
         self.fig_short(js="export const end = 'shortEndCard';\nconst img = 'p01_obj5.jpg';\n")
         self.assertIn('is outside the job folder', self.short()[1])
