@@ -14,6 +14,8 @@ const FORMAT = await loadFormat();
 export const W = FORMAT.w, H = FORMAT.h, FPS = FORMAT.fps;
 // Portrait jobs (shorts): SAFE is the area platform UI never covers, FEED the centred 4:5 crop. Landscape: the whole frame.
 export const PORTRAIT = H > W, SAFE = safeRect(FORMAT), FEED = feedCropRect(FORMAT);
+// Portrait: the bottom of SAFE is the caption band (two lines of large captions, engine/main.js); scenes draw above it.
+export const CAPTION_BAND = PORTRAIT ? Math.round(SAFE.h * 232 / 960) : 0;
 // Latin text uses the bundled Liberation Sans (engine/fonts, the Arial-metric font Linux already used) so every machine draws identical glyphs and widths.
 // Hangul and other scripts Liberation lacks fall through to the system fonts after it.
 export const FONT = '"P2V Sans","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';

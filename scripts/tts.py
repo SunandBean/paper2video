@@ -120,15 +120,21 @@ def main():
         nonlocal T; pcm.append(x); T += len(x) / SR
     def silence(sec): add(np.zeros(int(round(sec * SR)), dtype=np.float32))
     scenes = script['scenes']
+    # Silences in seconds: before the first sentence of a scene (first scene, others), between sentences, and after
+    # the last sentence (first scene, last scene, others). A portrait job (a short: script.json "format" with h > w)
+    # speaks almost at once and keeps the gaps short; a landscape job keeps the pauses it always had.
+    fmt = script.get('format') or {}
+    portrait = (fmt.get('h') or 1080) > (fmt.get('w') or 1920)
+    LEAD0, LEAD, GAP, TAIL0, TAIL_LAST, TAIL = (0.3, 0.3, 0.35, 0.6, 2.5, 0.6) if portrait else (1.4, 0.6, 0.45, 1.6, 3.5, 0.9)
     for si, sc in enumerate(scenes):
-        lead = 1.4 if si == 0 else 0.6
-        tail = 1.6 if si == 0 else (3.5 if si == len(scenes) - 1 else 0.9)
+        lead = LEAD0 if si == 0 else LEAD
+        tail = TAIL0 if si == 0 else (TAIL_LAST if si == len(scenes) - 1 else TAIL)
         start = T; silence(lead); sents = []
         for kk, (sub, tts) in enumerate(sc['s']):
             x = synth(tts)
             s0 = T - start; add(x)
             sents.append({'start': round(s0, 3), 'dur': round(T - start - s0, 3), 'sub': sub})
-            if kk < len(sc['s']) - 1: silence(0.45)
+            if kk < len(sc['s']) - 1: silence(GAP)
             print(f'  {sc["id"]}.{kk}  {len(x) / SR:5.2f}s', flush=True)
         silence(tail)
         timeline.append({'id': sc['id'], 'start': round(start, 3), 'dur': round(T - start, 3), 'sents': sents})

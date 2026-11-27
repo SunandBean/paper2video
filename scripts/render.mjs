@@ -4,6 +4,7 @@
 //   node scripts/render.mjs <job> --preview  contact sheets at every sentence midpoint -> build/preview_*.jpg
 //   node scripts/render.mjs <job> --manual   start server and print a capture URL to open in any browser
 //   --keep-frames (P2V_KEEP_FRAMES=1)        keep build/frames after the MP4 is written (deleted by default)
+//   --no-publish                             leave the MP4 in build/ only (p2v short links it into videos/ after its checks)
 //   node scripts/render.mjs <job> --frames 0,450,900-930 --out <dir>
 //                                            re-render only these frames as lossless PNG (no MP4; used by p2v frames --exact)
 // Options (or env): --workers N (P2V_WORKERS; default: auto), --gpu auto|cpu|metal|vulkan|egl (P2V_GPU),
@@ -17,6 +18,7 @@ import { startServer } from './serve.mjs';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec, jobFormat, JOB_REF_RE } from './lib.mjs';
+import { isPortrait } from '../engine/format.mjs';
 import { gpuLaunch, CPU_LAUNCH, isSoftware } from './gpu.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,8 +42,17 @@ if (FRAMES_SPEC !== undefined || FRAMES_OUT !== undefined) {
 }
 const B = path.join(jobsDir(ROOT), job, 'build');
 // Frame f is the picture at f / FPS seconds; the size and rate are the job's (script.json "format", engine/format.mjs).
-let FPS;
-try { FPS = jobFormat(ROOT, job).fps; } catch (e) { console.error(e.message); process.exit(2); }
+let FPS, PORTRAIT;
+try { const f = jobFormat(ROOT, job); FPS = f.fps; PORTRAIT = isPortrait(f); } catch (e) { console.error(e.message); process.exit(2); }
+// Portrait jobs record a text audit next to the on-screen strings (engine/main.js textAudit): strings drawn outside the
+// safe area, and the smallest text. Several pages each saw part of the video, so keep the worst case of each.
+function mergeAudit(audits) {
+  const a = audits.filter(Boolean); if (!a.length) return {};
+  const worst = new Map();
+  for (const v of a.flatMap(x => x.violations || [])) { const k = v.scene + '\n' + v.text; if (!worst.has(k) || v.over > worst.get(k).over) worst.set(k, v); }
+  const small = a.map(x => x.smallest).filter(Boolean).sort((x, y) => x.px - y.px)[0] || null;
+  return { violations: [...worst.values()], smallest: small };
+}
 if (!fs.existsSync(path.join(B, 'timing.json'))) { console.error(`missing ${B}/timing.json. Run: ./p2v tts ${job}`); process.exit(2); }
 // Refuse stale inputs: narration/timing must be newer than script.json (tts.py rewrites both).
 {
@@ -105,17 +116,24 @@ try {
 console.log(`gpu: ${launch.mode}${launch.device ? ' ' + launch.device.node : ''}  (${renderer})`);
 
 if (preview) {
-  const T = await page.evaluate(() => window.TIMING.flatMap(s => s.sents.map(x => s.start + x.start + x.dur * 0.75)));
+  // Landscape: one still per sentence, 2 x 4 per sheet. Portrait: the first frame and one still per caption chunk,
+  // 4 x 2 per sheet, each sheet also written with the safe area drawn on it (preview_safe_NN.jpg).
+  const T = PORTRAIT ? await page.evaluate(() => window.captionTimes())
+    : await page.evaluate(() => window.TIMING.flatMap(s => s.sents.map(x => s.start + x.start + x.dur * 0.75)));
   fs.mkdirSync(B, { recursive: true });
+  for (const f of fs.readdirSync(B)) if (/^preview_(safe_)?\d+\.jpg$/.test(f)) fs.rmSync(path.join(B, f));   // no stale sheets from a longer script
+  const save = (name, data) => { const f = path.join(B, name); fs.writeFileSync(f, Buffer.from(data.split(',')[1], 'base64')); console.log('wrote', f); };
   for (let i = 0; i < T.length; i += 8) {
-    const data = await page.evaluate(ts => window.sheet(ts, 2, 960), T.slice(i, i + 8));
-    const f = path.join(B, `preview_${String(i / 8 + 1).padStart(2, '0')}.jpg`);
-    fs.writeFileSync(f, Buffer.from(data.split(',')[1], 'base64'));
-    console.log('wrote', f);
+    const n = String(i / 8 + 1).padStart(2, '0'), ts = T.slice(i, i + 8);
+    if (PORTRAIT) {
+      save(`preview_${n}.jpg`, await page.evaluate(ts => window.sheet(ts, 4, 480), ts));
+      save(`preview_safe_${n}.jpg`, await page.evaluate(ts => window.sheet(ts, 4, 480, { safe: true }), ts));
+    } else save(`preview_${n}.jpg`, await page.evaluate(ts => window.sheet(ts, 2, 960), ts));
   }
   // On-screen text audit for check_claims.py (every 3rd frame, no encoding).
   const items = await page.evaluate(() => window.scanText(3));
-  fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items }, null, 1));
+  const audit = mergeAudit([await page.evaluate(() => window.textAudit())]);
+  fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items, ...audit }, null, 1));
   console.log(`wrote ${path.join(B, 'onscreen.json')} (${items.length} strings)`);
   await browser.close(); srv.close(); process.exit(0);
 }
@@ -166,14 +184,15 @@ const seen = new Map();
 for (const p of pages) for (const it of await p.evaluate(() => window.onscreenText()))
   if (!seen.has(it.text) || order[it.scene] < order[seen.get(it.text)]) seen.set(it.text, it.scene);
 const items = [...seen].map(([text, scene]) => ({ text, scene })).sort((x, y) => order[x.scene] - order[y.scene]);
-fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items }, null, 1));
+const audit = mergeAudit(await Promise.all(pages.map(p => p.evaluate(() => window.textAudit()))));
+fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit }, null, 1));
 await browser.close();
 const t1 = Date.now();
 let r;
-try { r = mux(ROOT, job, resolveFfmpeg(ROOT), total); }
+try { r = mux(ROOT, job, resolveFfmpeg(ROOT), total, { publish: !process.argv.includes('--no-publish') }); }
 catch (e) { srv.close(); console.error(`\n[error] ${job}: ${e.message}`); process.exit(1); }
 const tMux = (Date.now() - t1) / 1000;
-console.log(`\n[done] ${job} -> ${r.shortcut}\ncapture ${tCap.toFixed(1)} s (${(total / tCap).toFixed(1)} fps, ${workers} workers, ${launch.mode})  mux ${tMux.toFixed(1)} s`);
-console.log(JSON.stringify({ state: 'done', video: r.shortcut, output: r.output, contact: r.contact, frames: total, frames_deleted: r.framesDeleted }, null, 1));
+console.log(`\n[done] ${job} -> ${r.shortcut || r.output}\ncapture ${tCap.toFixed(1)} s (${(total / tCap).toFixed(1)} fps, ${workers} workers, ${launch.mode})  mux ${tMux.toFixed(1)} s`);
+console.log(JSON.stringify({ state: 'done', video: r.shortcut, output: r.output, contact: r.contact, ...(r.contactSafe ? { contact_safe: r.contactSafe } : {}), frames: total, frames_deleted: r.framesDeleted }, null, 1));
 srv.close();
 process.exit(0);

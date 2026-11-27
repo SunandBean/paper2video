@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { normalizeFormat } from '../engine/format.mjs';
+import { normalizeFormat, isPortrait, safeRect, feedCropRect } from '../engine/format.mjs';
 
 // Paths. Mirrors scripts/p2v_paths.py; ./p2v exports the resolved values as P2V_* env vars.
 const HOME = process.env.HOME || '';
@@ -129,7 +129,7 @@ export function formatFrameSpec(frames) {
 // `publish: false` leaves the MP4 in build/ only (p2v short checks it first, then calls publish itself).
 export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0, { publish: link = true } = {}) {
   const b = path.join(jobsDir(root), job, 'build');
-  const { fps } = jobFormat(root, job);
+  const fmt = jobFormat(root, job), { fps } = fmt, portrait = isPortrait(fmt);
   // ffmpeg's image sequence stops silently at the first gap, so check that every frame arrived.
   const have = new Set(fs.readdirSync(path.join(b, 'frames')).filter(f => /^\d{5}\.jpg$/.test(f)));
   const want = expected || have.size;
@@ -145,14 +145,29 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0, { pub
   }
   const args = ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', frames];
   if (fs.existsSync(audio)) args.push('-i', audio);
+  // Shorts: the JPEG frames are full-range BT.601. Convert to limited-range BT.709 and tag it, which is what YouTube
+  // and Instagram expect from an upload; an untagged full-range stream can come out with shifted contrast after their
+  // re-encode. Landscape keeps the encode it always had.
+  if (portrait) args.push('-vf', 'scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p',
+    '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709');
   args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p');
   if (fs.existsSync(audio)) args.push('-c:a', 'aac', '-ar', '48000', '-b:a', '160k', '-shortest');
+  // Shorts: the narration is mono; YouTube Shorts and Instagram Reels both ask for stereo AAC, so play it on both channels.
+  if (fs.existsSync(audio) && portrait) args.push('-ac', '2');
   args.push('-movflags', '+faststart', output);
   run(ffmpeg, args);
   // Contact sheet: 16 frames evenly spaced over the whole video (works for 15 s or 5 min).
   const step = Math.max(1, Math.floor(want / 16));
-  const contact = path.join(b, 'contact.jpg');
-  run(ffmpeg, ['-y', '-loglevel', 'error', '-i', output, '-vf', `select='not(mod(n+${Math.floor(step / 2)}\\,${step}))',scale=480:-1,tile=4x4`, '-fps_mode', 'vfr', '-frames:v', '1', contact]);
+  // Landscape: 4 x 4 tiles of 480 px. Portrait: 8 x 2 tiles of 360 px (close to a phone's width in points, so text that
+  // reads in the sheet at 100% reads on a phone), plus contact_safe.jpg with the safe area drawn on every tile.
+  const contact = path.join(b, 'contact.jpg'), pick = `select='not(mod(n+${Math.floor(step / 2)}\\,${step}))'`;
+  const sheet = (vf, dest) => run(ffmpeg, ['-y', '-loglevel', 'error', '-i', output, '-vf', vf, '-fps_mode', 'vfr', '-frames:v', '1', dest]);
+  let contactSafe = null;
+  if (portrait) {
+    sheet(`${pick},scale=360:-1,tile=8x2`, contact);
+    contactSafe = path.join(b, 'contact_safe.jpg');
+    sheet(`${pick},${safeOverlay(fmt)},scale=360:-1,tile=8x2`, contactSafe);
+  } else sheet(`${pick},scale=480:-1,tile=4x4`, contact);
   const shortcut = link ? publish(root, job, output) : null;
   // The JPEG frames are only the input to this mux (a full render deletes and redraws them first) and are ~99% of
   // a job's disk. Reviews use preview_*.jpg, contact.jpg and onscreen.json, so drop the frames once the MP4 is real.
@@ -164,7 +179,19 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0, { pub
     if (why) console.warn(`[warn] ${job}: kept build/frames: ${why} (tolerance ${FRAMES_TOLERANCE} s). Check the video; once it is good, remove the frames with: p2v clean ${job} --yes`);
     else { fs.rmSync(path.join(b, 'frames'), { recursive: true, force: true }); framesDeleted = true; }
   }
-  return { output, contact, shortcut, framesDeleted };
+  return { output, contact, contactSafe, shortcut, framesDeleted };
+}
+
+// ffmpeg filter that marks a portrait frame's safe area: red = covered by platform UI, yellow = the safe area
+// (text and key graphics stay inside), cyan = the centred 4:5 crop of the Instagram feed. See engine/format.mjs.
+export function safeOverlay(fmt) {
+  const s = safeRect(fmt), c = feedCropRect(fmt), box = (x, y, w, h, color, t) => `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${color}:t=${t}`;
+  // drawbox blends alpha correctly only on RGB frames (on YUV the red comes out nearly opaque)
+  return ['format=rgb24',
+    box(0, 0, fmt.w, s.y, 'red@0.28', 'fill'), box(0, s.y + s.h, fmt.w, fmt.h - s.y - s.h, 'red@0.28', 'fill'),
+    box(0, s.y, s.x, s.h, 'red@0.28', 'fill'), box(s.x + s.w, s.y, fmt.w - s.x - s.w, s.h, 'red@0.28', 'fill'),
+    box(c.x, c.y, c.w, c.h, 'cyan@0.9', 4), box(s.x, s.y, s.w, s.h, 'yellow', 6),
+  ].join(',');
 }
 
 // Final videos land in one flat folder: videosDir() ($P2V_OUT or <work>/videos/), named "<id>_<Short-Title>[_ko].mp4".

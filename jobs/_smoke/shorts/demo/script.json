@@ -1,0 +1,13 @@
+{
+ "arxiv": "",
+ "title": "Smoke test",
+ "lang": "en",
+ "tts": { "engine": "silent", "voice": "af_heart", "speed": 1.0 },
+ "format": { "w": 1080, "h": 1920, "fps": 30 },
+ "scenes": [
+  { "id": "hook", "label": "", "s": [["60.9 on the example metric: this is the portrait hook card of the smoke test.", "Sixty point nine on the example metric: this is the portrait hook card of the smoke test."]] },
+  { "id": "bars", "label": "", "s": [["A key figure with bars: the baseline scores 59.2 and the new method 60.9.", "A key figure with bars: the baseline scores fifty-nine point two and the new method sixty point nine."], ["Long sentences are cut into caption chunks of two lines, and every chunk stays inside the safe area.", "Long sentences are cut into caption chunks of two lines, and every chunk stays inside the safe area."]] },
+  { "id": "steps", "label": "", "s": [["A key figure with steps: logs go in, a model runs, labels come out.", "A key figure with steps: logs go in, a model runs, labels come out."]] },
+  { "id": "end", "label": "", "s": [["The full video explains the rest.", "The full video explains the rest."]] }
+ ]
+}

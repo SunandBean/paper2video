@@ -49,7 +49,7 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
         } else if (kind === 'text') {
           const d = JSON.parse(body.toString('utf8'));
           fs.mkdirSync(B, { recursive: true });
-          fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: d.mode, at: new Date().toISOString(), items: d.items }, null, 1));
+          fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: d.mode, at: new Date().toISOString(), items: d.items, ...(d.violations ? { violations: d.violations, smallest: d.smallest ?? null } : {}) }, null, 1));
         } else if (kind === 'fail') {
           status[job] = { ...(status[job] || {}), state: 'error', error: body.toString('utf8').slice(0, 4000) };
           console.error(`[error] ${job}: ${status[job].error}`);

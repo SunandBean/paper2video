@@ -2,7 +2,7 @@
 // URL: /engine/index.html?job=<jobId>[&capture=1 | &scan=1][&t=<sec>][&q=0.9]
 // Loads jobs/<job>/build/timing.json (from scripts/tts.py), jobs/<job>/script.json (labels),
 // and jobs/<job>/scenes.js (default export or named exports: sceneId -> factory()).
-import { W, H, FPS, C, renderer, glc, txt, rrect, chip, seg, eo, FONT } from '/engine/core.js';
+import { W, H, FPS, C, renderer, glc, txt, rrect, chip, seg, eo, FONT, PORTRAIT, SAFE, FEED, CAPTION_BAND } from '/engine/core.js';
 
 const params = new URLSearchParams(location.search);
 const JOB = params.get('job');
@@ -21,11 +21,30 @@ const SEEN = new Map(); let REC = true, CUR = '';
 for (const fn of ['fillText', 'strokeText']) {
   const orig = CanvasRenderingContext2D.prototype[fn];
   CanvasRenderingContext2D.prototype[fn] = function (s, ...a) {
-    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k && !SEEN.has(k)) SEEN.set(k, CUR); }
+    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k && !SEEN.has(k)) SEEN.set(k, CUR); if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
     return orig.call(this, s, ...a);
   };
 }
 window.onscreenText = () => [...SEEN].map(([text, scene]) => ({ text, scene }));
+// Portrait jobs only: every string drawn on the output canvas must lie inside SAFE, because platform UI covers the rest.
+// Checked on every call (text can move), with the canvas transform and fillText's maxWidth applied. One record per
+// string and scene keeps the largest overshoot in pixels. Shapes are not checked here: the verifier looks at the
+// safe-zone sheets (window.sheet with { safe: true }) for those.
+const UNSAFE = new Map(); let SMALLEST = null;
+function auditText(c, key, s, x, y, maxW) {
+  if (c.canvas !== out) return;
+  const m = c.measureText(s), k = maxW !== undefined && m.width > maxW ? maxW / m.width : 1, t = c.getTransform();
+  const l = m.actualBoundingBoxLeft * k, r = m.actualBoundingBoxRight * k, up = m.actualBoundingBoxAscent, dn = m.actualBoundingBoxDescent;
+  const P = [[x - l, y - up], [x + r, y - up], [x - l, y + dn], [x + r, y + dn]].map(([px, py]) => [t.a * px + t.c * py + t.e, t.b * px + t.d * py + t.f]);
+  const x0 = Math.min(...P.map(p => p[0])), x1 = Math.max(...P.map(p => p[0])), y0 = Math.min(...P.map(p => p[1])), y1 = Math.max(...P.map(p => p[1]));
+  const over = Math.max(SAFE.x - x0, SAFE.y - y0, x1 - (SAFE.x + SAFE.w), y1 - (SAFE.y + SAFE.h));
+  const id = CUR + '\n' + key, old = UNSAFE.get(id);
+  if (over > 1 && (!old || over > old.over)) UNSAFE.set(id, { text: key, scene: CUR, over: Math.round(over), box: [x0, y0, x1, y1].map(Math.round) });
+  const px = parseFloat((/(\d+(?:\.\d+)?)px/.exec(c.font) || [])[1]) * Math.hypot(t.b, t.d);
+  if (px && (!SMALLEST || px < SMALLEST.px)) SMALLEST = { px: Math.round(px), text: key, scene: CUR };
+}
+// null for a landscape job, so its onscreen.json keeps exactly the keys it always had.
+window.textAudit = () => (PORTRAIT ? { violations: [...UNSAFE.values()], smallest: SMALLEST } : null);
 
 const out = document.getElementById('out'); out.width = W; out.height = H;
 // index.html styles the canvas for 16:9; any other format sets its own shape (display only, capture uses the canvas pixels).
@@ -47,8 +66,8 @@ function bg2d() {
   for (let y = 0; y < H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
   ctx.restore();
 }
-function wrap(s, maxW, size) {
-  ctx.font = `600 ${size}px ${FONT}`;
+function wrap(s, maxW, size, weight = 600) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
   // A word wider than the line (long CJK run, URL) is split by character so it cannot run off the frame.
   const words = s.split(' ').flatMap(w => {
     if (ctx.measureText(w).width <= maxW) return [w];
@@ -72,6 +91,57 @@ function subtitle(sc, t) {
     lines.forEach((l, i) => txt(ctx, l, W / 2, y0 + 15 + lh * (i + 1) - size * .3, { size, align: 'center', weight: 600, alpha: a }));
   }
 }
+// Portrait captions: large, at most two lines, centred on the safe area and sitting in its bottom band (CAPTION_BAND).
+// Phone legibility sets the size: a 1080 px wide frame is shown about 390-430 pt wide, so the default 64 px is 23-25 pt.
+// A sentence that needs more than two lines is shown as successive chunks of about equal length. The TTS
+// gives no word timings, so a chunk gets the share of the sentence's duration that its text has; a digit weighs as
+// much as four letters ("60.9" is read as "sixty point nine").
+const CAP = { size: STYLE.subtitleSize || 64, pad: 36, lines: 2 }, CHUNKS = new Map();
+function captionChunks(sub) {
+  if (CHUNKS.has(sub)) return CHUNKS.get(sub);
+  const maxW = SAFE.w - 2 * CAP.pad, fit = s => wrap(s, maxW, CAP.size, 700);
+  const weight = s => Array.from(s).reduce((a, ch) => a + (/\d/.test(ch) ? 4 : 1), 0);
+  const words = sub.split(' ').filter(Boolean), cum = []; let total = 0;
+  for (const w of words) { total += weight(w) + 1; cum.push(total); }
+  // Fewest chunks that each fit in two lines, cut into parts of about equal length. A cut right after punctuation wins
+  // over a slightly better balanced one, and words (so numbers like 59.2) are never split.
+  let texts = [sub];
+  for (let k = Math.ceil(fit(sub).length / CAP.lines); k > 1; k++) {
+    if (k > words.length) { const ls = fit(sub); texts = []; for (let i = 0; i < ls.length; i += CAP.lines) texts.push(ls.slice(i, i + CAP.lines).join(' ')); break; }
+    const cuts = [];
+    for (let j = 1; j < k; j++) {
+      let best = -1, cost = Infinity;
+      for (let i = (cuts[cuts.length - 1] ?? -1) + 1; i < words.length - (k - j); i++) {
+        const c = Math.abs(cum[i] - total * j / k) - (/[,;:.!?]$/.test(words[i]) ? total / k * .3 : 0);
+        if (c < cost) { cost = c; best = i; }
+      }
+      cuts.push(best);
+    }
+    const parts = [...cuts, words.length - 1].map((c, j) => words.slice(j ? cuts[j - 1] + 1 : 0, c + 1).join(' '));
+    if (parts.every(p => p && fit(p).length <= CAP.lines)) { texts = parts; break; }
+  }
+  const sum = texts.reduce((a, s) => a + weight(s), 0) || 1; let acc = 0;
+  const chunks = texts.map(s => { const a = acc / sum; acc += weight(s); return { lines: fit(s), a, b: acc / sum }; });
+  CHUNKS.set(sub, chunks); return chunks;
+}
+function caption(sc, t) {
+  const lh = CAP.size * 1.3, cx = SAFE.x + SAFE.w / 2, band = SAFE.y + SAFE.h - CAPTION_BAND;
+  for (const s of sc.sents) {
+    const chunks = captionChunks(s.sub), end = s.start + s.dur;
+    chunks.forEach((c, i) => {
+      const t0 = s.start + c.a * s.dur, t1 = s.start + c.b * s.dur;
+      const a = Math.min(i === 0 ? eo(seg(t, t0 - .15, t0 + .1)) : seg(t, t0, t0 + .08),
+        i === chunks.length - 1 ? 1 - eo(seg(t, end + .15, end + .4)) : 1 - seg(t, t1 - .08, t1));
+      if (a <= 0) return;
+      const h = c.lines.length * lh + 40, y0 = band + (CAPTION_BAND - 16 - h) / 2;
+      ctx.save(); ctx.font = `700 ${CAP.size}px ${FONT}`; const mw = Math.max(...c.lines.map(l => ctx.measureText(l).width)); ctx.restore();
+      rrect(ctx, cx - mw / 2 - CAP.pad, y0, mw + 2 * CAP.pad, h, 20, 'rgba(0,0,0,.72)', null, 0, a);
+      c.lines.forEach((l, j) => txt(ctx, l, cx, y0 + 20 + lh * (j + 1) - CAP.size * .32, { size: CAP.size, align: 'center', weight: 700, alpha: a }));
+    });
+  }
+}
+// Times worth a preview still in a portrait job: the first frame (what the feed shows first), then every caption chunk.
+window.captionTimes = () => [0, ...TIMING.flatMap(s => s.sents.flatMap(x => captionChunks(x.sub).map(c => s.start + x.start + x.dur * (c.a + (c.b - c.a) * .6))))];
 export function renderAt(T) {
   let i = TIMING.findIndex(s => T >= s.start && T < s.start + s.dur); if (i < 0) i = TIMING.length - 1;
   const sc = TIMING[i], t = T - sc.start, obj = built[sc.id]; CUR = sc.id;
@@ -84,10 +154,18 @@ export function renderAt(T) {
   if (obj.scene) { renderer.render(obj.scene, obj.camera); ctx.drawImage(glc, 0, 0); } else bg2d();
   if (obj.draw) obj.draw(ctx, S);
   const lab = LABELS[sc.id];
-  if (lab) chip(ctx, lab, 60, 92, '#ffffff', eo(seg(t, .2, .7)), 28);
-  subtitle(sc, t);
-  rrect(ctx, 0, H - 6, Math.round(W * T / TOTAL), 6, 0, C.green, null, 0, .9);   // whole pixels: an anti-aliased tip can differ by render order
-  const fade = Math.max(i === 0 ? 1 - seg(t, 0, .6) : 1 - seg(t, 0, .35), seg(t, sc.dur - .3, sc.dur));
+  if (PORTRAIT) {
+    // Label and captions inside the safe area; no progress bar (the platform draws its own over the bottom of the frame).
+    if (lab) chip(ctx, lab, SAFE.x, SAFE.y + 46, '#ffffff', eo(seg(t, .2, .7)), 36);
+    caption(sc, t);
+  } else {
+    if (lab) chip(ctx, lab, 60, 92, '#ffffff', eo(seg(t, .2, .7)), 28);
+    subtitle(sc, t);
+    rrect(ctx, 0, H - 6, Math.round(W * T / TOTAL), 6, 0, C.green, null, 0, .9);   // whole pixels: an anti-aliased tip can differ by render order
+  }
+  // Portrait: the very first frame is what a feed shows, so the video does not open on black; cuts are quicker too.
+  const fade = PORTRAIT ? Math.max(i === 0 ? 0 : 1 - seg(t, 0, .2), seg(t, sc.dur - .2, sc.dur))
+    : Math.max(i === 0 ? 1 - seg(t, 0, .6) : 1 - seg(t, 0, .35), seg(t, sc.dur - .3, sc.dur));
   if (fade > 0) { ctx.save(); ctx.globalAlpha = fade; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.restore(); }
 }
 window.renderAt = renderAt;
@@ -117,18 +195,25 @@ window.gpuInfo = () => {
   return gl ? (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : null;
 };
 // Contact sheet of given times (data URL), for quick visual QA.
-window.sheet = (Ts, cols = 2, w = 960) => {
+// `safe: true` draws the portrait safe area on every tile: red = covered by platform UI, yellow = SAFE, cyan = the 4:5 feed crop.
+window.sheet = (Ts, cols = 2, w = 960, { safe = false } = {}) => {
   const h = Math.round(w * H / W), c = document.createElement('canvas');
   c.width = w * cols; c.height = h * Math.ceil(Ts.length / cols); const g = c.getContext('2d');
   Ts.forEach((T, i) => {
     renderAt(T); g.drawImage(out, (i % cols) * w, Math.floor(i / cols) * h, w, h);
+    if (safe) {
+      const k = w / W, ox = (i % cols) * w, oy = Math.floor(i / cols) * h, R = (r, f) => f(ox + r.x * k, oy + r.y * k, r.w * k, r.h * k);
+      g.save(); g.beginPath(); g.rect(ox, oy, w, h); R(SAFE, (x, y, a, b) => g.rect(x, y, a, b)); g.fillStyle = 'rgba(255,40,40,.28)'; g.fill('evenodd');
+      g.lineWidth = 2; g.strokeStyle = '#00e5ff'; R(FEED, (x, y, a, b) => g.strokeRect(x, y, a, b));
+      g.lineWidth = 3; g.strokeStyle = '#ffe600'; R(SAFE, (x, y, a, b) => g.strokeRect(x, y, a, b)); g.restore();
+    }
     REC = false; g.fillStyle = '#ff0'; g.font = '22px sans-serif'; g.fillText(T.toFixed(1) + 's', (i % cols) * w + 10, Math.floor(i / cols) * h + h - 12); REC = true;
   });
   return c.toDataURL('image/jpeg', .82);
 };
 // Render every `step`-th frame without encoding and return the on-screen strings (fast text audit).
 window.scanText = (step = 3) => { for (let f = 0; f < window.NFRAMES; f += step) renderAt(f / FPS); return window.onscreenText(); };
-const postText = (mode, items) => fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items }) });
+const postText = (mode, items) => fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items, ...(window.textAudit() || {}) }) });
 window.READY = true;
 
 // Self-driving capture mode: any browser (Playwright, Aside tab, Chrome) can render the job.
