@@ -15,6 +15,13 @@ The license shows under "Download" on the abs page; `fetch_paper.py` records it 
 
 Also check:
 - Dataset imagery inside figures (Waymo Open, nuScenes, ...) has its own terms that the paper's CC license may not cover. Avoid.
+- Result images of the paper itself (model outputs, renders the authors made) may be shown under a CC BY / CC BY-SA / CC0
+  paper: take the image from the PDF unchanged (`p2v figures`), register it in `figures.json`, and show on screen where it
+  is from, the license, the change ("cropped") and that it is a selected example (`references/shorts.md`, "Paper figures").
+  Renders from a third-party simulator or benchmark sit between the two cases: record them in BRIEF.md and tell the user
+  before anything is published.
+- Never draw a picture that passes for a model output. A project page, a video or a repository is not the paper: its
+  material has its own terms (often none stated) and is not used.
 - Company names in narration are fine; logos and liveries are not.
 - Fair use is case-by-case; do not rely on it for commercial use. (General guidance, not legal advice.)
 - Narration: Kokoro voices (Apache-2.0) are fine. Supertonic 3 (non-English default) weights are OpenRAIL-M: use is allowed, including commercial, subject to the use restrictions in its LICENSE; read it before monetizing. Google Translate TTS: commercial terms unchecked, previews only.

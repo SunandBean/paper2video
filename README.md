@@ -22,7 +22,7 @@ All visuals are generated; every on-screen number traces back to a quote or tabl
 - **Narration:** English by default (Kokoro, local, Apache-2.0); Korean and 30 other languages with `ko`, `ja`, ... (Supertonic 3, local, OpenRAIL-M). No API keys
 - **Cross-check:** every number and claim is tied to a quote or table row in the paper and checked mechanically against the paper text and against every string the renderer actually drew (`scripts/check_claims.py`), then by an independent verifier subagent (`references/verification.md`)
 - **Output:** 1080p30 MP4, contact sheet, verification report. It never uploads or posts anything.
-- **Shorts:** 45-60 s vertical videos (1080x1920) on one angle of a finished video, re-rendered for a phone inside the platforms' safe area, using only claims the full video already verified (`references/shorts.md`)
+- **Shorts:** 45-60 s vertical videos (1080x1920) on one angle of a finished video, re-rendered for a phone: full-bleed pictures with the text inside the platforms' safe area, a picture hook (the paper's own result figures when its license allows, with source and "selected example" on screen) and the number as the payoff, using only claims the full video already verified (`references/shorts.md`)
 
 ## Install
 
@@ -83,6 +83,7 @@ p2v clean [--yes]          # list leftover build/frames and their size; --yes de
 p2v short <job> --plan     # shorts: check and show the angles in jobs/<job>/shorts/plan.json (a brief if there is none)
 p2v short <job> <slug>     # shorts: checks, narration, preview, then render once the angle's VERIFY.md passes
                            # -> videos/<video name>_short-<slug>.mp4 (1080x1920, 30 fps, H.264 + AAC, 45-60 s)
+p2v figures <job> [--page N]   # list the images inside paper.pdf, or write those of one page to jobs/<job>/paper/figures/
 p2v gpus                   # Linux: list GPUs; pick one with --gpu-device <n> (or P2V_GPU_DEVICE)
 p2v help                   # every command and option (fetch, check, tts, preview, collect, setup, paths, ...)
 ```

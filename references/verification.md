@@ -72,39 +72,70 @@ the open items. Only a PASS goes to the final render.
 
 ## Shorts (`jobs/<id>/shorts/<slug>/`)
 A short retells part of a job that already passed, in 6-9 sentences. It cannot add claims: it cites claim ids of the
-job's `claims.json`. What can go wrong is the shortening itself, so that is what its verifier checks. The verifier is
-again a fresh context that did not write the short. It reads only the files listed in `build/VERIFY_brief.md`
-(written by `p2v short <id> <slug>` when it stops with exit code 5), which also puts the paper's words, the full
-video's sentence and the short's sentence side by side for every claim.
+job's `claims.json`, and it may show images of the paper that the job's `figures.json` registers. What can go wrong
+is the shortening itself and the use of those images, so that is what its verifier checks. The verifier is again a
+fresh context that did not write the short. It reads only the files listed in `build/VERIFY_brief.md` (written by
+`p2v short <id> <slug>` when it stops with exit code 5), which also puts the paper's words, the full video's
+sentence and the short's sentence side by side for every claim, and lists every paper figure with its page.
 
 **S1. Mechanical** (`p2v check <id>/shorts/<slug>` = `scripts/check_short.py`). Required: **FAIL 0, WARN 0**.
 On top of layer 1 it checks: 1080x1920 at 30 fps; 6-9 sentences; every claim id exists in the job; every sentence
-but the last cites a claim; the first sentence has a number that its `hook_claims` vouch for; the last sentence cites
-nothing, has no number and points to the full video; no other short of the job hooks on the same claim or number;
-at most 3 shorts per job; no text outside the safe area (`build/onscreen.json` `violations`).
+but the last cites a claim or a figure; the first sentence has at most 10 words; the payoff sentence (`short.payoff`)
+has a number that `payoff_claims` vouch for; the last sentence cites no claim, has no number and points to the full
+video; no other short of the job has the same payoff claim or number or opens on the same figure; at most 3 shorts
+per job; every figure file is byte for byte the image object of `paper.pdf` and its caption quote is in the paper;
+the scene that shows a figure also shows its source, license, change and selection note; no text outside the safe
+area (`build/onscreen.json` `violations`); the frame is filled above and below the safe area (`fill`).
 
 **S2. Qualifiers kept** (the main job of this verifier). For every claim in the brief, list the conditions the paper
 attaches (benchmark, split, metric direction, comparison set, training or tuning condition, number of seeds,
 simulation vs. real, hardware and input size, "up to", "on average") and check that the short keeps each one that
-changes how the number reads. A condition may be spoken or shown (hook card qualifier, figure footnote), but it must
-be on screen in the same scene as the number. Verdict per claim: `ok` / `missing-qualifier` / `misleading` / `wrong`.
-The full video's sentence is the reference: a condition it kept and the short dropped needs a reason.
+changes how the number reads. A condition may be spoken or shown (payoff card qualifier, figure footnote), but it
+must be on screen in the same scene as the number. Verdict per claim: `ok` / `missing-qualifier` / `misleading` /
+`wrong`. The full video's sentence is the reference: a condition it kept and the short dropped needs a reason.
 
 **S3. Nothing new.** No number, comparison, cause, ranking or superlative that the cited claims do not carry.
 A ratio the short computes itself ("three times faster") is new unless the job has a `derived` claim for it.
 `derived` and `opinion` claims keep their `on_screen_label`.
 
-**S4. The hook.** The number is the claim's number, it is the paper's own result under the stated condition, it is
-not a cherry-picked row set against the paper's headline, and the sentence could not open a video about another paper.
+**S4. The hook and the payoff.** The first two seconds are a picture (a paper figure with real results, or an
+original animation), not a number card, and the first frame already shows it. The first sentence is short, is about
+this picture, could not open a video about another paper, and promises nothing the short does not deliver. If it is
+a question, the short answers it with what the paper shows, no more: a single selected example is not proof that the
+method always wins. The payoff number is the claim's number, it is the paper's own result under the stated
+condition, and it is not a cherry-picked row set against the paper's headline. A hook figure and a payoff number
+that come from different variants or settings of the method must not be presented as one result.
 
 **S5. Screen** (with `build/preview_*.jpg` and `build/preview_safe_*.jpg`). On-screen numbers = captions = claims.
 Text is readable at phone size and nothing overlaps. On the safe-area sheets (yellow box = safe area, red = covered
-by platform UI, cyan = the 4:5 feed crop) every word and every key graphic is inside the yellow box; only background
-and decoration may lie outside. Captions are chunks of a sentence: check that no chunk reads as a different claim on
-its own.
+by platform UI, cyan = the 4:5 feed crop) every word and every number is inside the yellow box. Outside it the frame
+is full: figures, columns, animation or a backdrop run to all four edges, and no sheet shows a large flat empty
+band. The part of a figure that carries the point is not hidden behind the captions. Captions are chunks of a
+sentence: check that no chunk reads as a different claim on its own.
 
 **S6. End card and licensing.** The last sentence points to the full video and claims nothing. The end card carries
-what the long video's end card carries (authors, arXiv id, license, "not affiliated", narration voice). Layer 5 applies.
+what the long video's end card carries (authors, arXiv id, license, "not affiliated", narration voice), plus the
+credit of any paper figure the short showed. Layer 5 applies.
+
+**S7. Paper figures** (only when the brief lists any). Open `paper/paper.pdf` at the page the brief gives and find
+the panel. For each figure:
+- **Same image.** What the sheets show is that panel: cropped, scaled, moved or cross-faded, and nothing else. No
+  retouching, no added objects, nothing drawn over it that reads as part of the result. Marks the short adds (a
+  ring, a label, a verdict chip) are clearly the short's own.
+- **Same labels.** Method names, "fail" / "success", prompts and task names on screen match what the paper prints
+  for that panel. If the paper's label is ambiguous ("Ours"), the short does not resolve it beyond what the paper
+  states elsewhere (the brief's `note` says where).
+- **Honest reading.** Every sentence that cites the figure says only what the panel and its caption show. A
+  difference the viewer can see (a misspelt word, an object in another place) may be shown; a cause the paper does
+  not state may not be claimed for it.
+- **Marked as selected.** The scene shows `selected example(s) (paper Fig. N)`, the source and the license, and the
+  change ("cropped"). The paper's own statement about how the examples were chosen (the brief quotes it when there is
+  one) is not contradicted.
+- **No look-alikes.** Nothing the short drew itself looks like a model output or a robot rollout. Original pictures
+  that stand for model behaviour carry the word `illustration` on screen.
+- **License.** `meta.json` allows reuse; nothing comes from a project page, a video or a dataset whose terms the
+  paper's license does not cover. Images a figure shows from a third-party dataset or simulator are flagged for the
+  user (verdict `ok` with a note, or BLOCKED if the terms clearly forbid it).
 
 Output: `jobs/<id>/shorts/<slug>/VERIFY.md`
 ```
@@ -112,10 +143,11 @@ Output: `jobs/<id>/shorts/<slug>/VERIFY.md`
 verifier: <model/agent>, date
 inputs: <12 hex characters from build/VERIFY_brief.md>
 layer S1: FAIL 0 WARN 0
-| claim | check | verdict | qualifiers the paper attaches | kept in the short? | fix |
+| claim or figure | check | verdict | qualifiers the paper attaches | kept in the short? | fix |
 ...
 overall: PASS | FIX-AND-RERUN | BLOCKED (needs user)
 ```
-The `inputs:` line names the exact files that were judged (the short's `script.json` and `scenes*.js`, and the job's
-`claims.json`). `p2v short` renders only when it matches the files on disk and the last `overall:` line is PASS, so
-any edit after verification sends the short back here. Loop as above: at most 3 rounds, then BLOCKED.
+The `inputs:` line names the exact files that were judged (the short's `script.json` and `scenes*.js`, the job's
+`claims.json`, and `figures.json` with the cited image files when the short shows paper figures). `p2v short` renders
+only when it matches the files on disk and the last `overall:` line is PASS, so any edit after verification sends
+the short back here. Loop as above: at most 3 rounds, then BLOCKED.

@@ -83,21 +83,27 @@ Re-runs: steps 7, 8, 10, 11 are idempotent. Change `script.json` → re-run 5, 7
 ## Shorts (`short <job id> --plan`, `short <job id> <slug>`)
 A short is a 45-60 s vertical video (1080x1920) on one angle of a job whose `VERIFY.md` ends in `overall: PASS`.
 It is re-rendered for a phone, never cropped from the 16:9 video, and it only uses claims the job's `claims.json`
-already has. Read `references/shorts.md` first: it has the script rules, the frame layout and the templates.
+already has. It opens on a picture (a result figure of the paper, or an original animation), not on a number: the
+number is the payoff later. It is full bleed: pictures fill the 1080x1920 frame, and only text, numbers and captions
+stay inside the safe area. Read `references/shorts.md` first: it has the script rules, the frame, the rules for
+paper figures and the templates.
 
 | # | Step | Command / output |
 |---|---|---|
-| 1 | Brief | `${CLAUDE_SKILL_DIR}/p2v short <id> --plan` → claims, hooks already taken, plan schema (exit 4 when there is no plan yet) |
-| 2 | Plan | Write `<jobs>/<id>/shorts/plan.json`: 2-3 angles (slug, hook sentence, hook claims, claim ids, estimated length). Write nothing else at this stage |
+| 1 | Brief | `${CLAUDE_SKILL_DIR}/p2v short <id> --plan` → claims, registered figures, payoffs already taken, plan schema (exit 4 when there is no plan yet) |
+| 2 | Plan | Write `<jobs>/<id>/shorts/plan.json`: 2-3 angles (slug, hook sentence of at most 10 words, what the first two seconds show, payoff sentence and its claims, claim ids, figures, estimated length). Write nothing else at this stage |
 | 3 | Show | `${CLAUDE_SKILL_DIR}/p2v short <id> --plan` again → checked plan. With `--plan`, stop here and show the angles to the user |
-| 4 | One angle | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` creates the skeleton (exit 4). Write `shorts/<slug>/script.json` and `scenes.js` (6-9 sentences, number hook first, "full video" pointer last) |
-| 5 | Build | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → check FAIL 0 / WARN 0, narration, 45-60 s, preview sheets, check again. Fix what it reports until it stops with exit 5. Look at every `build/preview_*.jpg` and `preview_safe_*.jpg` |
-| 6 | Verify | Fresh-context verifier subagent, given only `build/VERIFY_brief.md` to follow → `shorts/<slug>/VERIFY.md` (qualifiers kept, nothing new, hook, screen, end card). Fix and repeat 5-6, at most 3 rounds, then BLOCKED |
-| 7 | Render | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → `<videos>/<video name>_short-<slug>.mp4`, `build/contact.jpg`, `build/contact_safe.jpg`. Look at both sheets |
+| 4 | One angle | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` creates the skeleton (exit 4). Write `shorts/<slug>/script.json` and `scenes.js` (6-9 sentences: picture hook first, the payoff number later, "full video" pointer last). For a paper figure: `${CLAUDE_SKILL_DIR}/p2v figures <id>` lists and extracts the PDF's images; register the ones used in `<jobs>/<id>/figures.json` and update the License section of `BRIEF.md` |
+| 5 | Build | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → check FAIL 0 / WARN 0, narration, 45-60 s, preview sheets, check again. Fix what it reports until it stops with exit 5. Look at every `build/preview_*.jpg` and `preview_safe_*.jpg`: text inside the yellow box, the frame full outside it |
+| 6 | Verify | Fresh-context verifier subagent, given only `build/VERIFY_brief.md` to follow → `shorts/<slug>/VERIFY.md` (qualifiers kept, nothing new, hook and payoff, screen, end card, paper figures). Fix and repeat 5-6, at most 3 rounds, then BLOCKED |
+| 7 | Render | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → `<videos>/<video name>_short-<slug>.mp4`, `build/contact.jpg`, `build/contact_safe.jpg`. Look at both sheets: no large empty area |
 | 8 | Report | Path, length, size and codecs of the MP4, the verifier's verdict, anything the user should look at first |
 
-Build one angle unless the user asks for more; a job has at most 3, and their hooks must rest on different claims and
-numbers. Running a slug again rebuilds only that angle. Never edit the job's own files for a short.
+Build one angle unless the user asks for more; a job has at most 3, and their payoffs must rest on different claims
+and numbers. Running a slug again rebuilds only that angle; `"rev": 2` in `short` gives a revised short new file names
+and keeps the earlier MP4. Never edit the job's own files for a short, except to add `figures.json`, the extracted
+images under `paper/figures/` and the License section of `BRIEF.md` when it shows a paper figure. Never draw a
+picture that looks like a model output, and use nothing from a project page.
 
 ## Hard rules
 - **License first.** `meta.json.figure_reuse` decides whether paper figures may appear. Default: draw everything yourself; never paste paper figures or dataset camera images unless the license allows it (`references/licensing.md`). No company logos.
@@ -114,8 +120,8 @@ numbers. Running a slug again rebuilds only that angle. Never edit the job's own
 ## Files
 - `engine/` timeline player (`main.js`), 3D/2D primitives (`core.js`), reusable templates (`templates.js`), portrait templates for shorts
   (`templates_vertical.js`), frame format and safe area (`format.mjs`)
-- `scripts/` fetch, tts, check_claims, check_short, serve/render (frames → MP4 via ffmpeg), short, frames (stills), clean
-- `p2v` single entry point (setup, doctor, fetch, check, tts, preview, render, short, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
+- `scripts/` fetch, tts, check_claims, check_short, serve/render (frames → MP4 via ffmpeg), short, figures (images of the PDF), frames (stills), clean
+- `p2v` single entry point (setup, doctor, fetch, check, tts, preview, render, short, figures, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
 - `build/frames` (the JPEG frames, ~1.3 GB for 5 min) is deleted after the mux once the MP4's length matches the frame count (±0.2 s);
   otherwise it is kept with a warning. `p2v render <id> --keep-frames` keeps it; `p2v clean` lists leftovers and `p2v clean --yes` deletes them
   (never for a job with no MP4, changed in the last 24 h, or whose MP4 length does not match).
