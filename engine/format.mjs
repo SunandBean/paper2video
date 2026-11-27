@@ -1,0 +1,38 @@
+// Frame format of a job. script.json may carry "format": { "w": 1080, "h": 1920, "fps": 30 };
+// without it a job is landscape 1920x1080 at 30 fps, as every job was before this file existed.
+// No imports: the player (engine/core.js, in the browser) and the Node scripts (scripts/lib.mjs) both load it,
+// so the frame size, the frame rate and the safe area are defined in exactly one place.
+export const DEFAULT_FORMAT = Object.freeze({ w: 1920, h: 1080, fps: 30 });
+
+export function normalizeFormat(raw) {
+  if (raw === undefined || raw === null) return { ...DEFAULT_FORMAT };
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('script.json "format" must be an object like { "w": 1080, "h": 1920, "fps": 30 }');
+  const f = { ...DEFAULT_FORMAT, ...raw };
+  for (const k of ['w', 'h']) {
+    // H.264 with yuv420p needs even sizes
+    if (!Number.isInteger(f[k]) || f[k] < 16 || f[k] > 4096 || f[k] % 2) throw new Error(`script.json format.${k} must be an even whole number from 16 to 4096 (got ${JSON.stringify(f[k])})`);
+  }
+  if (!Number.isInteger(f.fps) || f.fps < 1 || f.fps > 60) throw new Error(`script.json format.fps must be a whole number from 1 to 60 (got ${JSON.stringify(f.fps)})`);
+  return { w: f.w, h: f.h, fps: f.fps };
+}
+
+export const isPortrait = f => f.h > f.w;
+
+// Part of the frame that platform UI never covers. Text and key graphics stay inside it; backgrounds may fill the frame.
+// Portrait: on a 1080x1920 frame, YouTube Shorts and Instagram Reels draw over the top 288 px (search, tabs),
+// the bottom 672 px (title, caption, audio), the left 48 px and the right 192 px (like, comment, share).
+// That leaves 840x960 at (48, 288). Other portrait sizes scale these margins. A job cannot change them.
+// Landscape: the whole frame.
+export function safeRect(f) {
+  if (!isPortrait(f)) return { x: 0, y: 0, w: f.w, h: f.h };
+  const sx = f.w / 1080, sy = f.h / 1920;
+  const x = Math.round(48 * sx), y = Math.round(288 * sy);
+  return { x, y, w: f.w - x - Math.round(192 * sx), h: f.h - y - Math.round(672 * sy) };
+}
+
+// The centred 4:5 crop Instagram uses for a Reel's tile in the feed and on the profile grid.
+// For 1080x1920 it is y 285..1635, so the safe area above already lies inside it.
+export function feedCropRect(f) {
+  const h = Math.min(f.h, Math.round(f.w * 5 / 4));
+  return { x: 0, y: Math.round((f.h - h) / 2), w: f.w, h };
+}

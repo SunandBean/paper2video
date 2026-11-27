@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
-import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec } from './lib.mjs';
+import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec, jobFormat } from './lib.mjs';
 import { gpuLaunch, CPU_LAUNCH, isSoftware } from './gpu.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,6 +39,9 @@ if (FRAMES_SPEC !== undefined || FRAMES_OUT !== undefined) {
   try { exactFrames = parseFrameSpec(FRAMES_SPEC); } catch (e) { console.error(e.message); process.exit(2); }
 }
 const B = path.join(jobsDir(ROOT), job, 'build');
+// Frame f is the picture at f / FPS seconds; the size and rate are the job's (script.json "format", engine/format.mjs).
+let FPS;
+try { FPS = jobFormat(ROOT, job).fps; } catch (e) { console.error(e.message); process.exit(2); }
 if (!fs.existsSync(path.join(B, 'timing.json'))) { console.error(`missing ${B}/timing.json. Run: ./p2v tts ${job}`); process.exit(2); }
 // Refuse stale inputs: narration/timing must be newer than script.json (tts.py rewrites both).
 {
@@ -125,8 +128,8 @@ if (exactFrames) {
   if (bad.length) bail(`frames ${bad.slice(0, 5).join(', ')} are past the end (the job has ${total} frames, 0-${total - 1})`, 2);
   fs.mkdirSync(FRAMES_OUT, { recursive: true });
   for (const f of exactFrames) {
-    const data = await page.evaluate(f => { if (f > 0) window.renderAt((f - 1) / 30); window.renderAt(f / 30); return document.getElementById('out').toDataURL('image/png'); }, f);
-    const file = path.join(FRAMES_OUT, `f${String(f).padStart(5, '0')}_${(f / 30).toFixed(2)}s_exact.png`);
+    const data = await page.evaluate(([f, fps]) => { if (f > 0) window.renderAt((f - 1) / fps); window.renderAt(f / fps); return document.getElementById('out').toDataURL('image/png'); }, [f, FPS]);
+    const file = path.join(FRAMES_OUT, `f${String(f).padStart(5, '0')}_${(f / FPS).toFixed(2)}s_exact.png`);
     fs.writeFileSync(file, Buffer.from(data.split(',')[1], 'base64'));
     console.log('wrote', file);
   }
@@ -150,7 +153,7 @@ try {
       const a = next, b = Math.min(total, a + CHUNK); next = b;
       // Draw frame a-1 first (not saved) so the chunk starts from the same canvas state as a sequential render:
       // otherwise anti-aliased edges (e.g. the progress bar tip) can differ by one level at chunk starts.
-      await p.evaluate(([a, b, q]) => { if (a > 0) window.renderAt((a - 1) / 30); return window.capture(a, b, q); }, [a, b, Q]);
+      await p.evaluate(([a, b, q, fps]) => { if (a > 0) window.renderAt((a - 1) / fps); return window.capture(a, b, q); }, [a, b, Q, FPS]);
       done += b - a;
     }
   }));

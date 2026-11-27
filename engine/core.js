@@ -1,6 +1,19 @@
 import * as THREE from '/node_modules/three/build/three.module.js';
 export { THREE };
-export const W = 1920, H = 1080, FPS = 30;
+import { normalizeFormat, safeRect, feedCropRect } from '/engine/format.mjs';
+// Frame size and rate come from the job: script.json "format" (engine/format.mjs), landscape 1920x1080 at 30 fps without it.
+// A job whose script.json cannot be read stops here with an error; it never falls back to landscape silently.
+const JOB_ID = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('job') : null;
+async function loadFormat() {
+  if (!JOB_ID) return normalizeFormat();   // main.js reports the missing ?job=
+  const r = await fetch(`/jobs/${JOB_ID}/script.json`, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`cannot read script.json of job "${JOB_ID}" (HTTP ${r.status})`);
+  return normalizeFormat((await r.json()).format);
+}
+const FORMAT = await loadFormat();
+export const W = FORMAT.w, H = FORMAT.h, FPS = FORMAT.fps;
+// Portrait jobs (shorts): SAFE is the area platform UI never covers, FEED the centred 4:5 crop. Landscape: the whole frame.
+export const PORTRAIT = H > W, SAFE = safeRect(FORMAT), FEED = feedCropRect(FORMAT);
 // Latin text uses the bundled Liberation Sans (engine/fonts, the Arial-metric font Linux already used) so every machine draws identical glyphs and widths.
 // Hangul and other scripts Liberation lacks fall through to the system fonts after it.
 export const FONT = '"P2V Sans","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';

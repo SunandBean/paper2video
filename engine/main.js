@@ -28,6 +28,8 @@ for (const fn of ['fillText', 'strokeText']) {
 window.onscreenText = () => [...SEEN].map(([text, scene]) => ({ text, scene }));
 
 const out = document.getElementById('out'); out.width = W; out.height = H;
+// index.html styles the canvas for 16:9; any other format sets its own shape (display only, capture uses the canvas pixels).
+if (W * 9 !== H * 16) { out.style.aspectRatio = `${W} / ${H}`; if (H > W) { out.style.width = 'auto'; out.style.height = '100vh'; } }
 const ctx = out.getContext('2d');
 const built = {};
 for (const s of TIMING) {
@@ -116,7 +118,7 @@ window.gpuInfo = () => {
 };
 // Contact sheet of given times (data URL), for quick visual QA.
 window.sheet = (Ts, cols = 2, w = 960) => {
-  const h = Math.round(w * 9 / 16), c = document.createElement('canvas');
+  const h = Math.round(w * H / W), c = document.createElement('canvas');
   c.width = w * cols; c.height = h * Math.ceil(Ts.length / cols); const g = c.getContext('2d');
   Ts.forEach((T, i) => {
     renderAt(T); g.drawImage(out, (i % cols) * w, Math.floor(i / cols) * h, w, h);

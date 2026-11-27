@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { normalizeFormat } from '../engine/format.mjs';
 
 // Paths. Mirrors scripts/p2v_paths.py; ./p2v exports the resolved values as P2V_* env vars.
 const HOME = process.env.HOME || '';
@@ -42,6 +43,15 @@ export function run(bin, args) {
 }
 
 
+// Frame format of a job folder (engine/format.mjs): script.json "format", or landscape 1920x1080 at 30 fps without it.
+// A folder with no readable script.json counts as landscape; a "format" that is present but wrong throws.
+export function formatOf(jobDir) {
+  let script = {};
+  try { script = JSON.parse(fs.readFileSync(path.join(jobDir, 'script.json'), 'utf8')) || {}; } catch { /* no script yet */ }
+  return normalizeFormat(script.format);
+}
+export const jobFormat = (root, job) => formatOf(path.join(jobsDir(root), job));
+
 // --keep-frames / P2V_KEEP_FRAMES=1 (0, false, no or empty mean "do not keep").
 export const keepFrames = () => !/^(|0|false|no)$/i.test(process.env.P2V_KEEP_FRAMES || '');
 
@@ -65,12 +75,12 @@ export function mediaSeconds(file, ffmpeg) {
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + parseFloat(m[3]) : null;
 }
 
-// An MP4 may stand in for its JPEG frames only if its length matches the frame count (30 fps) within this many seconds.
+// An MP4 may stand in for its JPEG frames only if its length matches the frame count (at the job's fps) within this many seconds.
 export const FRAMES_TOLERANCE = 0.2;
 // null if the MP4 covers `frames` frames, otherwise why not (used before build/frames is deleted).
-export function mp4MismatchReason(file, frames, ffmpeg) {
+export function mp4MismatchReason(file, frames, ffmpeg, fps = 30) {
   if (!fs.existsSync(file) || fs.statSync(file).size === 0) return 'no MP4 or empty MP4';
-  const sec = mediaSeconds(file, ffmpeg), want = frames / 30;
+  const sec = mediaSeconds(file, ffmpeg), want = frames / fps;
   if (sec === null) return 'ffmpeg reports no duration for the MP4';
   if (Math.abs(sec - want) > FRAMES_TOLERANCE) return `MP4 is ${sec.toFixed(2)} s but ${frames} frames are ${want.toFixed(2)} s`;
   return null;
@@ -101,6 +111,7 @@ export function formatFrameSpec(frames) {
 
 export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0) {
   const b = path.join(jobsDir(root), job, 'build');
+  const { fps } = jobFormat(root, job);
   // ffmpeg's image sequence stops silently at the first gap, so check that every frame arrived.
   const have = new Set(fs.readdirSync(path.join(b, 'frames')).filter(f => /^\d{5}\.jpg$/.test(f)));
   const want = expected || have.size;
@@ -111,10 +122,10 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0) {
   const output = path.join(b, `${job}.mp4`);
   // The video must cover the whole narration: -shortest below would otherwise cut the audio tail silently.
   if (fs.existsSync(audio)) {
-    const sec = wavSeconds(audio), vid = want / 30;
+    const sec = wavSeconds(audio), vid = want / fps;
     if (sec > vid + 0.1) throw new Error(`narration (${sec.toFixed(2)} s) is longer than the video (${vid.toFixed(2)} s): timing.json and narration.wav do not match. Re-run tts, then render.`);
   }
-  const args = ['-y', '-loglevel', 'error', '-framerate', '30', '-i', frames];
+  const args = ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', frames];
   if (fs.existsSync(audio)) args.push('-i', audio);
   args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p');
   if (fs.existsSync(audio)) args.push('-c:a', 'aac', '-ar', '48000', '-b:a', '160k', '-shortest');
@@ -131,7 +142,7 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0) {
   // length does not match the frame count, keep the frames (they are the only lossless copy) and say so.
   let framesDeleted = false;
   if (!keepFrames()) {
-    const why = mp4MismatchReason(output, want, ffmpeg);
+    const why = mp4MismatchReason(output, want, ffmpeg, fps);
     if (why) console.warn(`[warn] ${job}: kept build/frames: ${why} (tolerance ${FRAMES_TOLERANCE} s). Check the video; once it is good, remove the frames with: p2v clean ${job} --yes`);
     else { fs.rmSync(path.join(b, 'frames'), { recursive: true, force: true }); framesDeleted = true; }
   }

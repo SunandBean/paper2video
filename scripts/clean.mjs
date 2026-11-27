@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jobsDir, resolveFfmpeg, mp4MismatchReason } from './lib.mjs';
+import { jobsDir, resolveFfmpeg, mp4MismatchReason, formatOf } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const RECENT_MS = 24 * 3600 * 1000;
@@ -53,7 +53,8 @@ export function planClean(jobs, { only = [], now = Date.now(), ffmpeg = null } =
     const age = now - newestMtime(J);
     if (age < RECENT_MS) { row.reason = `changed ${(age / 3600000).toFixed(1)} h ago (< 24 h)`; continue; }
     if (!ffmpeg) { row.reason = 'no ffmpeg to check the MP4 length'; continue; }
-    const why = mp4MismatchReason(mp4, frames, ffmpeg);
+    let fps; try { fps = formatOf(J).fps; } catch (e) { row.reason = e.message; continue; }
+    const why = mp4MismatchReason(mp4, frames, ffmpeg, fps);
     if (why) { row.reason = why; continue; }
     row.action = 'delete';
   }
