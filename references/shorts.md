@@ -178,7 +178,9 @@ short may show the paper's own result images, and should when the real model out
    - `status`: `none` (everything in the picture is the authors' own work; `what` says why), `cleared` (every
      third-party part has terms that allow showing it in a published video, and `terms` names them) or `open`
      (something could not be verified, or its terms restrict use; `open` says what).
-   - `credit` is the sentence that names the third party wherever the short is described. The build collects it,
+   - `credit` is the sentence that names the third party wherever the short is described. It speaks of the images
+     that are registered and shown ("the two Fig. 1 images shown (row X, columns A and B)"), never of the whole
+     figure, whose other panels may come from somewhere else. The build collects it,
      with the paper's own credit and the list of figures shown, in `build/CREDITS.md`: the description of an upload
      is copied from that file, so the credit does not depend on anyone remembering it.
    - `open` does not stop the build, because nothing is published by it. It is listed by the check, shown to the

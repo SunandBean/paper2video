@@ -523,7 +523,7 @@ def credits_text(ref):
     authors = ', '.join(' '.join(reversed([p.strip() for p in a.split(',', 1)])) for a in meta.get('authors') or [])
     out = [f'# Credits: {ref}', '', 'Put these lines in the description wherever this short is posted.', '',
            f'Paper: "{meta.get("title") or script.get("title", "")}"' + (f', {authors}' if authors else '') + '.',
-           f'{meta.get("abs_url", "")} · License: {meta.get("license", "unknown")}'.strip(' ·'), 'Not affiliated with the authors.']
+           f'{meta.get("abs_url", "")} · License: {meta.get("license", "unknown")}'.strip(' ·'), 'Not affiliated with the author.' if len(meta.get('authors') or []) == 1 else 'Not affiliated with the authors.']
     if cited:
         labels = ', '.join(dict.fromkeys(str(f.get('figure', '')) for f in cited))
         changes = ', '.join(dict.fromkeys(str(f.get('changes') or 'cropped') for f in cited))
