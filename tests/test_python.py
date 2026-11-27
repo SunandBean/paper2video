@@ -159,20 +159,24 @@ SHORT_CLAIMS = [
     {'id': 'c5', 'kind': 'quote', 'text': '42 scenes', 'quote': 'The dataset has 42 scenes', 'used_in': ['a.4']},
 ]
 PARENT_SCENES = [{'id': 'a', 'label': '', 's': [[c['quote'] + '.', c['quote'] + '.'] for c in SHORT_CLAIMS]}]
-SHORT_SENTS = [('hook', '60.9 accuracy on the test split.', ['c1']), ('body', 'The baseline reaches 59.2.', ['c2']),
-               ('body', 'It runs in 15.4 seconds per image.', ['c3']), ('body', 'All experiments use one seed.', ['c4']),
-               ('body', 'The dataset has 42 scenes.', ['c5']), ('end', 'The full video explains the rest.', [])]
+SHORT_SENTS = [('hook', 'How accurate is it on the test split?', ['c1']), ('body', 'Our method reaches 60.9 accuracy on the test split.', ['c1']),
+               ('body', 'The baseline reaches 59.2.', ['c2']), ('body', 'It runs in 15.4 seconds per image.', ['c3']),
+               ('body', 'All experiments use one seed.', ['c4']), ('end', 'The full video explains the rest.', [])]
 
 
-def make_short(base, job, slug, sents=SHORT_SENTS, hook_claims=('c1',), fmt=None, js="export const end = 'shortEndCard';\n", onscreen=None):
-    """A short of `job` (made with make_job): scenes grouped from (scene id, sentence, claim ids)."""
+def make_short(base, job, slug, sents=SHORT_SENTS, payoff='body.0', payoff_claims=('c1',), fmt=None, js="export const end = 'shortEndCard';\n",
+               onscreen=None, figures=None, rev=None):
+    """A short of `job` (made with make_job): scenes grouped from (scene id, sentence, claim ids); figures = {sentence key: [figure ids]}."""
     S = os.path.join(base, job, 'shorts', slug); os.makedirs(S, exist_ok=True)
     scenes, cmap = [], {}
     for sid, text, ids in sents:
         if not scenes or scenes[-1]['id'] != sid: scenes.append({'id': sid, 'label': '', 's': []})
         if ids: cmap[f'{sid}.{len(scenes[-1]["s"])}'] = ids
         scenes[-1]['s'].append([text, text])
-    script = {'lang': 'en', 'format': fmt or {'w': 1080, 'h': 1920, 'fps': 30}, 'short': {'hook_claims': list(hook_claims), 'claims': cmap}, 'scenes': scenes}
+    short = {'payoff': payoff, 'payoff_claims': list(payoff_claims), 'claims': cmap}
+    if figures is not None: short['figures'] = figures
+    if rev is not None: short['rev'] = rev
+    script = {'lang': 'en', 'format': fmt or {'w': 1080, 'h': 1920, 'fps': 30}, 'short': short, 'scenes': scenes}
     with open(os.path.join(S, 'script.json'), 'w', encoding='utf-8') as f: json.dump(script, f)
     with open(os.path.join(S, 'scenes.js'), 'w', encoding='utf-8') as f: f.write(js)
     if onscreen is not None:
@@ -186,8 +190,49 @@ def write_plan(base, job, angles):
     with open(os.path.join(base, job, 'shorts', 'plan.json'), 'w', encoding='utf-8') as f: json.dump({'job': job, 'angles': angles}, f)
 
 
-ANGLES = [{'slug': 'accuracy', 'hook': '60.9 accuracy on the test split.', 'hook_claims': ['c1'], 'claims': ['c1', 'c2'], 'est_seconds': 50},
-          {'slug': 'speed', 'hook': '15.4 seconds per image.', 'hook_claims': ['c3'], 'claims': ['c3', 'c4'], 'est_seconds': 50}]
+ANGLES = [{'slug': 'accuracy', 'hook': 'How accurate is it on the test split?', 'visual': 'the paper figure of the test split', 'payoff': 'Our method reaches 60.9 accuracy on the test split.',
+           'payoff_claims': ['c1'], 'claims': ['c1', 'c2'], 'est_seconds': 50},
+          {'slug': 'speed', 'hook': 'How long does one image take?', 'visual': 'an original animation of the sampler', 'payoff': 'It runs in 15.4 seconds per image.',
+           'payoff_claims': ['c3'], 'claims': ['c3', 'c4'], 'est_seconds': 50}]
+SPEED_SENTS = [('hook', 'How long does one image take?', ['c3']), ('body', 'It runs in 15.4 seconds per image.', ['c3']), ('body', 'All experiments use one seed.', ['c4']),
+               ('body', 'Our method reaches 60.9 accuracy on the test split.', ['c1']), ('body', 'The baseline reaches 59.2.', ['c2']), SHORT_SENTS[-1]]
+
+JPEG = b'\xff\xd8\xff\xe0 not a real picture, only bytes \xff\xd9'
+def tiny_pdf():
+    """A one-page PDF by hand: a JPEG image (object 5) inside a Form XObject, and a 2x2 gray Flate image (object 7) on the page."""
+    import zlib
+    gray = zlib.compress(bytes([0, 64, 128, 255]))
+    stream = lambda d, body: b'<< ' + d + b' /Length ' + str(len(body)).encode() + b' >>\nstream\n' + body + b'\nendstream'
+    objs = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /Fm1 4 0 R /Im2 7 0 R >> >> /Contents 6 0 R >>',
+            stream(b'/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /XObject << /Im1 5 0 R >> >>', b'q /Im1 Do Q'),
+            stream(b'/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode', JPEG),
+            stream(b'', b'q /Fm1 Do Q'),
+            stream(b'/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode', gray)]
+    out, offs = b'%PDF-1.4\n', []
+    for i, o in enumerate(objs): offs.append(len(out)); out += f'{i + 1} 0 obj\n'.encode() + o + b'\nendobj\n'
+    xref = len(out)
+    out += f'xref\n0 {len(objs) + 1}\n'.encode() + b'0000000000 65535 f \n' + b''.join(f'{o:010d} 00000 n \n'.encode() for o in offs)
+    return out + f'trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n'.encode()
+
+try:
+    import pypdf  # noqa: F401
+    HAVE_PYPDF = True
+except ImportError:
+    HAVE_PYPDF = False
+FIG = {'id': 'f1', 'figure': 'Fig. 11', 'page': 1, 'object': 5, 'file': 'paper/figures/p01_obj5.jpg', 'panel': 'left panel',
+       'caption': 'The dataset has 42 scenes', 'shows': 'two pixels'}
+FIG_JS = "export const end = 'shortEndCard';\nconst img = '/jobs/p1/paper/figures/p01_obj5.jpg';\n"
+FIG_TEXT = ['selected example (paper Fig. 11)', 'Figure: A. Author, CC BY 4.0, cropped']
+
+def add_figures(base, job, figs=(FIG,), data=JPEG, reuse='allowed with attribution (note changes)'):
+    """paper.pdf, meta.json, figures.json and the extracted file of FIG for a job made with make_job."""
+    P = os.path.join(base, job)
+    with open(os.path.join(P, 'paper', 'paper.pdf'), 'wb') as f: f.write(tiny_pdf())
+    with open(os.path.join(P, 'paper', 'meta.json'), 'w') as f: json.dump({'license': 'CC BY 4.0', 'figure_reuse': reuse}, f)
+    with open(os.path.join(P, 'figures.json'), 'w') as f: json.dump({'paper': job, 'credit': 'A. Author', 'figures': list(figs)}, f)
+    os.makedirs(os.path.join(P, 'paper', 'figures'), exist_ok=True)
+    with open(os.path.join(P, 'paper', 'figures', 'p01_obj5.jpg'), 'wb') as f: f.write(data)
 
 
 class Shorts(unittest.TestCase):
@@ -223,34 +268,59 @@ class Shorts(unittest.TestCase):
         self.assertEqual(code, 1); self.assertIn('does not end in "overall: PASS"', out)
 
     def test_only_claims_of_the_job(self):
-        sents = [list(s) for s in SHORT_SENTS]; sents[1][2] = ['c99']
+        sents = [list(s) for s in SHORT_SENTS]; sents[2][2] = ['c99']
         make_short(self.base, 'p1', 'accuracy', sents)
         code, out = self.short()
         self.assertEqual(code, 1); self.assertIn('claim c99 is not in p1/claims.json', out)
 
     def test_new_number_fails_in_strict_mode(self):
-        sents = [list(s) for s in SHORT_SENTS]; sents[1][1] = 'The baseline reaches 59.2, which is 77.7 times better.'
+        sents = [list(s) for s in SHORT_SENTS]; sents[2][1] = 'The baseline reaches 59.2, which is 77.7 times better.'
         make_short(self.base, 'p1', 'accuracy', sents)
         code, out = self.short()
         self.assertEqual(code, 1); self.assertIn('num 77.7', out)
         self.assertEqual(self.short(strict=False)[0], 0, 'a WARN only fails with --strict')
 
     def test_number_needs_its_own_sentence_claim(self):
-        sents = [list(s) for s in SHORT_SENTS]; sents[2][2] = ['c4']; sents[3][2] = ['c4', 'c3']   # 15.4 is said in body.1, c3 is cited only in body.2
+        sents = [list(s) for s in SHORT_SENTS]; sents[3][2] = ['c4']; sents[4][2] = ['c4', 'c3']   # 15.4 is said in body.2, c3 is cited only in body.3
         make_short(self.base, 'p1', 'accuracy', sents)
         code, out = self.short()
-        self.assertEqual(code, 1); self.assertIn('15.4 is covered by a claim, but not by one whose used_in lists body.1', out)
+        self.assertEqual(code, 1); self.assertIn('15.4 is covered by a claim, but not by one whose used_in lists body.2', out)
 
     def test_hook_rules(self):
-        sents = [list(s) for s in SHORT_SENTS]; sents[0][1] = 'A strong accuracy on the test split.'
+        make_short(self.base, 'p1', 'accuracy')   # the hook has no number: the number is the payoff
+        self.assertEqual(self.short()[0], 0, self.short()[1])
+        sents = [list(s) for s in SHORT_SENTS]; sents[0][1] = 'How accurate is our new method on the held out test split?'
         make_short(self.base, 'p1', 'accuracy', sents)
-        self.assertIn('the first sentence has no number', self.short()[1])
-        sents[0][1] = '59.2 accuracy on the test split.'
+        self.assertIn('the first sentence has 12 words; the hook is at most 10', self.short()[1])
+        sents[0][1] = 'Is 59.2 accuracy good on the test split?'
         make_short(self.base, 'p1', 'accuracy', sents)
-        self.assertIn("hook number 59.2 is not in hook_claims ['c1']", self.short()[1])
-        sents[0][1] = 'Did you know? 60.9 accuracy on the test split.'
+        self.assertIn("hook number 59.2 is not in the claims cited for it ['c1']", self.short()[1])
+        sents[0][1] = 'Is 60.9 accuracy good on the test split?'   # a number its own claim vouches for is fine
+        make_short(self.base, 'p1', 'accuracy', sents)
+        self.assertEqual(self.short()[0], 0, self.short()[1])
+        sents[0][1] = 'Did you know how accurate this is?'
         make_short(self.base, 'p1', 'accuracy', sents)
         self.assertIn('stock opener "did you know"', self.short()[1])
+        sents[0] = ['hook', 'How accurate is it on the test split?', []]
+        make_short(self.base, 'p1', 'accuracy', sents)
+        out = self.short()[1]
+        self.assertIn('the first sentence cites no claim and no figure', out); self.assertIn('hook.0     sentence cites no claim', out)
+
+    def test_payoff_rules(self):
+        make_short(self.base, 'p1', 'accuracy', payoff='nope.0')
+        self.assertIn('short.payoff is "nope.0"; it names the sentence that states the headline number', self.short()[1])
+        make_short(self.base, 'p1', 'accuracy', payoff='hook.0')
+        self.assertIn('short.payoff is the first sentence', self.short()[1])
+        make_short(self.base, 'p1', 'accuracy', payoff='end.0')
+        self.assertIn('short.payoff is the last sentence', self.short()[1])
+        make_short(self.base, 'p1', 'accuracy', payoff='body.3')   # "All experiments use one seed."
+        out = self.short()[1]
+        self.assertIn('the payoff sentence has no number', out); self.assertIn('payoff claim c1 is not listed for body.3', out)
+        make_short(self.base, 'p1', 'accuracy', payoff='body.1')   # 59.2 is not what c1 vouches for
+        self.assertIn("payoff number 59.2 is not in payoff_claims ['c1']", self.short()[1])
+        make_short(self.base, 'p1', 'accuracy', payoff_claims=())
+        out = self.short()[1]
+        self.assertIn('payoff_claims is empty', out); self.assertIn('differ from the plan', out)
 
     def test_last_sentence_points_to_the_full_video(self):
         sents = [list(s) for s in SHORT_SENTS]; sents[-1][1] = 'Watch more on this channel.'
@@ -263,23 +333,26 @@ class Shorts(unittest.TestCase):
         make_short(self.base, 'p1', 'accuracy', js='export const end = 1;\n')
         self.assertIn('scenes.js does not use shortEndCard', self.short()[1])
 
-    def test_sentence_count_and_format(self):
+    def test_sentence_count_format_and_rev(self):
         make_short(self.base, 'p1', 'accuracy', SHORT_SENTS[:3] + SHORT_SENTS[-1:])
         self.assertIn('4 sentences; a short has 6-9', self.short()[1])
         make_short(self.base, 'p1', 'accuracy', fmt={'w': 1920, 'h': 1080, 'fps': 30})
         self.assertIn('a short is 1080x1920 at 30 fps', self.short()[1])
+        make_short(self.base, 'p1', 'accuracy', rev=2)
+        self.assertEqual(self.short()[0], 0, self.short()[1])
+        for bad in (1, '2', 2.5, True):
+            make_short(self.base, 'p1', 'accuracy', rev=bad)
+            self.assertIn('a revision is an integer >= 2', self.short()[1], repr(bad))
 
-    def test_hooks_do_not_overlap(self):
+    def test_payoffs_do_not_overlap(self):
         make_short(self.base, 'p1', 'accuracy')
-        speed = [('hook', '15.4 seconds per image.', ['c3'])] + [s for s in SHORT_SENTS[1:] if s[2] != ['c3']] + [('body', 'It reaches 60.9 accuracy on the test split.', ['c1'])]
-        speed = [speed[0]] + [s for s in speed[1:] if s[0] != 'end'] + [SHORT_SENTS[-1]]
-        make_short(self.base, 'p1', 'speed', speed, hook_claims=('c3',))
+        make_short(self.base, 'p1', 'speed', SPEED_SENTS, payoff_claims=('c3',))
         self.assertEqual(self.short('speed')[0], 0, self.short('speed')[1])           # a different claim and number: fine
-        make_short(self.base, 'p1', 'speed', SHORT_SENTS, hook_claims=('c1',))      # same hook as "accuracy"
+        make_short(self.base, 'p1', 'speed', SHORT_SENTS, payoff_claims=('c1',))    # same payoff as "accuracy"
         code, out = self.short('speed')
         self.assertEqual(code, 1)
-        self.assertIn("hook overlaps with accuracy: both rest on claim ['c1']", out)
-        self.assertIn("hook overlaps with accuracy: both open with ['60.9']", out)
+        self.assertIn("payoff overlaps with accuracy: both rest on claim ['c1']", out)
+        self.assertIn("payoff overlaps with accuracy: both state ['60.9']", out)
         self.assertIn('differ from the plan', out)
 
     def test_at_most_three_shorts(self):
@@ -291,39 +364,159 @@ class Shorts(unittest.TestCase):
         self.assertIn('unplanned is not an angle of shorts/plan.json', self.short('unplanned')[1])
 
     def test_text_outside_the_safe_area_fails(self):
-        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [{'text': '60.9', 'scene': 'hook'}],
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [{'text': '60.9', 'scene': 'body'}],
                                                       'violations': [{'text': 'too wide', 'scene': 'hook', 'over': 40, 'box': [0, 0, 1, 1]}]})
         code, out = self.short()
         self.assertEqual(code, 1); self.assertIn('"too wide" (hook) is drawn 40 px outside the safe area', out)
 
+    def test_frame_must_be_filled(self):
+        fill = {'samples': 9, 'top': {'min': 0.81, 'at': 12.4}, 'bottom': {'min': 0.66, 'at': 3.1}}
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': fill})
+        self.assertEqual(self.short()[0], 0, self.short()[1])
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'bottom': {'min': 0.07, 'at': 3.1}}})
+        code, out = self.short()
+        self.assertEqual(code, 1); self.assertIn('the frame below the safe area (y > 1248) is only 7% filled at 3.1 s (minimum 50%)', out)
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'top': {'min': 0.2, 'at': 0}}})
+        self.assertIn('the frame above the safe area (y < 288) is only 20% filled at 0 s', self.short()[1])
+
+    def fig_short(self, **kw):
+        kw.setdefault('js', FIG_JS); kw.setdefault('figures', {'hook.0': ['f1']})
+        return make_short(self.base, 'p1', 'accuracy', **kw)
+
+    def test_paper_figure(self):
+        add_figures(self.base, 'p1')
+        sents = [list(s) for s in SHORT_SENTS]; sents[0][2] = []   # the hook rests on the figure alone
+        self.fig_short(sents=sents)
+        code, out = self.short(strict=HAVE_PYPDF)
+        self.assertEqual(code, 0, out)
+        self.assertEqual('figure files were not compared with the PDF: pypdf is not installed' in out, not HAVE_PYPDF, out)
+        with open(os.path.join(self.base, 'p1', 'shorts', 'accuracy', 'build', 'VERIFY_auto.md')) as f: auto = f.read()
+        if HAVE_PYPDF: self.assertIn('p01_obj5.jpg is image object 5 on page 1 of paper.pdf, unchanged', auto)
+        # the label "Fig. 11" may be shown: its number is allowed, and the scene carries the source and the selection note
+        self.fig_short(onscreen={'items': [{'text': t, 'scene': 'hook'} for t in FIG_TEXT], 'scene_text': {'hook': FIG_TEXT}})
+        self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])
+        self.fig_short(onscreen={'items': [], 'scene_text': {'hook': ['paper Fig. 11'], 'body': FIG_TEXT}})
+        self.assertIn("""scene "hook" shows this figure without ['CC BY 4.0', 'cropped', 'selected example'] on screen""", self.short()[1])
+        add_figures(self.base, 'p1', figs=[{**FIG, 'selected': False, 'changes': 'adapted'}])
+        self.fig_short(onscreen={'items': [], 'scene_text': {'hook': ['paper Fig. 11, CC BY 4.0, adapted']}})
+        self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])
+
+    def test_paper_figure_rules(self):
+        self.fig_short()                                           # no figures.json at all
+        out = self.short()[1]
+        self.assertIn('figure f1 is cited but p1/figures.json does not exist', out)
+        self.assertIn('scenes.js loads "/jobs/p1/paper/figures/p01_obj5.jpg", which is not the file of a figure this short cites', out)
+        add_figures(self.base, 'p1', reuse='NOT allowed without author permission: draw your own visuals')
+        self.fig_short()
+        self.assertIn('p1/paper/meta.json does not allow figure reuse', self.short()[1])
+        add_figures(self.base, 'p1', figs=[{**FIG, 'caption': 'A caption the paper does not have'}, {'id': 'f2', 'figure': 'Fig. 2'}])
+        self.fig_short(figures={'hook.0': ['f1', 'f2', 'f3'], 'zz.0': ['f1']}, js=FIG_JS + "const b = 'other.png';\n")
+        out = self.short()[1]
+        for want in ('caption quote NOT found in paper.txt', "figures.json entry needs ['page', 'object', 'file', 'caption', 'shows']", 'figure f3 is not in p1/figures.json',
+                     'short.figures names a sentence that is not in the script', 'scenes.js loads "other.png"'):
+            self.assertIn(want, out)
+        add_figures(self.base, 'p1')
+        self.fig_short(js="export const end = 'shortEndCard';\n")   # cited, never used
+        self.assertIn('cited, but scenes.js does not use it (loadFigures()["f1"], or its file p01_obj5.jpg)', self.short()[1])
+        self.fig_short(js="export const end = 'shortEndCard';\nconst FIG = await loadFigures(), img = FIG['f1'];\n")
+        self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])   # used by id through loadFigures()
+        self.fig_short(js="export const end = 'shortEndCard';\nconst F = '/jobs/p1/paper/figures/', img = F + 'p01_obj5.jpg';   // not 'x.png'\n")
+        self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])   # a file name joined to a folder is fine too
+        add_figures(self.base, 'p1', figs=[{**FIG, 'file': '../p01_obj5.jpg'}])
+        self.fig_short(js="export const end = 'shortEndCard';\nconst img = 'p01_obj5.jpg';\n")
+        self.assertIn('is outside the job folder', self.short()[1])
+
+    @unittest.skipUnless(HAVE_PYPDF, 'pypdf is not installed for this python')
+    def test_paper_figure_bytes_must_match_the_pdf(self):
+        add_figures(self.base, 'p1', data=JPEG + b' retouched')
+        self.fig_short()
+        code, out = self.short()
+        self.assertEqual(code, 1); self.assertIn('p01_obj5.jpg differs from image object 5 on page 1 of paper.pdf', out)
+        add_figures(self.base, 'p1', figs=[{**FIG, 'object': 6}])
+        self.fig_short()
+        self.assertIn('page 1 has no image object 6', self.short()[1])
+
+    @unittest.skipUnless(HAVE_PYPDF, 'pypdf is not installed for this python')
+    def test_figures_tool(self):
+        add_figures(self.base, 'p1')
+        shutil.rmtree(os.path.join(self.base, 'p1', 'paper', 'figures'))
+        code, out = self.run_py('figures.py', 'p1')
+        self.assertEqual(code, 0, out)
+        self.assertIn('object      5  2x2 DCTDecode', out); self.assertIn('object      7  2x2 FlateDecode', out); self.assertIn('2 images on 1 pages', out)
+        self.assertFalse(os.path.exists(os.path.join(self.base, 'p1', 'paper', 'figures')), 'listing writes nothing')
+        code, out = self.run_py('figures.py', 'p1', '--page', '1')
+        self.assertEqual(code, 0, out)
+        F = os.path.join(self.base, 'p1', 'paper', 'figures')
+        self.assertEqual(sorted(os.listdir(F)), ['p01_obj5.jpg', 'p01_obj7.png'])
+        with open(os.path.join(F, 'p01_obj5.jpg'), 'rb') as f: self.assertEqual(f.read(), JPEG, 'a JPEG stream is written byte for byte')
+        import figures, zlib
+        with open(os.path.join(F, 'p01_obj7.png'), 'rb') as f: png = f.read()
+        self.assertEqual(png, figures.png(2, 2, 1, bytes([0, 64, 128, 255])))
+        other = png.replace(zlib.compress(b'\x00\x00\x40\x00\x80\xff', 9), zlib.compress(b'\x00\x00\x40\x00\x80\xff', 1))
+        self.assertTrue(figures.same_image(png, other), 'the same pixels under another compression level are the same image')
+        self.assertFalse(figures.same_image(png, figures.png(2, 2, 1, bytes([0, 64, 128, 254]))))
+        self.assertEqual(self.run_py('figures.py', 'p1', '--page', '1', '--object', '9')[1].splitlines()[0], 'page 1 has no image object 9')
+        self.assertNotEqual(self.run_py('figures.py', 'p1', '--page', '3')[0], 0)
+        self.assertNotEqual(self.run_py('figures.py', 'p1/shorts/accuracy')[0], 0)
+
+    def test_two_shorts_do_not_open_on_the_same_figure(self):
+        add_figures(self.base, 'p1')
+        self.fig_short()
+        make_short(self.base, 'p1', 'speed', SPEED_SENTS, payoff_claims=('c3',), js=FIG_JS, figures={'hook.0': ['f1']})
+        self.assertIn("hook overlaps with accuracy: both open on figure ['f1']", self.short('speed')[1])
+        make_short(self.base, 'p1', 'speed', SPEED_SENTS, payoff_claims=('c3',), js=FIG_JS, figures={'body.1': ['f1']})   # later in the short: fine
+        self.assertNotIn('overlaps', self.short('speed')[1])
+
     def test_plan(self):
         before = sorted(os.path.join(d, f) for d, _, fs in os.walk(self.base) for f in fs)
         code, out = self.run_py('check_short.py', '--plan', 'p1')
-        self.assertEqual(code, 0, out); self.assertIn('plan: 2 angles, FAIL 0', out)
+        self.assertEqual(code, 0, out); self.assertIn('plan: 2 angles, FAIL 0', out); self.assertIn('visual  an original animation of the sampler', out)
         self.assertEqual(before, sorted(os.path.join(d, f) for d, _, fs in os.walk(self.base) for f in fs), 'checking a plan writes nothing')
-        write_plan(self.base, 'p1', [ANGLES[0], {**ANGLES[1], 'hook': 'Also 60.9 accuracy, in 15.4 seconds.', 'hook_claims': ['c3', 'c1'], 'claims': ['c1', 'c3']}])
+        write_plan(self.base, 'p1', [ANGLES[0], {**ANGLES[1], 'payoff': 'Also 60.9 accuracy, in 15.4 seconds.', 'payoff_claims': ['c3', 'c1'], 'claims': ['c1', 'c3']}])
         code, out = self.run_py('check_short.py', '--plan', 'p1')
-        self.assertEqual(code, 1); self.assertIn('hook overlaps with speed', out)
+        self.assertEqual(code, 1); self.assertIn("payoff overlaps with speed: both rest on claim ['c1']", out); self.assertIn("both state ['60.9']", out)
         write_plan(self.base, 'p1', [ANGLES[0]])
         self.assertIn('1 angles; a plan offers 2-3', self.run_py('check_short.py', '--plan', 'p1')[1])
         write_plan(self.base, 'p1', [ANGLES[0], {**ANGLES[1], 'est_seconds': 20, 'claims': ['c3', 'zz']}])
         out = self.run_py('check_short.py', '--plan', 'p1')[1]
         self.assertIn('est_seconds 20 is outside 45-60', out); self.assertIn('claim zz is not in p1/claims.json', out)
+        write_plan(self.base, 'p1', [{**ANGLES[0], 'visual': ' ', 'hook': '60.9 accuracy on the test split, measured with one seed, is the headline.', 'figures': ['f9']},
+                                     {**ANGLES[1], 'payoff': 'It is fast.', 'payoff_claims': ['c5']}])
+        out = self.run_py('check_short.py', '--plan', 'p1')[1]
+        for want in ('"visual" is empty', 'the first sentence has 13 words', 'figure f9 is not in p1/figures.json', 'does not allow figure reuse',
+                     'the payoff sentence has no number', "payoff claim c5 is not in the angle's claims"):
+            self.assertIn(want, out)
+        add_figures(self.base, 'p1')
+        write_plan(self.base, 'p1', [{**ANGLES[0], 'figures': ['f1']}, {**ANGLES[1], 'figures': ['f1']}])
+        code, out = self.run_py('check_short.py', '--plan', 'p1')
+        self.assertEqual(code, 1); self.assertIn("hook overlaps with speed: both open on figure ['f1']", out)
 
-    def test_brief_lists_claims_and_hooks(self):
+    def test_brief_lists_claims_figures_and_what_is_taken(self):
         make_short(self.base, 'p1', 'accuracy')
         code, out = self.run_py('check_short.py', '--brief', 'p1')
         self.assertEqual(code, 0, out)
-        self.assertIn('c3 | quote | 15.4', out); self.assertIn('- accuracy: c1: 60.9 accuracy on the test split.', out)
+        self.assertIn('c3 | quote | 15.4', out)
+        self.assertIn('- accuracy: hook: How accurate is it on the test split? | payoff c1: Our method reaches 60.9 accuracy on the test split.', out)
+        self.assertIn('Not available for this paper: open on an original animation instead.', out)
+        add_figures(self.base, 'p1')
+        out = self.run_py('check_short.py', '--brief', 'p1')[1]
+        self.assertIn('- f1: Fig. 11, page 1, paper/figures/p01_obj5.jpg: two pixels', out); self.assertIn('`p2v figures p1` lists the images', out)
 
     def test_verify_brief(self):
-        S = make_short(self.base, 'p1', 'accuracy')
+        add_figures(self.base, 'p1')
+        S = self.fig_short(onscreen={'items': [], 'scene_text': {'hook': FIG_TEXT}, 'fill': {'samples': 3, 'top': {'min': 0.9, 'at': 1}, 'bottom': {'min': 0.75, 'at': 2.5}}})
         code, out = self.run_py('check_short.py', '--verify-brief', 'p1/shorts/accuracy', 'abcdef012345')
         self.assertEqual(code, 0, out)
         with open(os.path.join(S, 'build', 'VERIFY_brief.md'), encoding='utf-8') as f: brief = f.read()
         self.assertIn('    inputs: abcdef012345', brief)
         self.assertIn('- full video a.0: Our method reaches 60.9 accuracy on the test split.', brief)
-        self.assertIn('- short hook.0: 60.9 accuracy on the test split.', brief)
+        self.assertIn('- short body.0: Our method reaches 60.9 accuracy on the test split.', brief)
+        self.assertIn('| hook.0 | c1 | f1 | How accurate is it on the test split? |', brief)
+        for want in ('## The hook', '- what the plan says the first two seconds show: the paper figure of the test split', '- payoff sentence (body.0): Our method reaches 60.9',
+                     '## Paper figures', '### f1 (Fig. 11, page 1, PDF object 5)', 'paper/figures/p01_obj5.jpg', '- short hook.0: How accurate',
+                     '- must be on screen in the same scene: "paper Fig. 11", "CC BY 4.0", "cropped", "selected example"', '/paper/paper.pdf (only the pages named',
+                     '## Full bleed', '- bottom: at least 75% filled in every sampled frame (lowest at 2.5 s; the check fails under 50%)'):
+            self.assertIn(want, brief)
 
 
 class Paths(unittest.TestCase):

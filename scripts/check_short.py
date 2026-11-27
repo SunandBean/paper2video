@@ -1,31 +1,48 @@
 #!/usr/bin/env python3
-"""Checks for shorts (standard library only). A short is one angle on a job that already passed verification:
-jobs/<id>/shorts/<slug>/ with its own script.json and scenes.js. It has no claims.json: it may only use claims
-of the job's claims.json, so nothing new can be claimed.
+"""Checks for shorts (standard library only; pypdf for paper figures). A short is one angle on a job that already
+passed verification: jobs/<id>/shorts/<slug>/ with its own script.json and scenes.js. It has no claims.json: it may
+only use claims of the job's claims.json, and paper figures registered in the job's figures.json.
 
     python3 scripts/check_short.py <id>/shorts/<slug> [--strict]   full check (also: p2v check <id>/shorts/<slug>)
     python3 scripts/check_short.py --plan <id>                     check and print shorts/plan.json (writes nothing)
-    python3 scripts/check_short.py --brief <id>                    what a planner needs: claims, hooks taken, schema
+    python3 scripts/check_short.py --brief <id>                    what a planner needs: claims, figures, payoffs taken, schema
     python3 scripts/check_short.py --verify-brief <id>/shorts/<slug> <inputs hash>
                                                                    write build/VERIFY_brief.md for the verifier
 
 script.json of a short (on top of the usual title, lang, tts, scenes):
     "format": { "w": 1080, "h": 1920, "fps": 30 },
-    "short": { "hook_claims": ["c12"],                                   the claim(s) behind the opening number
-               "claims": { "hook.0": ["c12"], "figure.0": ["c12", "c14"] },   claim ids per sentence (<scene id>.<index>)
+    "short": { "rev": 2,                                                 optional: the MP4 is named ...-r2 (keeps the earlier one)
+               "payoff": "reward.0", "payoff_claims": ["c12"],           the sentence with the headline number, and its claims
+               "claims": { "hook.0": ["c01"], "reward.0": ["c12", "c14"] },   claim ids per sentence (<scene id>.<index>)
+               "figures": { "hook.0": ["stop-base", "stop-ours"] },      paper figures per sentence (ids of figures.json)
                "allow_numbers": ["2610.30340"] }                         keys of the job's allow_numbers it shows
 
+figures.json of the job (written when a short reuses a paper figure; `p2v figures <id>` takes the images out):
+    { "paper": "2610.35607", "credit": "K. Kim, arXiv 2610.35607",
+      "figures": [ { "id": "stop-base", "figure": "Fig. 1", "page": 1, "object": 2231, "file": "paper/figures/p01_obj2231.jpg",
+                     "flip": "v", "panel": "where in the figure", "caption": "verbatim quote from paper.txt",
+                     "shows": "what the image shows", "selected": true, "changes": "cropped", "note": "optional" } ] }
+
 Rules (each one is a FAIL):
-  * the job's VERIFY.md ends in `overall: PASS`, and the slug is an angle of shorts/plan.json with the same hook_claims
-  * 1080x1920 at 30 fps; 6-9 sentences
-  * every claim id and every allow_numbers key exists in the job's claims.json
-  * every sentence but the last cites at least one claim; the last one (the pointer to the full video) cites none,
-    has no number, and in an English short contains "full video"; scenes.js uses shortEndCard
-  * the first sentence has a number, and its numbers all come from hook_claims (or are allow_numbers names such as H100)
-  * no other short of the job hooks on the same claim (or a claim derived from it) or on the same number
+  * the job's VERIFY.md ends in `overall: PASS`, and the slug is an angle of shorts/plan.json with the same payoff_claims
+  * 1080x1920 at 30 fps; 6-9 sentences; "rev", when given, is an integer >= 2
+  * every claim id and every allow_numbers key exists in the job's claims.json; every figure id in its figures.json
+  * every sentence but the last cites at least one claim or figure; the last one (the pointer to the full video) cites
+    no claim, has no number, and in an English short contains "full video"; scenes.js uses shortEndCard
+  * the hook: the first sentence has at most 10 words (the first two seconds belong to the picture), cites a claim or
+    a figure, and any number in it comes from its own claims. It needs no number: the number is the payoff
+  * the payoff: `short.payoff` names a sentence that is neither the first nor the last; it has a number, and its
+    numbers all come from payoff_claims (or are allow_numbers names such as H100), which are listed for that sentence
+  * no other short of the job pays off with the same claim (or a claim derived from it) or the same number, or opens
+    on the same figure
   * the hook is not a stock opener and is not the hook of another job with the numbers swapped
   * at most 3 shorts per job
-  * no text outside the safe area (build/onscreen.json "violations", written by preview and render)
+  * paper figures: paper/meta.json allows figure reuse; the file holds exactly the image object of paper.pdf it names
+    (a WARN if pypdf is missing); its caption quote is in paper.txt; scenes.js loads no image that is not a cited
+    figure; and the scene that shows a figure also shows "paper Fig. N", "selected example" (unless "selected": false),
+    the license and the change ("cropped")
+  * no text outside the safe area, and no empty frame above or below it (build/onscreen.json "violations" and "fill",
+    written by preview and render): backgrounds, figures and animation fill the frame
 Then the claims the short uses go through the same checks as a job (scripts/check_claims.py): quotes and table rows
 against paper.txt, and every number in subtitles, narration, scenes.js and on screen covered by one of those claims.
 """
@@ -39,6 +56,8 @@ SLUG = r'[a-z0-9][a-z0-9-]{0,39}'
 MIN_SENTENCES, MAX_SENTENCES, MAX_SHORTS = 6, 9, 3
 MIN_SECONDS, MAX_SECONDS = 45.0, 60.0
 WORDS_PER_SECOND = 2.67   # Kokoro at speed 1.0, measured over the narration of 115 finished jobs (160 words a minute)
+MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on the picture, it does not explain
+MIN_FILL = 0.5            # smallest share of non-background pixels allowed above and below the safe area
 # Openers that could sit in front of any paper. A hook has to be about this paper.
 STOCK = ['did you know', "you won't believe", 'you wont believe', 'what if i told you', 'this changes everything',
          'game changer', 'game-changer', 'game-changing', 'mind-blowing', 'mind blowing', 'blow your mind', 'scientists just',
@@ -119,17 +138,32 @@ def hook_style(hook, job, tag):
             rows.append(('FAIL', tag, f'hook reads like the one of {where} with the numbers swapped ("{other[:70]}")'))
     return rows
 
-def hook_rows(hook_sub, hook_tts, hook_claims, by_id, tag, allowed=()):
-    """The opening sentence: a number, vouched for by hook_claims. Names with digits that the job allows
-    (allow_numbers: "H100", "SD3.5") may be said as well."""
+def vouched(ids, by_id):
+    out = set()
+    for i in ids: out |= claim_numbers(by_id.get(i, {}))
+    return out
+
+def hook_rows(hook_sub, hook_tts, claims, figures, by_id, tag, allowed=()):
+    """The opening sentence: short, resting on a claim or a paper figure. It needs no number (the number is the
+    payoff); one it does say comes from its own claims. Names with digits that the job allows may be said as well."""
     rows = []
-    shown = nums(hook_sub)
-    if not shown: rows.append(('FAIL', tag, 'the first sentence has no number: a short opens with a number hook'))
-    if not hook_claims: rows.append(('FAIL', tag, 'hook_claims is empty')); return rows
-    vouched = set()
-    for i in hook_claims: vouched |= claim_numbers(by_id.get(i, {}))
-    for n in sorted(said_numbers(hook_sub, hook_tts)):
-        if n not in vouched and n not in allowed and not small(n): rows.append(('FAIL', tag, f'hook number {n} is not in hook_claims {hook_claims}'))
+    n = len(hook_sub.split())
+    if not n: rows.append(('FAIL', tag, 'the first sentence is empty'))
+    if n > MAX_HOOK_WORDS: rows.append(('FAIL', tag, f'the first sentence has {n} words; the hook is at most {MAX_HOOK_WORDS} (the first two seconds belong to the picture)'))
+    if not claims and not figures: rows.append(('FAIL', tag, 'the first sentence cites no claim and no figure'))
+    ok = vouched(claims, by_id)
+    for x in sorted(said_numbers(hook_sub, hook_tts)):
+        if x not in ok and x not in allowed and not small(x): rows.append(('FAIL', tag, f'hook number {x} is not in the claims cited for it {list(claims)}'))
+    return rows
+
+def payoff_rows(sub, tts, payoff_claims, by_id, tag, allowed=()):
+    """The sentence that pays the hook off: it states a number, and payoff_claims vouch for every number in it."""
+    rows = []
+    if not [x for x in nums(sub) if not small(x)]: rows.append(('FAIL', tag, 'the payoff sentence has no number: it is the sentence that states the headline number'))
+    if not payoff_claims: rows.append(('FAIL', tag, 'payoff_claims is empty')); return rows
+    ok = vouched(payoff_claims, by_id)
+    for x in sorted(said_numbers(sub, tts)):
+        if x not in ok and x not in allowed and not small(x): rows.append(('FAIL', tag, f'payoff number {x} is not in payoff_claims {list(payoff_claims)}'))
     return rows
 
 def allowed_numbers(doc, keys):
@@ -138,14 +172,24 @@ def allowed_numbers(doc, keys):
         if k in (doc.get('allow_numbers') or {}): out.update(nums(k) or [k])
     return out
 
-def overlap_rows(a_name, a_claims, a_hook, b_name, b_claims, b_hook, by_id, tag):
-    """Two hooks may not rest on the same claim (or one derived from it) or on the same number."""
+def overlap_rows(a, b, by_id, tag):
+    """a, b: {'name', 'claims' (payoff claims), 'payoff' (sentence), 'figures' (of the first sentence)}. Two shorts may
+    not pay off with the same claim (or one derived from it) or the same number, or open on the same figure."""
     rows = []
-    both = closure(a_claims, by_id) & closure(b_claims, by_id)
-    if both: rows.append(('FAIL', tag, f'hook overlaps with {b_name}: both rest on claim {sorted(both)}'))
-    same = {n for n in set(nums(a_hook)) & set(nums(b_hook)) if not small(n)}
-    if same: rows.append(('FAIL', tag, f'hook overlaps with {b_name}: both open with {sorted(same)}'))
+    both = closure(a['claims'], by_id) & closure(b['claims'], by_id)
+    if both: rows.append(('FAIL', tag, f'payoff overlaps with {b["name"]}: both rest on claim {sorted(both)}'))
+    same = {n for n in set(nums(a['payoff'])) & set(nums(b['payoff'])) if not small(n)}
+    if same: rows.append(('FAIL', tag, f'payoff overlaps with {b["name"]}: both state {sorted(same)}'))
+    figs = set(a['figures']) & set(b['figures'])
+    if figs: rows.append(('FAIL', tag, f'hook overlaps with {b["name"]}: both open on figure {sorted(figs)}'))
     return rows
+
+def hook_of(name, script):
+    """What overlap_rows needs from a short's script.json."""
+    short, sent = script.get('short') or {}, sentences(script)
+    by_key = {k: sub for k, sub, _ in sent}
+    return {'name': name, 'claims': list(short.get('payoff_claims') or []), 'payoff': by_key.get(short.get('payoff'), ''),
+            'figures': list((short.get('figures') or {}).get(sent[0][0], [])) if sent else []}
 
 def load_job(job):
     P = os.path.join(JOBS, job)
@@ -156,6 +200,103 @@ def load_job(job):
 def gate_rows(P, job):
     v = verify_overall(os.path.join(P, 'VERIFY.md'))
     return [] if v == 'PASS' else [('FAIL', 'gate', f'{job}/VERIFY.md does not end in "overall: PASS" (found: {v or "no VERIFY.md or no overall line"}); shorts are only made from verified jobs')]
+
+
+# ---------- paper figures ----------
+def load_figures(P):
+    """(figures.json document or None, {id: entry})."""
+    doc = read_json(os.path.join(P, 'figures.json'))
+    return doc, {f.get('id'): f for f in (doc or {}).get('figures', []) if isinstance(f, dict) and f.get('id')}
+
+def reuse_rows(P, job, tag='figures'):
+    meta = read_json(os.path.join(P, 'paper', 'meta.json'), {}) or {}
+    reuse = str(meta.get('figure_reuse', ''))
+    if reuse.startswith('allowed'): return []
+    return [('FAIL', tag, f'{job}/paper/meta.json does not allow figure reuse (license: {meta.get("license", "unknown")}; figure_reuse: {reuse or "not recorded"}): draw your own visuals')]
+
+IMAGE_LITERAL = re.compile(r"""(['"`])([^'"`\n]*\.(?:jpe?g|png))\1""", re.I)
+def image_urls(js):
+    """String literals in scenes code that name an image file (line comments are skipped)."""
+    js = re.sub(r'(?m)(^|\s)//[^\n]*', r'\1', js)
+    return sorted({m.group(2) for m in IMAGE_LITERAL.finditer(js)})
+
+def on_screen_needs(fig, license_name):
+    """What the scene that shows a figure must also show: its source, the license, the change, and the selection note."""
+    return [f'paper {fig.get("figure", "")}', license_name, str(fig.get('changes') or 'cropped')] + ([] if fig.get('selected') is False else ['selected example'])
+
+def figure_rows(P, job, S, script, on):
+    """(rows, allow_numbers) for the paper figures a short cites. The numbers of their labels ("Fig. 11") and of the
+    license name ("CC BY 4.0") are allowed, because the scene has to show both."""
+    short, sent = script.get('short') or {}, sentences(script)
+    keys = [k for k, _, _ in sent]
+    fmap = short.get('figures') or {}
+    rows, allow = [], {}
+    doc, by_id = load_figures(P)
+    for k in fmap:
+        if k not in keys: rows.append(('FAIL', k, 'short.figures names a sentence that is not in the script'))
+    cited = sorted({i for ids in fmap.values() for i in ids})
+    known = {i: by_id[i] for i in cited if i in by_id}
+    files = {str(f.get('file', '')) for f in known.values()}
+    js = ''.join(open(os.path.join(S, f), encoding='utf-8').read() for f in sorted(os.listdir(S)) if f.endswith('.js'))
+    for u in image_urls(js):
+        if u.startswith('/jobs/'): ok = u.startswith(f'/jobs/{job}/') and u[len(f'/jobs/{job}/'):] in files
+        else: ok = '/' not in u and u in {os.path.basename(f) for f in files}   # a file name joined to a base folder
+        if not ok: rows.append(('FAIL', 'figures', f'scenes.js loads "{u}", which is not the file of a figure this short cites (register it in {job}/figures.json and cite it in short.figures)'))
+    if not cited: return rows, allow
+    rows += reuse_rows(P, job)
+    meta = read_json(os.path.join(P, 'paper', 'meta.json'), {}) or {}
+    for n in nums(str(meta.get('license', ''))): allow[n] = 'license name, required on screen with a paper figure'
+    txt = os.path.join(P, 'paper', 'paper.txt')
+    paper = norm(open(txt, encoding='utf-8').read()) if os.path.isfile(txt) else ''
+    reader, figtool, why = None, None, ''
+    try:
+        import figures as figtool
+        reader = figtool.open_pdf(os.path.join(P, 'paper', 'paper.pdf'))
+    except ImportError: why = 'pypdf is not installed (run: p2v setup)'
+    except Exception as e: why = f'cannot read {job}/paper/paper.pdf ({e})'   # noqa: BLE001  missing or broken PDF
+    if why: rows.append(('WARN' if 'pypdf' in why else 'FAIL', 'figures', f'figure files were not compared with the PDF: {why}'))
+    for i in cited:
+        tag, f = f'fig {i}', by_id.get(i)
+        if f is None:
+            rows.append(('FAIL', tag, f'figure {i} is not in {job}/figures.json' if doc is not None else f'figure {i} is cited but {job}/figures.json does not exist')); continue
+        miss = [x for x in ('figure', 'page', 'object', 'file', 'caption', 'shows') if f.get(x) in (None, '')]
+        if miss: rows.append(('FAIL', tag, f'figures.json entry needs {miss}')); continue
+        for n in nums(str(f['figure'])): allow[n] = 'paper figure number'
+        rel = str(f['file']); path = os.path.normpath(os.path.join(P, rel))
+        if os.path.isabs(rel) or not path.startswith(os.path.join(os.path.normpath(P), '')): rows.append(('FAIL', tag, f'file "{rel}" is outside the job folder')); continue
+        if not os.path.isfile(path): rows.append(('FAIL', tag, f'file {rel} does not exist (run: p2v figures {job} --page {f["page"]})')); continue
+        # scenes use a figure by its id (loadFigures() of engine/templates_vertical.js) or load its file by name
+        if os.path.basename(rel) not in js and not re.search(rf'''['"`]{re.escape(i)}['"`]''', js):
+            rows.append(('FAIL', tag, f'cited, but scenes.js does not use it (loadFigures()["{i}"], or its file {os.path.basename(rel)})'))
+        if reader is not None:
+            data, ext = figtool.image_bytes(reader, f['page'], f['object'])
+            with open(path, 'rb') as fh: have = fh.read()
+            if data is None: rows.append(('FAIL', tag, ext))
+            elif figtool.same_image(have, data): rows.append(('PASS', tag, f'{rel} is image object {f["object"]} on page {f["page"]} of paper.pdf, unchanged'))
+            else: rows.append(('FAIL', tag, f'{rel} differs from image object {f["object"]} on page {f["page"]} of paper.pdf: a short shows the paper\'s image as stored (crop and zoom happen on screen)'))
+        q = norm(str(f['caption']))
+        if len(q) < 8 or q not in paper: rows.append(('FAIL', tag, f'caption quote NOT found in paper.txt: "{str(f["caption"])[:90]}"'))
+    # the scene that shows a figure also shows where it is from
+    scene_text = on.get('scene_text')
+    if isinstance(scene_text, dict):
+        scene = lambda k: k.rsplit('.', 1)[0]
+        for sid in dict.fromkeys(scene(k) for k in keys if fmap.get(k)):
+            text = norm(' '.join(str(x) for x in scene_text.get(sid, [])))
+            for i in sorted({i for k in keys if scene(k) == sid for i in fmap.get(k, []) if i in known}):
+                miss = [x for x in on_screen_needs(known[i], str(meta.get('license', ''))) if not x.strip() or norm(x) not in text]
+                if miss: rows.append(('FAIL', f'fig {i}', f'scene "{sid}" shows this figure without {miss} on screen (its source, the license, the change, and that the example was selected)'))
+    return rows, allow
+
+def fill_rows(on):
+    """The full-bleed audit of the last preview or render: no empty band above or below the safe area."""
+    rows, fill = [], on.get('fill')
+    if not isinstance(fill, dict): return rows
+    for region, where in (('top', 'above the safe area (y < 288)'), ('bottom', 'below the safe area (y > 1248)')):
+        r = fill.get(region) or {}
+        if isinstance(r.get('min'), (int, float)) and r['min'] < MIN_FILL:
+            rows.append(('FAIL', 'full bleed', f'the frame {where} is only {r["min"] * 100:.0f}% filled at {r.get("at", "?")} s (minimum {MIN_FILL * 100:.0f}%): '
+                         'backgrounds, figures and animation must fill the frame; only text stays in the safe area'))
+    return rows
 
 
 # ---------- a short ----------
@@ -170,17 +311,20 @@ def short_rows(job, slug):
     fmt = script.get('format') or {}
     if (fmt.get('w'), fmt.get('h'), fmt.get('fps', 30)) != (1080, 1920, 30):
         rows.append(('FAIL', 'format', f'a short is 1080x1920 at 30 fps; script.json "format" is {json.dumps(fmt)}'))
+    rev = short.get('rev')
+    if rev is not None and not (isinstance(rev, int) and not isinstance(rev, bool) and rev >= 2):
+        rows.append(('FAIL', 'rev', f'short.rev is {json.dumps(rev)}; a revision is an integer >= 2 (leave it out for the first version)'))
     sent = sentences(script); keys = [k for k, _, _ in sent]
     if not MIN_SENTENCES <= len(sent) <= MAX_SENTENCES:
         rows.append(('FAIL', 'length', f'{len(sent)} sentences; a short has {MIN_SENTENCES}-{MAX_SENTENCES} (45-60 s)'))
-    cmap = short.get('claims') or {}
+    cmap, fmap = short.get('claims') or {}, short.get('figures') or {}
     for k in cmap:
         if k not in keys: rows.append(('FAIL', k, 'short.claims names a sentence that is not in the script'))
     for k, ids in cmap.items():
         for i in ids:
             if i not in by_id: rows.append(('FAIL', k, f'claim {i} is not in {job}/claims.json: a short only uses claims the job already has'))
     for k, sub, tts in sent[:-1]:
-        if not cmap.get(k): rows.append(('FAIL', k, 'sentence cites no claim (short.claims): every statement of a short rests on a claim of the job'))
+        if not cmap.get(k) and not fmap.get(k): rows.append(('FAIL', k, 'sentence cites no claim (short.claims) and no figure (short.figures): every statement of a short rests on a claim of the job or on a paper figure'))
     if sent:
         k, sub, tts = sent[-1]
         if cmap.get(k): rows.append(('FAIL', k, 'the last sentence points to the full video and cites no claim'))
@@ -189,26 +333,36 @@ def short_rows(job, slug):
             rows.append(('FAIL', k, 'the last sentence must point to the full video (say "full video")'))
     js = ''.join(open(os.path.join(S, f), encoding='utf-8').read() for f in sorted(os.listdir(S)) if f.endswith('.js'))
     if 'shortEndCard' not in js: rows.append(('FAIL', 'end card', 'scenes.js does not use shortEndCard for the last scene'))
-    hook_claims = list(short.get('hook_claims') or [])
+    allowed = allowed_numbers(doc, short.get('allow_numbers') or [])
+    # the hook (first sentence) and the payoff (the sentence with the number)
     if sent:
         k0, sub0, tts0 = sent[0]
-        rows += hook_rows(sub0, tts0, hook_claims, by_id, k0, allowed_numbers(doc, short.get('allow_numbers') or []))
-        for i in hook_claims:
-            if i not in (cmap.get(k0) or []): rows.append(('FAIL', k0, f'hook claim {i} is not listed for the first sentence in short.claims'))
+        rows += hook_rows(sub0, tts0, [i for i in cmap.get(k0, []) if i in by_id], fmap.get(k0, []), by_id, k0, allowed)
         rows += hook_style(sub0, job, k0)
+    payoff, payoff_claims = short.get('payoff'), list(short.get('payoff_claims') or [])
+    if payoff not in keys: rows.append(('FAIL', 'payoff', f'short.payoff is {json.dumps(payoff)}; it names the sentence that states the headline number (one of {keys[1:-1]})'))
+    elif payoff in (keys[0], keys[-1]): rows.append(('FAIL', 'payoff', f'short.payoff is the {"first" if payoff == keys[0] else "last"} sentence; the number comes after the hook and before the pointer to the full video'))
+    else:
+        _, psub, ptts = next(x for x in sent if x[0] == payoff)
+        rows += payoff_rows(psub, ptts, payoff_claims, by_id, payoff, allowed)
+        for i in payoff_claims:
+            if i not in (cmap.get(payoff) or []): rows.append(('FAIL', payoff, f'payoff claim {i} is not listed for {payoff} in short.claims'))
     # the plan this angle came from
     plan = read_json(os.path.join(P, 'shorts', 'plan.json'))
     angle = next((a for a in (plan or {}).get('angles', []) if a.get('slug') == slug), None)
     if angle is None: rows.append(('FAIL', 'plan', f'{slug} is not an angle of shorts/plan.json (run: p2v short {job} --plan)'))
-    elif sorted(angle.get('hook_claims') or []) != sorted(hook_claims):
-        rows.append(('FAIL', 'plan', f'hook_claims {hook_claims} differ from the plan\'s {angle.get("hook_claims")}'))
+    elif sorted(angle.get('payoff_claims') or []) != sorted(payoff_claims):
+        rows.append(('FAIL', 'plan', f'payoff_claims {payoff_claims} differ from the plan\'s {angle.get("payoff_claims")}'))
     # the other shorts of this job
     others = [d for d in sorted(os.listdir(os.path.join(P, 'shorts'))) if d != slug and os.path.isfile(os.path.join(P, 'shorts', d, 'script.json'))]
     if len(others) + 1 > MAX_SHORTS: rows.append(('FAIL', 'count', f'{job} already has {len(others)} shorts ({", ".join(others)}); the limit is {MAX_SHORTS} per paper'))
     for d in others:
         o = read_json(os.path.join(P, 'shorts', d, 'script.json'), {}) or {}
-        osent = sentences(o)
-        if sent and osent: rows += overlap_rows(slug, hook_claims, sent[0][1], d, (o.get('short') or {}).get('hook_claims') or [], osent[0][1], by_id, sent[0][0])
+        if sent and sentences(o): rows += overlap_rows(hook_of(slug, script), hook_of(d, o), by_id, payoff if payoff in keys else 'payoff')
+    # the text and full-bleed audits of the last preview or render, and the paper figures
+    on = read_json(os.path.join(S, 'build', 'onscreen.json'), {}) or {}
+    frows, fallow = figure_rows(P, job, S, script, on)
+    rows += frows
     # claims document of the short: the cited claims and what they are derived from, used_in = this script's sentences
     cited = {i for ids in cmap.values() for i in ids if i in by_id}
     used = {}
@@ -219,10 +373,10 @@ def short_rows(job, slug):
     for key in short.get('allow_numbers') or []:
         if key in (doc.get('allow_numbers') or {}): allow[key] = doc['allow_numbers'][key]
         else: rows.append(('FAIL', 'allow', f'allow_numbers "{key}" is not in {job}/claims.json'))
-    # the text audit of the last preview or render
-    on = read_json(os.path.join(S, 'build', 'onscreen.json'), {}) or {}
+    for n, why in fallow.items(): allow.setdefault(n, why)
     for v in on.get('violations') or []:
         rows.append(('FAIL', 'safe area', f'"{v.get("text", "")[:50]}" ({v.get("scene")}) is drawn {v.get("over")} px outside the safe area'))
+    rows += fill_rows(on)
     shown = norm(' '.join(it.get('text', '') for it in on.get('items', [])))
     for c in claims:
         lab = c.get('on_screen_label')
@@ -250,30 +404,39 @@ def plan_rows(job):
     if plan is None: return rows + [('FAIL', 'plan', f'no readable {job}/shorts/plan.json')], []
     angles = plan.get('angles') or []
     if not 2 <= len(angles) <= 3: rows.append(('FAIL', 'plan', f'{len(angles)} angles; a plan offers 2-3'))
-    seen = set()
+    _, figs = load_figures(P)
+    allowed = allowed_numbers(doc, list(doc.get('allow_numbers') or {}))
+    seen, reuse_checked = set(), False
     for a in angles:
         slug = str(a.get('slug', '')); tag = slug or '?'
         if not re.fullmatch(SLUG, slug): rows.append(('FAIL', tag, 'slug must be lowercase letters, digits and dashes (at most 40)'))
         if slug in seen: rows.append(('FAIL', tag, 'slug is used twice'))
         seen.add(slug)
-        ids, hc, hook = list(a.get('claims') or []), list(a.get('hook_claims') or []), str(a.get('hook', ''))
-        for i in ids + hc:
+        ids, pc, hook, payoff = list(a.get('claims') or []), list(a.get('payoff_claims') or []), str(a.get('hook', '')), str(a.get('payoff', ''))
+        afigs = list(a.get('figures') or [])
+        for i in dict.fromkeys(ids + pc):
             if i not in by_id: rows.append(('FAIL', tag, f'claim {i} is not in {job}/claims.json'))
-        for i in hc:
-            if i not in ids: rows.append(('FAIL', tag, f'hook claim {i} is not in the angle\'s claims'))
-        rows += hook_rows(hook, hook, hc, by_id, tag, allowed_numbers(doc, list(doc.get('allow_numbers') or {}))) + hook_style(hook, job, tag)
+        for i in pc:
+            if i not in ids: rows.append(('FAIL', tag, f'payoff claim {i} is not in the angle\'s claims'))
+        for i in afigs:
+            if i not in figs: rows.append(('FAIL', tag, f'figure {i} is not in {job}/figures.json'))
+        if afigs and not reuse_checked: rows += reuse_rows(P, job, tag); reuse_checked = True
+        if not str(a.get('visual', '')).strip(): rows.append(('FAIL', tag, '"visual" is empty: say what the first two seconds show (a paper figure with real results, or an original animation)'))
+        rows += hook_rows(hook, hook, [i for i in ids if i in by_id], afigs, by_id, tag, allowed) + hook_style(hook, job, tag)
+        rows += payoff_rows(payoff, payoff, pc, by_id, tag, allowed)
         est = a.get('est_seconds')
         if not isinstance(est, (int, float)) or not MIN_SECONDS <= est <= MAX_SECONDS:
             rows.append(('FAIL', tag, f'est_seconds {est!r} is outside {MIN_SECONDS:.0f}-{MAX_SECONDS:.0f}'))
+    side = lambda a: {'name': a.get('slug'), 'claims': a.get('payoff_claims') or [], 'payoff': str(a.get('payoff', '')), 'figures': a.get('figures') or []}
     for i, a in enumerate(angles):
-        for b in angles[i + 1:]:
-            rows += overlap_rows(a.get('slug'), a.get('hook_claims') or [], str(a.get('hook', '')), b.get('slug'), b.get('hook_claims') or [], str(b.get('hook', '')), by_id, str(a.get('slug')))
+        for b in angles[i + 1:]: rows += overlap_rows(side(a), side(b), by_id, str(a.get('slug')))
     return rows, angles
 
 def cmd_plan(job):
     rows, angles = plan_rows(job)
     for a in angles:
-        print(f"{a.get('slug')}\n  hook    {a.get('hook')}\n  hook claims  {', '.join(a.get('hook_claims') or [])}\n  claims  {', '.join(a.get('claims') or [])}"
+        print(f"{a.get('slug')}\n  hook    {a.get('hook')}\n  visual  {a.get('visual')}" + (f"\n  figures {', '.join(a.get('figures') or [])}" if a.get('figures') else '')
+              + f"\n  payoff  {a.get('payoff')}\n  payoff claims  {', '.join(a.get('payoff_claims') or [])}\n  claims  {', '.join(a.get('claims') or [])}"
               f"\n  length  about {a.get('est_seconds')} s" + (f"\n  why     {a.get('why')}" if a.get('why') else '') + '\n')
     for r in rows: print(f'{r[0]:6} {r[1]:10} {r[2]}')
     n = sum(r[0] == 'FAIL' for r in rows)
@@ -285,19 +448,25 @@ def cmd_brief(job):
     for r in gate_rows(P, job): print(f'{r[0]:6} {r[1]:10} {r[2]}')
     parent = read_json(os.path.join(P, 'script.json'), {}) or {}
     print(f'# Planning brief for shorts of {job}: {parent.get("title", "")}\n')
-    print('Write shorts/plan.json with 2-3 angles. One angle = one short: a number hook, 6-9 sentences, 45-60 s,')
-    print('only claims from the list below (no new numbers, no new claims), the last sentence points to the full video.')
-    print('Hooks of different angles must rest on different claims and different numbers, and must only fit this paper.\n')
-    print('{ "job": "%s", "angles": [ { "slug": "lowercase-dashes", "hook": "First sentence, with its number.",' % job)
-    print('    "hook_claims": ["c12"], "claims": ["c12", "c14"], "est_seconds": 52, "why": "one line" } ] }\n')
+    print('Write shorts/plan.json with 2-3 angles. One angle = one short: 6-9 sentences, 45-60 s, only claims from the list')
+    print('below (no new numbers, no new claims), the last sentence points to the full video.')
+    print('The hook is a picture, not a number: the first two seconds show a paper figure with real results or an original')
+    print(f'animation, under a first sentence of at most {MAX_HOOK_WORDS} words (a question works). The number is the payoff: a later')
+    print('sentence states it, backed by payoff_claims. Payoffs of different angles must rest on different claims and')
+    print('different numbers, angles may not open on the same figure, and a hook must only fit this paper.\n')
+    print('{ "job": "%s", "angles": [ { "slug": "lowercase-dashes", "hook": "First sentence, ten words at most?",' % job)
+    print('    "visual": "what the first two seconds show", "figures": ["figure ids the hook shows, if any"],')
+    print('    "payoff": "The sentence that states the number.", "payoff_claims": ["c12"], "claims": ["c12", "c14"],')
+    print('    "est_seconds": 52, "why": "one line" } ] }\n')
     print(f'est_seconds = narration words / {WORDS_PER_SECOND} + about 6 s of pauses.\n')
     taken = []
     S = os.path.join(P, 'shorts')
     for d in sorted(os.listdir(S)) if os.path.isdir(S) else []:
         o = read_json(os.path.join(S, d, 'script.json'))
-        if o and sentences(o): taken.append((d, (o.get('short') or {}).get('hook_claims') or [], sentences(o)[0][1]))
-    print('## Hooks already taken' + ('' if taken else ': none'))
-    for d, hc, hook in taken: print(f'- {d}: {", ".join(hc)}: {hook}')
+        if o and sentences(o): taken.append((hook_of(d, o), sentences(o)[0][1]))
+    print('## Hooks and payoffs already taken' + ('' if taken else ': none'))
+    for h, hook in taken:
+        print(f'- {h["name"]}: hook: {hook}' + (f' (figures: {", ".join(h["figures"])})' if h['figures'] else '') + f' | payoff {", ".join(h["claims"])}: {h["payoff"]}')
     print(f'\n## Claims ({len(doc.get("claims", []))})\nid | kind | numbers | text | used in the full video')
     for c in doc.get('claims', []):
         ns = sorted(n for n in claim_numbers(c) if not small(n))
@@ -305,6 +474,16 @@ def cmd_brief(job):
         print(f'{c.get("id")} | {c.get("kind")} | {" ".join(ns[:8])} | {str(c.get("text", ""))[:140]}{extra} | {" ".join(c.get("used_in", [])[:4])}')
     allow = doc.get('allow_numbers') or {}
     if allow: print('\n## allow_numbers of the job (a short may list these keys)\n' + '\n'.join(f'- {k}: {v}' for k, v in allow.items()))
+    meta = read_json(os.path.join(P, 'paper', 'meta.json'), {}) or {}
+    _, figs = load_figures(P)
+    print(f'\n## Paper figures (license: {meta.get("license", "unknown")}; figure reuse: {meta.get("figure_reuse", "not recorded")})')
+    if not str(meta.get('figure_reuse', '')).startswith('allowed'):
+        print('Not available for this paper: open on an original animation instead.')
+    else:
+        for i, f in figs.items(): print(f'- {i}: {f.get("figure")}, page {f.get("page")}, {f.get("file")}: {str(f.get("shows", ""))[:120]}')
+        print(('No figure is registered yet. ' if not figs else '') + f'`p2v figures {job}` lists the images stored in paper.pdf and `p2v figures {job} --page N` takes them out;')
+        print(f'register the ones a short shows in {job}/figures.json (schema in references/shorts.md). Show model outputs only as')
+        print('the paper prints them, with "selected example (paper Fig. N)", the source, the license and the change on screen.')
     return 0
 
 def cmd_verify_brief(ref, digest):
@@ -313,18 +492,60 @@ def cmd_verify_brief(ref, digest):
     parent = read_json(os.path.join(P, 'script.json'), {}) or {}
     psent = {k: sub for k, sub, _ in sentences(parent)}
     by_parent = {c['id']: c for c in (read_json(os.path.join(P, 'claims.json'), {}) or {}).get('claims', []) if c.get('id')}
-    sent = sentences(script)
+    sent = sentences(script); by_key = {k: sub for k, sub, _ in sent}
+    short = script.get('short') or {}
+    cmap, fmap = short.get('claims') or {}, short.get('figures') or {}
+    _, figs = load_figures(P)
+    cited_figs = sorted({i for ids in fmap.values() for i in ids})
+    meta = read_json(os.path.join(P, 'paper', 'meta.json'), {}) or {}
+    plan = read_json(os.path.join(P, 'shorts', 'plan.json'), {}) or {}
+    angle = next((a for a in plan.get('angles', []) if a.get('slug') == slug), {})
+    on = read_json(os.path.join(S, 'build', 'onscreen.json'), {}) or {}
     cell = lambda s: str(s).replace('|', '/').replace('\n', ' ')
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out = [f'# Verification brief: {ref}', '',
            'You are the verifier of a short. You did not write it. Follow the "Shorts" section of references/verification.md.',
-           'Read only these files:', f'- {P}/paper/paper.txt and {P}/paper/meta.json', f'- {P}/claims.json and {P}/script.json (the verified full video)',
-           f'- {S}/script.json and {S}/scenes.js', f'- {S}/build/VERIFY_auto.md, {S}/build/onscreen.json,', f'  {S}/build/preview_*.jpg and {S}/build/preview_safe_*.jpg (look at every sheet)',
-           f'- {root}/references/verification.md', '', f'Write {S}/VERIFY.md and change nothing else. It must contain this line exactly, so the build knows which files you checked:', '',
-           f'    inputs: {digest}', '', 'and end with `overall: PASS`, `overall: FIX-AND-RERUN` or `overall: BLOCKED (needs user)`.', '',
-           '## The short, sentence by sentence', '', '| sentence | claims | subtitle |', '|---|---|---|']
-    cmap = (script.get('short') or {}).get('claims') or {}
-    for k, sub, _ in sent: out.append(f'| {k} | {", ".join(cmap.get(k, [])) or "none"} | {cell(sub)} |')
+           'Read only these files:', f'- {P}/paper/paper.txt and {P}/paper/meta.json', f'- {P}/claims.json and {P}/script.json (the verified full video)']
+    if cited_figs: out += [f'- {P}/paper/paper.pdf (only the pages named under "Paper figures") and {P}/figures.json', '- the figure files listed under "Paper figures"']
+    out += [f'- {S}/script.json and {S}/scenes.js', f'- {S}/build/VERIFY_auto.md, {S}/build/onscreen.json,', f'  {S}/build/preview_*.jpg and {S}/build/preview_safe_*.jpg (look at every sheet)',
+            f'- {root}/references/verification.md', '', f'Write {S}/VERIFY.md and change nothing else. It must contain this line exactly, so the build knows which files you checked:', '',
+            f'    inputs: {digest}', '', 'and end with `overall: PASS`, `overall: FIX-AND-RERUN` or `overall: BLOCKED (needs user)`.', '',
+            '## The short, sentence by sentence', '', '| sentence | claims | figures | subtitle |', '|---|---|---|---|']
+    for k, sub, _ in sent: out.append(f'| {k} | {", ".join(cmap.get(k, [])) or "none"} | {", ".join(fmap.get(k, [])) or "none"} | {cell(sub)} |')
+    payoff = short.get('payoff')
+    out += ['', '## The hook', '',
+            'The first two seconds are a picture (a paper figure with real results, or an original animation) under a short first',
+            'sentence; the number comes later, as the payoff. Check the first frame on the first preview sheet against this.',
+            f'- first sentence ({sent[0][0] if sent else "?"}): {cell(sent[0][1]) if sent else ""}',
+            f'- what the plan says the first two seconds show: {cell(angle.get("visual") or "(the plan gives no visual)")}',
+            f'- payoff sentence ({payoff}): {cell(by_key.get(payoff, "(not found)"))}',
+            f'- payoff claims: {", ".join(short.get("payoff_claims") or []) or "none"}', '']
+    if cited_figs:
+        out += ['## Paper figures', '',
+                f'The paper\'s license is {meta.get("license", "unknown")} (figure reuse: {meta.get("figure_reuse", "not recorded")}). Each file below is the image as',
+                'paper.pdf stores it; the mechanical check compared the bytes. For each figure, open paper.pdf at the page given, find',
+                'the panel, and compare it with the file and with what the preview sheets show: the same image, only cropped, scaled or',
+                'moved; nothing drawn over it that reads as part of the result; labels, marks and every statement about it match what the',
+                'paper prints for that panel.', '']
+        for i in cited_figs:
+            f = figs.get(i)
+            if f is None: out += [f'### {i}', '- NOT in figures.json', '']; continue
+            out += [f'### {i} ({f.get("figure")}, page {f.get("page")}, PDF object {f.get("object")})',
+                    f'- file: {os.path.normpath(os.path.join(P, str(f.get("file", ""))))}' + (' (stored upside down in the PDF, "flip": "v": the short draws it flipped back)' if f.get('flip') else ''),
+                    f'- panel: {cell(f.get("panel") or "(not given)")}', f'- caption quote: "{cell(f.get("caption", ""))}"', f'- shows: {cell(f.get("shows", ""))}']
+            if f.get('note'): out.append(f'- note: {cell(f["note"])}')
+            for k in [x[0] for x in sent if i in fmap.get(x[0], [])]: out.append(f'- short {k}: {cell(by_key.get(k, ""))}')
+            out += ['- must be on screen in the same scene: ' + ', '.join(f'"{x}"' for x in on_screen_needs(f, str(meta.get('license', '')))), '']
+    fill = on.get('fill') if isinstance(on.get('fill'), dict) else None
+    out += ['## Full bleed', '',
+            'Only text, numbers and captions stay inside the safe area (the yellow box). Backgrounds, figures and animation fill the',
+            'whole 1080x1920 frame: on every preview_safe sheet the frame is filled outside the yellow box, with no large empty',
+            'band, and no text or number sits outside it.']
+    if fill:
+        for region in ('top', 'bottom'):
+            r = fill.get(region) or {}
+            if isinstance(r.get('min'), (int, float)): out.append(f'- {region}: at least {r["min"] * 100:.0f}% filled in every sampled frame (lowest at {r.get("at", "?")} s; the check fails under {MIN_FILL * 100:.0f}%)')
+    else: out.append('- no fill measurement in build/onscreen.json: judge from the sheets.')
     out += ['', '## What the shortening kept, claim by claim', '',
             'For each claim: the paper\'s own words, how the verified full video said it, and how the short says it.',
             'Check every condition the paper attaches (benchmark, split, metric direction, comparison set, training condition,',
@@ -336,7 +557,7 @@ def cmd_verify_brief(ref, digest):
         out += [f'### {c["id"]} ({c.get("kind")})' + ('' if c['used_in'] else ' (not cited directly: a source of a derived claim)'), f'- paper: {cell(src)}', f'- claim text: {cell(full.get("text", ""))}']
         if full.get('on_screen_label'): out.append(f'- must be marked on screen as: {cell(full["on_screen_label"])}')
         for k in full.get('used_in', []): out.append(f'- full video {k}: {cell(psent.get(k, "(sentence not found)"))}')
-        for k in c['used_in']: out.append(f'- short {k}: {cell(next((s for kk, s, _ in sent if kk == k), ""))}')
+        for k in c['used_in']: out.append(f'- short {k}: {cell(by_key.get(k, ""))}')
         out.append('')
     os.makedirs(os.path.join(S, 'build'), exist_ok=True)
     path = os.path.join(S, 'build', 'VERIFY_brief.md')

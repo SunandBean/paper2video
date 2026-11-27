@@ -60,6 +60,18 @@ t('video names: a short takes its job\'s name plus _short-<slug>', () => {
   assert.equal(lib.videoName(ROOT, 'j1/shorts/demo'), 'j1_Big-Paper_short-demo.mp4');
   assert.equal(lib.videoName(ROOT, 'j2_ko/shorts/x'), 'j2_ko_Other-Paper_short-x.mp4');
 });
+t('a revised short (short.rev >= 2) gets -r<rev> in both file names; other values mean no revision', () => {
+  const S = path.join(jobs, 'j1', 'shorts', 'revised');
+  assert.equal(lib.shortRev(S), 0, 'no script.json yet');
+  for (const [rev, want] of [[undefined, 0], [1, 0], ['2', 0], [2.5, 0], [2, 2], [12, 12]]) { write(path.join(S, 'script.json'), { short: { rev } }); assert.equal(lib.shortRev(S), want, String(rev)); }
+  write(path.join(S, 'script.json'), { format: PORTRAIT, short: { rev: 2 } });
+  assert.equal(lib.outBase('j1/shorts/revised'), 'j1_revised', 'without the jobs folder the name has no revision');
+  assert.equal(lib.outBase('j1/shorts/revised', jobs), 'j1_revised-r2');
+  assert.equal(lib.mp4Path(jobs, 'j1/shorts/revised'), path.join(S, 'build', 'j1_revised-r2.mp4'));
+  assert.equal(lib.videoName(ROOT, 'j1/shorts/revised'), 'j1_Big-Paper_short-revised-r2.mp4');
+  assert.equal(lib.mp4Path(jobs, 'j1'), path.join(jobs, 'j1', 'build', 'j1.mp4'));
+  fs.rmSync(S, { recursive: true });
+});
 t('formatOf reads the format of a job folder; a short can be portrait while its job is landscape', () => {
   write(path.join(jobs, 'j1', 'shorts', 'demo', 'script.json'), { format: PORTRAIT });
   assert.deepEqual(lib.jobFormat(ROOT, 'j1'), { w: 1920, h: 1080, fps: 30 });
@@ -93,6 +105,17 @@ t('mux of a short: 1080x1920, 30 fps, h264 + stereo aac, safe-area sheet, frames
   assert.equal(lib.publish(ROOT, ref, r.output), path.join(videos, 'j1_Big-Paper_short-demo.mp4'));
   assert.ok(fs.existsSync(path.join(videos, 'j1_Big-Paper_short-demo.mp4')));
   assert.deepEqual(short.probeProblems(i).map(s => s.replace(/[\d.]+ s/, 'N s')), ['length is N s, not 45-60 s']);
+}, true);
+t('revising a short writes new files and keeps the MP4 of the earlier revision', () => {
+  const ref = 'j1/shorts/demo', S = path.join(jobs, ref), v1 = path.join(S, 'build', 'j1_demo.mp4'), pub1 = path.join(videos, 'j1_Big-Paper_short-demo.mp4');
+  const before = [fs.readFileSync(v1), fs.readFileSync(pub1)];
+  write(path.join(S, 'script.json'), { format: PORTRAIT, short: { rev: 2 } });
+  makeFrames(ref);
+  const r = lib.mux(ROOT, ref, ffmpeg, 20);
+  assert.equal(r.output, path.join(S, 'build', 'j1_demo-r2.mp4')); assert.equal(r.shortcut, path.join(videos, 'j1_Big-Paper_short-demo-r2.mp4'));
+  assert.ok(fs.statSync(r.output).size > 0 && fs.statSync(r.shortcut).size > 0);
+  assert.ok(before[0].equals(fs.readFileSync(v1)) && before[1].equals(fs.readFileSync(pub1)), 'the first revision is untouched');
+  fs.rmSync(r.output); fs.rmSync(r.shortcut); write(path.join(S, 'script.json'), { format: PORTRAIT });
 }, true);
 t('a landscape job still gets the 4x4 sheet, mono audio and no safe-area sheet', () => {
   const fr = path.join(jobs, 'j1', 'build', 'frames'); fs.mkdirSync(fr, { recursive: true });
@@ -133,6 +156,16 @@ t('VERIFY.md: the last overall line is the verdict; the inputs line names the fi
   write(path.join(J, 'claims.json'), '{"claims":[1]}'); assert.notEqual(short.inputsHash(J, S), h1);
   write(path.join(S, 'build', 'timing.json'), '[]'); write(path.join(S, 'VERIFY.md'), 'x');
   write(path.join(J, 'claims.json'), '{"claims":[]}'); assert.equal(short.inputsHash(J, S), h1, 'build output and VERIFY.md are not inputs');
+  // paper figures a short cites are inputs too: the registry and the image files
+  write(path.join(J, 'figures.json'), { figures: [{ id: 'f1', file: 'paper/figures/a.jpg' }, { id: 'f2', file: 'paper/figures/b.jpg' }] });
+  write(path.join(J, 'paper', 'figures', 'a.jpg'), 'A'); write(path.join(J, 'paper', 'figures', 'b.jpg'), 'B');
+  assert.equal(short.inputsHash(J, S), h1, 'a figure the short does not cite is not an input');
+  write(path.join(S, 'script.json'), { short: { figures: { 'hook.0': ['f1'] } } });
+  const f0 = short.inputsHash(J, S);
+  write(path.join(J, 'paper', 'figures', 'b.jpg'), 'B2'); assert.equal(short.inputsHash(J, S), f0);
+  write(path.join(J, 'paper', 'figures', 'a.jpg'), 'A2'); const f1 = short.inputsHash(J, S); assert.notEqual(f1, f0, 'the cited image changed');
+  write(path.join(J, 'figures.json'), { figures: [{ id: 'f1', file: 'paper/figures/a.jpg', shows: 'something else' }] }); assert.notEqual(short.inputsHash(J, S), f1, 'the registry changed');
+  fs.rmSync(path.join(J, 'figures.json')); assert.match(short.inputsHash(J, S), /^[0-9a-f]{12}$/, 'a missing registry is hashed as missing, not a crash');
 });
 t('probe: what makes an MP4 not a short', () => {
   const good = { width: 1080, height: 1920, fps: 30, vcodec: 'h264', acodec: 'aac', seconds: 52 };
@@ -163,8 +196,8 @@ tPy('p2v short --plan: a brief when there is no plan (exit 4), then the checked 
   assert.equal(code, 4, out); assert.match(out, /Planning brief/); assert.match(out, /c2 \| quote \| 15\.4/);
   assert.ok(!fs.existsSync(path.join(G, 'shorts')), 'the brief writes nothing');
   write(path.join(G, 'shorts', 'plan.json'), { job: 'g1', angles: [
-    { slug: 'accuracy', hook: '60.9 accuracy.', hook_claims: ['c1'], claims: ['c1'], est_seconds: 50 },
-    { slug: 'speed', hook: '15.4 seconds.', hook_claims: ['c2'], claims: ['c2'], est_seconds: 50 }] });
+    { slug: 'accuracy', hook: 'How accurate is it?', visual: 'the accuracy figure', payoff: 'It reaches 60.9 accuracy.', payoff_claims: ['c1'], claims: ['c1'], est_seconds: 50 },
+    { slug: 'speed', hook: 'How long does it take?', visual: 'a clock animation', payoff: 'It runs in 15.4 seconds.', payoff_claims: ['c2'], claims: ['c2'], est_seconds: 50 }] });
   [code, out] = runShort('g1', '--plan');
   assert.equal(code, 0, out); assert.match(out, /plan: 2 angles, FAIL 0/);
   assert.deepEqual(fs.readdirSync(path.join(G, 'shorts')), ['plan.json']);
@@ -176,7 +209,10 @@ tPy('p2v short <slug>: unknown angle refused; a new angle is created from the te
   [code, out] = runShort('g1', 'speed');
   assert.equal(code, 4, out);
   const s = JSON.parse(fs.readFileSync(path.join(G, 'shorts', 'speed', 'script.json'), 'utf8'));
-  assert.deepEqual([s.title, s.format, s.short.hook_claims, s.scenes[0].s[0][0]], ['Gate Paper', PORTRAIT, ['c2'], '15.4 seconds.']);
+  assert.deepEqual([s.title, s.format, s.short.payoff_claims, s.scenes[0].s[0][0]], ['Gate Paper', PORTRAIT, ['c2'], 'How long does it take?']);
+  const [scene, k] = s.short.payoff.split('.');
+  assert.equal(s.scenes.find(x => x.id === scene).s[Number(k)][0], 'It runs in 15.4 seconds.', 'the plan\'s payoff sentence sits where short.payoff points');
+  assert.deepEqual(s.short.claims[s.short.payoff], ['c2']); assert.deepEqual(s.short.figures, {});
   assert.ok(fs.existsSync(path.join(G, 'shorts', 'speed', 'scenes.js')));
   [code, out] = runShort('g1', 'speed');
   assert.equal(code, 1, 'the untouched template does not pass the check: ' + out);

@@ -3,6 +3,7 @@
 // VERIFY.md ends in `overall: PASS`. A short is re-rendered for a phone, never cropped from the 16:9 video.
 //   p2v short <job> --plan          check and show the 2-3 candidate angles of <job>/shorts/plan.json
 //   p2v short <job> <slug> [opts]   build one angle -> <job>/shorts/<slug>/build/<job>_<slug>.mp4 and the videos folder
+//                                   (script.json "short": { "rev": 2 } names both files ...-r2 and keeps the earlier MP4)
 //   opts are passed to the renderer: --keep-frames, --workers N, --gpu MODE, --gpu-device D, --quality Q
 // One short = one angle = jobs/<job>/shorts/<slug>/ (script.json, scenes.js, VERIFY.md, build/). At most 3 per job.
 // The agent writes plan.json, script.json and scenes.js (SKILL.md, references/shorts.md) and a fresh-context verifier
@@ -11,14 +12,14 @@
 //   exit 4  needs writing (no plan.json yet, or the angle's files were just created from templates/short/)
 //   exit 5  needs verification (build/VERIFY_brief.md says what the verifier reads and which line VERIFY.md must carry)
 // Steps of a build: gate -> check (--strict) -> tts -> length 45-60 s -> preview -> check again (numbers on screen,
-// text inside the safe area) -> VERIFY.md is PASS for exactly these files -> render -> MP4 is 1080x1920, 30 fps,
+// text inside the safe area, frame filled) -> VERIFY.md is PASS for exactly these files -> render -> MP4 is 1080x1920, 30 fps,
 // h264 + aac, 45-60 s -> check once more -> link into the videos folder. Re-running a slug rebuilds only that angle.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { jobsDir, resolveFfmpeg, parseRef, shortRef, SLUG_RE, mp4Path, mediaInfo, publish } from './lib.mjs';
+import { jobsDir, resolveFfmpeg, parseRef, shortRef, SLUG_RE, mp4Path, mediaInfo, publish, shortRev } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USAGE = 'usage: p2v short <job> --plan\n       p2v short <job> <slug> [--keep-frames] [--workers N] [--gpu MODE] [--gpu-device D] [--quality Q]';
@@ -34,12 +35,22 @@ export function verifyOverall(file) {
   const hits = [...text.matchAll(/^\s*overall:\s*([A-Za-z-]+)/gim)];
   return hits.length ? hits[hits.length - 1][1].toUpperCase() : null;
 }
-// The files a verifier judged: script.json and scenes*.js of the short, and the job's claims.json. VERIFY.md repeats
-// this value on an `inputs:` line, so a change after verification sends the short back to the verifier.
+// The files a verifier judged: script.json and scenes*.js of the short, the job's claims.json and, when the short
+// cites paper figures (short.figures), the job's figures.json and every cited image file. VERIFY.md repeats this
+// value on an `inputs:` line, so a change after verification sends the short back to the verifier.
 export function inputsHash(jobDir, shortDir) {
   const h = crypto.createHash('sha256');
   const files = [path.join(shortDir, 'script.json'), ...fs.readdirSync(shortDir).filter(f => f.endsWith('.js')).sort().map(f => path.join(shortDir, f)), path.join(jobDir, 'claims.json')];
   for (const f of files) { h.update(path.basename(f) + '\n'); h.update(fs.readFileSync(f)); }
+  const cited = [...new Set(Object.values(readJson(path.join(shortDir, 'script.json'))?.short?.figures || {}).flat().map(String))].sort();
+  if (cited.length) {
+    const reg = path.join(jobDir, 'figures.json'), byId = Object.fromEntries((readJson(reg)?.figures || []).map(f => [f?.id, f]));
+    h.update('figures.json\n'); if (fs.existsSync(reg)) h.update(fs.readFileSync(reg));
+    for (const id of cited) {
+      const file = byId[id]?.file ? path.resolve(jobDir, String(byId[id].file)) : null;
+      h.update(`figure ${id}\n`); if (file && fs.existsSync(file) && fs.statSync(file).isFile()) h.update(fs.readFileSync(file));
+    }
+  }
   return h.digest('hex').slice(0, 12);
 }
 export function verifiedInputs(file) {
@@ -59,7 +70,7 @@ export function probeProblems(info) {
   return bad;
 }
 const shortsOf = jobDir => { try { return fs.readdirSync(path.join(jobDir, 'shorts')).filter(d => SLUG_RE.test(d) && fs.existsSync(path.join(jobDir, 'shorts', d, 'script.json'))).sort(); } catch { return []; } };
-const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
 
 function gate(job) {
   const J = path.join(jobsDir(ROOT), job);
@@ -85,13 +96,17 @@ function scaffold(job, J, slug, angle) {
   const S = path.join(J, 'shorts', slug), T = path.join(ROOT, 'templates', 'short');
   const parent = readJson(path.join(J, 'script.json')) || {}, script = readJson(path.join(T, 'script.json'));
   Object.assign(script, { arxiv: parent.arxiv ?? '', title: parent.title ?? '', lang: parent.lang ?? 'en', tts: parent.tts ?? {} });
-  script.short.hook_claims = angle.hook_claims || [];
-  script.short.claims['hook.0'] = angle.hook_claims || [];
+  // the plan's hook opens the short, its payoff sentence and payoff claims go where the template has the number
+  const [scene, k] = String(script.short.payoff).split('.'), payoff = script.scenes.find(s => s.id === scene);
+  script.short.payoff_claims = angle.payoff_claims || [];
+  script.short.claims[script.short.payoff] = angle.payoff_claims || [];
+  if ((angle.figures || []).length) script.short.figures['hook.0'] = angle.figures;
   script.scenes[0].s[0] = [angle.hook || '', angle.hook || ''];
+  if (payoff && angle.payoff) payoff.s[Number(k)] = [angle.payoff, angle.payoff];
   fs.mkdirSync(S, { recursive: true });
   fs.writeFileSync(path.join(S, 'script.json'), JSON.stringify(script, null, 1) + '\n');
   if (!fs.existsSync(path.join(S, 'scenes.js'))) fs.copyFileSync(path.join(T, 'scenes.js'), path.join(S, 'scenes.js'));
-  console.log(`created ${S}/script.json and scenes.js from templates/short/.\nWrite the script (6-9 sentences, 45-60 s, claims of this angle: ${(angle.claims || []).join(', ')}) and the scenes, then run: p2v short ${job} ${slug}`);
+  console.log(`created ${S}/script.json and scenes.js from templates/short/.\nWrite the script (6-9 sentences, 45-60 s, claims of this angle: ${(angle.claims || []).join(', ')}) and the scenes\n(the first two seconds: ${angle.visual || 'a paper figure with real results, or an original animation'}; everything full bleed), then run: p2v short ${job} ${slug}`);
   return 4;
 }
 
@@ -129,7 +144,7 @@ function build(job, slug, pass) {
   const gpu = []; for (const f of ['--gpu', '--gpu-device']) { const i = pass.indexOf(f); if (i >= 0 && pass[i + 1]) gpu.push(f, pass[i + 1]); }
   if (node('render.mjs', [ref, '--preview', ...gpu])) return 1;
 
-  step('5/9 check again (numbers on screen, text inside the safe area)');
+  step('5/9 check again (numbers on screen, text inside the safe area, frame filled)');
   if (py('check_short.py', [ref, '--strict'])) return 1;
 
   step('6/9 verification');
@@ -137,7 +152,7 @@ function build(job, slug, pass) {
   if (verdict !== 'PASS' || seen !== digest) {
     py('check_short.py', ['--verify-brief', ref, digest], { stdio: ['ignore', 'ignore', 'inherit'] });
     const why = verdict === null ? 'there is no VERIFY.md yet' : verdict !== 'PASS' ? `VERIFY.md says overall: ${verdict}` : `VERIFY.md covers inputs ${seen || '(no inputs line)'} but the files are now ${digest}`;
-    console.log(`not rendered: ${why}.\nA fresh-context verifier (not the writer) follows ${B}/VERIFY_brief.md and writes ${S}/VERIFY.md with the lines\n  inputs: ${digest}\n  overall: PASS\nLook at ${B}/preview_*.jpg and preview_safe_*.jpg. Then run: p2v short ${job} ${slug}`);
+    console.log(`not rendered: ${why}.\nA fresh-context verifier (not the writer) follows ${B}/VERIFY_brief.md and writes ${S}/VERIFY.md with the lines\n  inputs: ${digest}\n  overall: PASS\nLook at ${B}/preview_*.jpg and preview_safe_*.jpg (text inside the yellow box, the frame filled outside it). Then run: p2v short ${job} ${slug}`);
     return 5;
   }
   console.log(`VERIFY.md: overall PASS for inputs ${digest}`);
@@ -156,7 +171,7 @@ function build(job, slug, pass) {
 
   const video = publish(ROOT, ref, mp4);
   console.log(`\n[done] ${ref} -> ${video}`);
-  console.log(JSON.stringify({ state: 'done', video, output: mp4, seconds: info.seconds, size: `${info.width}x${info.height}`, fps: info.fps, video_codec: info.vcodec, audio_codec: info.acodec,
+  console.log(JSON.stringify({ state: 'done', video, output: mp4, rev: shortRev(S) || 1, seconds: info.seconds, size: `${info.width}x${info.height}`, fps: info.fps, video_codec: info.vcodec, audio_codec: info.acodec,
     contact: path.join(B, 'contact.jpg'), contact_safe: path.join(B, 'contact_safe.jpg'), verify: path.join(S, 'VERIFY.md') }, null, 1));
   return 0;
 }

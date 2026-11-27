@@ -29,9 +29,17 @@ export const SLUG_RE = new RegExp(`^${SLUG}$`);
 export const JOB_REF_RE = new RegExp(`^(${JOB_ID})(?:/shorts/(${SLUG}))?$`);
 export function parseRef(ref) { const m = JOB_REF_RE.exec(String(ref ?? '')); return m ? { ref: m[0], id: m[1], slug: m[2] || null } : null; }
 export const shortRef = (id, slug) => `${id}/shorts/${slug}`;
-// File name stem of a job's MP4 in its build folder: "<id>", or "<id>_<slug>" for a short.
-export function outBase(ref) { const r = parseRef(ref); return r && r.slug ? `${r.id}_${r.slug}` : String(ref); }
-export const mp4Path = (jobs, ref) => path.join(jobs, ref, 'build', `${outBase(ref)}.mp4`);
+// Revision of a short: script.json "short": { "rev": 2 } (an integer >= 2), else 0. A revised short writes its MP4
+// under a new name ("-r2"), so the MP4 of the earlier revision (maybe already uploaded) is never overwritten.
+export function shortRev(shortDir) {
+  let rev; try { rev = JSON.parse(fs.readFileSync(path.join(shortDir, 'script.json'), 'utf8'))?.short?.rev; } catch { /* no script yet */ }
+  return Number.isInteger(rev) && rev >= 2 ? rev : 0;
+}
+const revSuffix = (jobs, r) => { const rev = r && r.slug && jobs ? shortRev(path.join(jobs, r.ref)) : 0; return rev ? `-r${rev}` : ''; };
+// File name stem of a job's MP4 in its build folder: "<id>", or "<id>_<slug>" for a short ("<id>_<slug>-r<rev>" for a
+// revised one, which needs the jobs folder to read the short's script.json).
+export function outBase(ref, jobs = null) { const r = parseRef(ref); return r && r.slug ? `${r.id}_${r.slug}${revSuffix(jobs, r)}` : String(ref); }
+export const mp4Path = (jobs, ref) => path.join(jobs, ref, 'build', `${outBase(ref, jobs)}.mp4`);
 // Every job folder under `jobs`, each followed by its shorts: ["2610.30340", "2610.30340/shorts/half-the-memory", ...].
 export function listRefs(jobs) {
   const dirs = d => { try { return fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.')).map(e => e.name).sort(); } catch { return []; } };
@@ -147,7 +155,7 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0, { pub
   if (missing.length || have.size < want) throw new Error(`frames incomplete: have ${have.size}/${want}, first missing ${missing.join(', ')}`);
   const frames = path.join(b, 'frames', '%05d.jpg');
   const audio = path.join(b, 'narration.wav');
-  const output = path.join(b, `${outBase(job)}.mp4`);
+  const output = mp4Path(jobsDir(root), job);
   // The video must cover the whole narration: -shortest below would otherwise cut the audio tail silently.
   if (fs.existsSync(audio)) {
     const sec = wavSeconds(audio), vid = want / fps;
@@ -205,11 +213,12 @@ export function safeOverlay(fmt) {
 }
 
 // Final videos land in one flat folder: videosDir() ($P2V_OUT or <work>/videos/), named "<id>_<Short-Title>[_ko].mp4".
-// A short takes its job's name plus the angle: "<id>_<Short-Title>[_ko]_short-<slug>.mp4".
+// A short takes its job's name plus the angle: "<id>_<Short-Title>[_ko]_short-<slug>.mp4", and "-r<rev>" after the
+// slug once it is revised (shortRev), so an earlier revision keeps its file.
 // Hard link when possible (no extra disk), copy otherwise. Re-renders overwrite the same name.
 export function videoName(root, job) {
   const r = parseRef(job);
-  if (r && r.slug) return videoName(root, r.id).replace(/\.mp4$/, '') + `_short-${r.slug}.mp4`;
+  if (r && r.slug) return videoName(root, r.id).replace(/\.mp4$/, '') + `_short-${r.slug}${revSuffix(jobsDir(root), r)}.mp4`;
   const J = path.join(jobsDir(root), job);
   const read = f => { try { return JSON.parse(fs.readFileSync(path.join(J, f), 'utf8')); } catch { return {}; } };
   const meta = read('paper/meta.json'), script = read('script.json');
