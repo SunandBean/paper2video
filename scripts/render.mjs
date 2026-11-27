@@ -51,7 +51,12 @@ function mergeAudit(audits) {
   const worst = new Map();
   for (const v of a.flatMap(x => x.violations || [])) { const k = v.scene + '\n' + v.text; if (!worst.has(k) || v.over > worst.get(k).over) worst.set(k, v); }
   const small = a.map(x => x.smallest).filter(Boolean).sort((x, y) => x.px - y.px)[0] || null;
-  return { violations: [...worst.values()], smallest: small };
+  // every string each scene drew, and how full the frame is above and below the safe area (smallest share any page saw)
+  const text = {};
+  for (const x of a) for (const [scene, list] of Object.entries(x.scene_text || {})) text[scene] = [...new Set([...(text[scene] || []), ...list])];
+  const fills = a.map(x => x.fill).filter(f => f && f.samples), low = k => fills.map(f => f[k]).sort((x, y) => x.min - y.min)[0];
+  const fill = fills.length ? { samples: fills.reduce((n, f) => n + f.samples, 0), top: low('top'), bottom: low('bottom') } : null;
+  return { violations: [...worst.values()], smallest: small, scene_text: text, ...(fill ? { fill } : {}) };
 }
 if (!fs.existsSync(path.join(B, 'timing.json'))) { console.error(`missing ${B}/timing.json. Run: ./p2v tts ${job}`); process.exit(2); }
 // Refuse stale inputs: narration/timing must be newer than script.json (tts.py rewrites both).
