@@ -166,7 +166,7 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0, { pub
   // Shorts: the JPEG frames are full-range BT.601. Convert to limited-range BT.709 and tag it, which is what YouTube
   // and Instagram expect from an upload; an untagged full-range stream can come out with shifted contrast after their
   // re-encode. Landscape keeps the encode it always had.
-  if (portrait) args.push('-vf', 'scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p',
+  if (portrait) args.push('-vf', 'scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709',   // setparams: the encoder options below do not override what the frames carry
     '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709');
   args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p');
   if (fs.existsSync(audio)) args.push('-c:a', 'aac', '-ar', '48000', '-b:a', '160k', '-shortest');
