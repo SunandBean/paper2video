@@ -96,12 +96,13 @@ export function hookCard({ value, unit = '', label, qualifier = '', tag = '', co
 // One key figure under a heading. kind:
 //   'bars'   rows: [{ label, value, text, max, color, at }]  2-4 horizontal bars. `text` is the value as shown
 //            (default: String(value)); `max` scales the bar (default: the largest value).
-//   'steps'  steps: [{ text, sub, color, at }]               2-4 boxes top to bottom with arrows (a small flow diagram).
+//   'steps'  steps: [{ text, sub, color, at }]               2-4 boxes top to bottom with arrows (a small flow diagram);
+//            arrows: false makes them a plain stack of fact cards.
 //   'custom' draw(ctx, S, box)                               the short draws its own diagram; it is clipped to
 //            box = { x, y, w, h } so nothing can leave the safe area. Text must still use sizes of 36 px or more.
 // `at` = the narration sentence (index in the scene) that brings a row or step in; without it they follow one another
 // across `sentence`. footnote: the conditions that go with the figure (kept on screen for the whole scene).
-export function keyFigure({ heading, kind = 'bars', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = C.green }) {
+export function keyFigure({ heading, kind = 'bars', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = C.green, arrows = true }) {
   need(String(heading ?? '').trim(), 'keyFigure needs a heading');
   need(['bars', 'steps', 'custom'].includes(kind), `keyFigure kind "${kind}" is not bars, steps or custom`);
   if (kind === 'bars') {
@@ -127,31 +128,42 @@ export function keyFigure({ heading, kind = 'bars', rows = [], steps = [], draw 
       }
       const box = { x: ZONE.x, y, w: ZONE.w, h: bottom - y };
       if (kind === 'bars') {
+        // Row metrics follow the room that heading and footnote leave; below 86 px a row cannot hold 36 px text.
         const n = rows.length, rh = Math.min(200, box.h / n), max = Math.max(...rows.map(r => r.max || 0), ...rows.map(r => r.value)) || 1;
-        const y0 = box.y + (box.h - rh * n) / 2;
+        need(rh >= 86, `keyFigure bars: ${n} rows do not fit under this heading and footnote (shorten them or drop a row)`);
+        const vs = clamp(rh * .40, 40, 68), lmax = clamp(rh * .30, 36, 46), bar = clamp(rh * .17, 14, 30), y0 = box.y + (box.h - rh * n) / 2;
         rows.forEach((r, i) => {
           const a = reveal(S, i, n, r.at), ry = y0 + i * rh, col = r.color || (i === n - 1 ? color : '#5d6878'), val = r.text ?? String(r.value);
-          ctx.save(); font(ctx, 68, 800); const vw = ctx.measureText(val).width; ctx.restore();
-          const ls = fit(ctx, r.label, box.w - vw - 56, 46, 36, 700, 1);
-          txt(ctx, r.label, box.x + 8, ry + 66, { size: ls, weight: 700, alpha: a, maxW: box.w - vw - 56 });
-          txt(ctx, val, box.x + box.w - 8, ry + 70, { size: 68, weight: 800, color: col === '#5d6878' ? C.white : col, align: 'right', alpha: a });
-          rrect(ctx, box.x + 8, ry + 92, box.w - 16, 30, 15, 'rgba(255,255,255,.07)', null, 0, a);
-          rrect(ctx, box.x + 8, ry + 92, Math.max(30, (box.w - 16) * clamp(r.value / max) * a), 30, 15, col, null, 0, a);
+          ctx.save(); font(ctx, vs, 800); const vw = ctx.measureText(val).width; ctx.restore();
+          const ls = fit(ctx, r.label, box.w - vw - 56, lmax, 36, 700, 1);
+          txt(ctx, r.label, box.x + 8, ry + rh * .48, { size: ls, weight: 700, alpha: a, maxW: box.w - vw - 56 });
+          txt(ctx, val, box.x + box.w - 8, ry + rh * .48, { size: vs, weight: 800, color: col === '#5d6878' ? C.white : col, align: 'right', alpha: a });
+          rrect(ctx, box.x + 8, ry + rh * .60, box.w - 16, bar, bar / 2, 'rgba(255,255,255,.07)', null, 0, a);
+          rrect(ctx, box.x + 8, ry + rh * .60, Math.max(bar, (box.w - 16) * clamp(r.value / max) * a), bar, bar / 2, col, null, 0, a);
         });
       } else if (kind === 'steps') {
-        const n = steps.length, gap = 46, bh = Math.min(170, (box.h - gap * (n - 1)) / n), y0 = box.y + (box.h - (bh * n + gap * (n - 1))) / 2;
-        steps.forEach((s, i) => {
-          const a = reveal(S, i, n, s.at), by = y0 + i * (bh + gap), col = s.color || color;
-          panel(ctx, box.x + 4, by + 24 * (1 - a), box.w - 8, bh, a, col);
-          const ts = fit(ctx, s.text, box.w - 72, 50, 40, 800, 1), mid = by + 24 * (1 - a) + bh / 2;
-          txt(ctx, s.text, box.x + 36, mid + (s.sub ? -6 : ts * .34), { size: ts, weight: 800, color: col, alpha: a, maxW: box.w - 72 });
-          if (s.sub) txt(ctx, s.sub, box.x + 36, mid + 44, { size: fit(ctx, s.sub, box.w - 72, 38, 36, 600, 1), color: '#c3ccd8', alpha: a, maxW: box.w - 72 });
-          if (i < n - 1) {   // arrow to the next step
-            const ax = ZONE.cx, ay = by + bh + 6;
+        // Each box: a title line and a detail line (38 px, 36 px if that makes it fit, else two lines of 36 px);
+        // the stack is centred in the room that is left.
+        const n = steps.length, gap = arrows ? 46 : 22, sw = box.w - 72;
+        const cards = steps.map(s => {
+          const ts = fit(ctx, s.text, sw, 50, 40, 800, 1), ss = s.sub ? fit(ctx, s.sub, sw, 38, 36, 600, 1) : 0, sub = s.sub ? lines(ctx, s.sub, sw, ss, 600).slice(0, 2) : [];
+          return { s, ts, ss, sub, h: 24 + ts + (sub.length ? 8 + sub.length * ss * 1.2 : 0) + 20 };
+        });
+        const total = cards.reduce((a, c) => a + c.h, 0) + gap * (n - 1);
+        need(total <= box.h, 'keyFigure steps: the boxes do not fit (shorten the texts or drop a step)');
+        let by = box.y + (box.h - total) / 2;
+        cards.forEach((c, i) => {
+          const a = reveal(S, i, n, c.s.at), col = c.s.color || color, top = by + 24 * (1 - a);
+          panel(ctx, box.x + 4, top, box.w - 8, c.h, a, col);
+          txt(ctx, c.s.text, box.x + 36, top + 24 + c.ts * .80, { size: c.ts, weight: 800, color: col, alpha: a, maxW: sw });
+          c.sub.forEach((l, j) => txt(ctx, l, box.x + 36, top + 24 + c.ts + 8 + c.ss * .82 + j * c.ss * 1.2, { size: c.ss, color: '#c3ccd8', alpha: a, maxW: sw }));
+          if (arrows && i < n - 1) {   // arrow to the next step
+            const ax = ZONE.cx, ay = by + c.h + 6;
             ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = C.gray; ctx.fillStyle = C.gray; ctx.lineWidth = 5; ctx.lineCap = 'round';
             ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, ay + gap - 22); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(ax - 14, ay + gap - 24); ctx.lineTo(ax + 14, ay + gap - 24); ctx.lineTo(ax, ay + gap - 6); ctx.closePath(); ctx.fill(); ctx.restore();
           }
+          by += c.h + gap;
         });
       } else {
         ctx.save(); ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();

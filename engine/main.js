@@ -112,7 +112,7 @@ function captionChunks(sub) {
     for (let j = 1; j < k; j++) {
       let best = -1, cost = Infinity;
       for (let i = (cuts[cuts.length - 1] ?? -1) + 1; i < words.length - (k - j); i++) {
-        const c = Math.abs(cum[i] - total * j / k) - (/[,;:.!?]$/.test(words[i]) ? total / k * .3 : 0);
+        const c = Math.abs(cum[i] - total * j / k) - (/[,;:.!?]$/.test(words[i]) ? total / k * .45 : 0);
         if (c < cost) { cost = c; best = i; }
       }
       cuts.push(best);

@@ -92,6 +92,16 @@ export function mediaSeconds(file, ffmpeg) {
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + parseFloat(m[3]) : null;
 }
 
+// What `ffmpeg -i` says about a media file: { seconds, vcodec, width, height, fps, pixfmt, acodec, sampleRate, channels, lines }.
+// Fields ffmpeg does not report are null. `lines` are the Duration and Stream lines as printed.
+export function mediaInfo(file, ffmpeg) {
+  const err = spawnSync(ffmpeg, ['-hide_banner', '-i', file], { encoding: 'utf8' }).stderr || '';
+  const v = /Stream #[^\n]*Video: (\w+)[^\n]*?, (\w+)(?:\([^)]*\))?, (\d+)x(\d+)[^\n]*?, ([\d.]+) fps/.exec(err), a = /Stream #[^\n]*Audio: (\w+)[^\n]*?, (\d+) Hz, (\w+)/.exec(err);
+  return { seconds: mediaSeconds(file, ffmpeg), vcodec: v ? v[1] : null, pixfmt: v ? v[2] : null, width: v ? Number(v[3]) : null, height: v ? Number(v[4]) : null,
+    fps: v ? Number(v[5]) : null, acodec: a ? a[1] : null, sampleRate: a ? Number(a[2]) : null, channels: a ? a[3] : null,
+    lines: err.split('\n').filter(l => /Duration:|Stream #/.test(l)).map(l => l.trim()) };
+}
+
 // An MP4 may stand in for its JPEG frames only if its length matches the frame count (at the job's fps) within this many seconds.
 export const FRAMES_TOLERANCE = 0.2;
 // null if the MP4 covers `frames` frames, otherwise why not (used before build/frames is deleted).

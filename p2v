@@ -14,9 +14,16 @@
 #                             -> <job>/build/frames_extract/
 #   p2v clean [<job>...] [--yes]  list leftover build/frames and their size; --yes deletes them
 #                             (skips jobs with no MP4, changed in the last 24 h, or MP4 length != frames)
+#   p2v short <job> --plan    vertical shorts (1080x1920) from a job whose VERIFY.md passed: check and show the 2-3
+#                             candidate angles of <job>/shorts/plan.json (prints a planning brief if there is none yet)
+#   p2v short <job> <slug> [--keep-frames] [--workers N] [--gpu MODE] [--gpu-device D]
+#                             build one angle: checks, tts, 45-60 s, preview, then render once the angle's VERIFY.md
+#                             passes -> <job>/shorts/<slug>/build/<job>_<slug>.mp4 and <video name>_short-<slug>.mp4
+#                             (exit 4 = write the plan or the angle first, 5 = needs verification; max 3 per job)
+#                             a short is also a job: p2v check|tts|preview|frames <job>/shorts/<slug>
 #   p2v gpus                  GPUs the renderer can use (pick one with --gpu-device or P2V_GPU_DEVICE)
 #   p2v collect               re-link every finished video into the videos folder
-#   p2v smoke [--ko]          end-to-end toolchain test
+#   p2v smoke [--ko] [--short]  end-to-end toolchain test (--short also renders the portrait fixture _smoke/shorts/demo)
 #   p2v test                  fast regression tests (no tools or network needed)
 #   p2v run <link> [overrides]  unattended run through `claude -p` (log in <work>/logs/)
 #   p2v paths                 print the resolved folders as export lines
@@ -138,9 +145,22 @@ smoke() {
   echo "== 2/4 kokoro tts";   "$PY" "$ROOT/scripts/tts.py" _smoke --engine kokoro
   echo "== 3/4 render";       node "$ROOT/scripts/render.mjs" _smoke
   echo "== 4/4 claims check"; "$PY" "$ROOT/scripts/check_claims.py" 2610.30340
-  if [ "${1:-}" = "--ko" ]; then
+  if [[ " $* " == *" --ko "* ]]; then
     echo "== ko 1/2 supertonic tts (first run downloads the model)"; "$PY" "$ROOT/scripts/tts.py" _smoke_ko
     echo "== ko 2/2 render"; node "$ROOT/scripts/render.mjs" _smoke_ko
+  fi
+  if [[ " $* " == *" --short "* ]]; then
+    # Portrait toolchain only (silent narration, no claims): the gates of `p2v short` need a verified job.
+    seed_job _smoke/shorts/demo
+    echo "== short 1/3 tts"; "$PY" "$ROOT/scripts/tts.py" _smoke/shorts/demo
+    echo "== short 2/3 render (1080x1920)"; node "$ROOT/scripts/render.mjs" _smoke/shorts/demo
+    echo "== short 3/3 the MP4"
+    (cd "$ROOT" && node -e "
+      const { mediaInfo, resolveFfmpeg, mp4Path } = await import('./scripts/lib.mjs');
+      const i = mediaInfo(mp4Path(process.env.P2V_JOBS, '_smoke/shorts/demo'), resolveFfmpeg(process.env.P2V_ROOT));
+      i.lines.forEach(l => console.log(l));
+      if (i.width !== 1080 || i.height !== 1920 || i.fps !== 30 || i.vcodec !== 'h264' || i.acodec !== 'aac') { console.error('not a 1080x1920 30 fps h264 + aac MP4'); process.exit(1); }
+    " --input-type=module)
   fi
   echo "ALL PASS -> $P2V_JOBS/_smoke/build/_smoke.mp4"
 }
@@ -169,11 +189,13 @@ case "$CMD" in
   preview) need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/render.mjs" "$@" --preview ;;
   render)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/render.mjs" "$@" ;;
   frames)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/frames.mjs" "$@" ;;
+  short)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v short <job> --plan | p2v short <job> <slug>"; exit 2; }; need_job "$1"
+           P2V_PY="$PY" exec node "$ROOT/scripts/short.mjs" "$@" ;;
   clean)   exec node "$ROOT/scripts/clean.mjs" "$@" ;;
   collect) exec node "$ROOT/scripts/collect.mjs" ;;
   gpus)    exec node -e 'import(process.argv[1]).then(m => console.log(m.formatGpus()))' "$ROOT/scripts/gpu.mjs" ;;
-  smoke)   smoke "${1:-}" ;;
-  test)    "$SYSPY" "$ROOT/tests/test_python.py" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" ;;
+  smoke)   smoke "$@" ;;
+  test)    "$SYSPY" "$ROOT/tests/test_python.py" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" ;;
   run)     run_unattended "$@" ;;
   help|-h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) echo "p2v: unknown command '$CMD' (try: p2v help)"; exit 2 ;;

@@ -1,0 +1,18 @@
+{
+ "arxiv": "",
+ "title": "",
+ "lang": "en",
+ "tts": {},
+ "format": { "w": 1080, "h": 1920, "fps": 30 },
+ "short": {
+  "hook_claims": [],
+  "claims": { "hook.0": [], "figure.0": [], "figure.1": [], "figure.2": [], "why.0": [] },
+  "allow_numbers": []
+ },
+ "scenes": [
+  { "id": "hook", "label": "", "s": [["The number hook: one sentence with the number from the hook claim and what it measures.", "Text sent to TTS."]] },
+  { "id": "figure", "label": "", "s": [["What was compared, with the paper's conditions.", ""], ["The key result, in the claim's own numbers.", ""], ["The condition or limit that goes with it.", ""]] },
+  { "id": "why", "label": "", "s": [["How it works or why it matters, from a claim of the job.", ""]] },
+  { "id": "end", "label": "", "s": [["The full video walks through the method step by step.", "The full video walks through the method step by step."]] }
+ ]
+}

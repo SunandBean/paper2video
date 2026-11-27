@@ -115,7 +115,7 @@ try {
 } catch (e) { bail(`could not start headless Chromium: ${String(e.message || e).split('\n')[0]}\nTry ./p2v setup again, or render with --manual in any browser.`, 2); }
 console.log(`gpu: ${launch.mode}${launch.device ? ' ' + launch.device.node : ''}  (${renderer})`);
 
-if (preview) {
+if (preview) try {
   // Landscape: one still per sentence, 2 x 4 per sheet. Portrait: the first frame and one still per caption chunk,
   // 4 x 2 per sheet, each sheet also written with the safe area drawn on it (preview_safe_NN.jpg).
   const T = PORTRAIT ? await page.evaluate(() => window.captionTimes())
@@ -136,7 +136,7 @@ if (preview) {
   fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items, ...audit }, null, 1));
   console.log(`wrote ${path.join(B, 'onscreen.json')} (${items.length} strings)`);
   await browser.close(); srv.close(); process.exit(0);
-}
+} catch (e) { bail('preview failed: ' + String(e.message || e).split('\n')[0]); }   // e.g. a template refusing its input
 
 if (exactFrames) {
   // Lossless stills straight from the canvas. Frame f-1 is drawn first, as in the parallel capture below, so the
