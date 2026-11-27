@@ -19,8 +19,12 @@
 #   p2v short <job> <slug> [--keep-frames] [--workers N] [--gpu MODE] [--gpu-device D]
 #                             build one angle: checks, tts, 45-60 s, preview, then render once the angle's VERIFY.md
 #                             passes -> <job>/shorts/<slug>/build/<job>_<slug>.mp4 and <video name>_short-<slug>.mp4
+#                             (script.json "short": { "rev": 2 } names them ...-r2, so the earlier MP4 is kept)
 #                             (exit 4 = write the plan or the angle first, 5 = needs verification; max 3 per job)
 #                             a short is also a job: p2v check|tts|preview|frames <job>/shorts/<slug>
+#   p2v figures <job> [--page N [--object K[,K..]]]
+#                             images stored in the paper's PDF: list them, or write those of page N unchanged to
+#                             <job>/paper/figures/ (for a short that shows a paper figure; see references/shorts.md)
 #   p2v gpus                  GPUs the renderer can use (pick one with --gpu-device or P2V_GPU_DEVICE)
 #   p2v collect               re-link every finished video into the videos folder
 #   p2v smoke [--ko] [--short]  end-to-end toolchain test (--short also renders the portrait fixture _smoke/shorts/demo)
@@ -191,6 +195,7 @@ case "$CMD" in
   frames)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/frames.mjs" "$@" ;;
   short)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v short <job> --plan | p2v short <job> <slug>"; exit 2; }; need_job "$1"
            P2V_PY="$PY" exec node "$ROOT/scripts/short.mjs" "$@" ;;
+  figures) need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/figures.py" "$@" ;;
   clean)   exec node "$ROOT/scripts/clean.mjs" "$@" ;;
   collect) exec node "$ROOT/scripts/collect.mjs" ;;
   gpus)    exec node -e 'import(process.argv[1]).then(m => console.log(m.formatGpus()))' "$ROOT/scripts/gpu.mjs" ;;
