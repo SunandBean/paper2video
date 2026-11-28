@@ -192,7 +192,9 @@ function caption(sc, t, top) {
       const a = Math.min(i === 0 ? eo(seg(t, t0 - .12, t0 + .08)) : seg(t, t0, t0 + .08),
         i === chunks.length - 1 ? 1 - eo(seg(t, end + .02, end + .2)) : 1 - seg(t, t1 - .08, t1));
       if (a <= 0) return;
-      const h = c.lines.length * lh + 40, y0 = band + (CAPTION_BAND - 16 - h) / 2;
+      // In the default band a caption stands on the band's bottom line, so one line and two lines end at the same
+      // place and the frame is used down to the safe area's edge; a scene that moves the band (captionTop) keeps it centred.
+      const h = c.lines.length * lh + 40, y0 = Number.isFinite(top) ? band + (CAPTION_BAND - 16 - h) / 2 : band + CAPTION_BAND - 8 - h;
       ctx.save(); ctx.font = `700 ${CAP.size}px ${FONT}`; const mw = Math.max(...c.lines.map(l => ctx.measureText(l).width)); ctx.restore();
       rrect(ctx, cx - mw / 2 - CAP.pad, y0, mw + 2 * CAP.pad, h, 20, 'rgba(0,0,0,.72)', null, 0, a);
       c.lines.forEach((l, j) => txt(ctx, l, cx, y0 + 20 + lh * (j + 1) - CAP.size * .32, { size: CAP.size, align: 'center', weight: 700, alpha: a }));

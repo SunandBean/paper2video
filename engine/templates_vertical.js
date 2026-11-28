@@ -2,14 +2,14 @@
 // templates.js, and is called from a short's scenes.js.
 //
 // The background of a short is plain black and everything is centred on the frame. On a 1080x1920 frame platform UI
-// (YouTube Shorts, Instagram Reels) covers the top 288 px, the bottom 480 px and a column of buttons at the right
+// (YouTube Shorts, Instagram Reels) covers the top 288 px, the bottom 420 px and a column of buttons at the right
 // edge (engine/format.mjs), so everything a viewer must READ (text, numbers, captions) stays inside
-// SAFE = 840x1152 at (120, 288). A picture (a paper photo, a 3D scene, the columns of a chart) may run to the edges.
+// SAFE = 840x1212 at (120, 288). A picture (a paper photo, a 3D scene, the columns of a chart) may run to the edges.
 //
 //   y    0..288    picture only
-//   y  288..1208   ZONE: text and numbers (x 120..960, centre x = 540, the frame's centre)
-//   y 1208..1440   caption band (engine/main.js draws the captions there)
-//   y 1440..1920   picture only
+//   y  288..1268   ZONE: text and numbers (x 120..960, centre x = 540, the frame's centre)
+//   y 1268..1500   caption band (engine/main.js draws the captions there)
+//   y 1500..1920   picture only
 //
 // Paper figures cover their part of the frame; whatever in them carries the point is kept inside SAFE.
 // Text sizes follow phone legibility: a 1080 px frame is shown about 390-430 pt wide, so 36 px (13-14 pt) is the floor

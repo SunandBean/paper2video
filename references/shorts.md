@@ -155,19 +155,19 @@ the paper, and write it into `plan.json` with a few words on where it comes from
 1080 x 1920
 +----------------------------+    y    0..288    picture only (platform UI)
 |  picture                   |
-|..+----------------------+..|    y  288..1208   ZONE: text and numbers, x 120..960 (centre x = 540)
-|  | ZONE  840 x 920      |  |
+|..+----------------------+..|    y  288..1268   ZONE: text and numbers, x 120..960 (centre x = 540)
+|  | ZONE  840 x 980      |  |
 |  |  text, numbers       |  |    120 px on both sides
-|  |                      |  |    y 1208..1440   caption band: 64 px bold, at most two lines; a longer sentence is
+|  |                      |  |    y 1268..1500   caption band: 64 px bold, at most two lines; a longer sentence is
 |  | captions             |  |                   shown as chunks, each timed by its share of the sentence
 |..+----------------------+..|
-|  picture                   |    y 1440..1920   picture only: a figure or the columns of a chart may carry on
+|  picture                   |    y 1500..1920   picture only: a figure or the columns of a chart may carry on
 +----------------------------+                   to the bottom edge
-SAFE = ZONE + caption band = x 120..960, y 288..1440 (840 x 1152), centred on the frame
+SAFE = ZONE + caption band = x 120..960, y 288..1500 (840 x 1212), centred on the frame
 ```
 
 **The safe area is a rule for what must be read: text, numbers and captions.** Platform UI covers the top 288 px, the
-bottom 480 px and a column of buttons at the right edge (about the last 120 px, from the middle of the screen down),
+bottom 420 px and a column of buttons at the right edge (about the last 120 px, from the middle of the screen down),
 so none of those go there. A picture is not bound by it: a paper photo (`figureCompare`), a 3D scene or the columns
 of a chart may run to the edges of the frame.
 
@@ -181,8 +181,8 @@ with nothing in it is black, and that is fine. (Earlier builds tinted the whole 
 on a phone that was busy, and with the engine's default green it looked like one company's branding.)
 
 The top margin is the one Google publishes for vertical video ads. Its bottom margin for ads is
-672 px, a third of the screen; on a normal post the title, caption and audio rows take about 300-450 px, so 480 px
-is used. The platforms publish no figure for normal posts, so look at a new layout on a phone before it is posted.
+672 px, a third of the screen; on a normal post the title, caption and audio rows take about 300-450 px, so 420 px
+is used (the channel row starts at about 76% of the height, so the last caption line comes close to it). The platforms publish no figure for normal posts, so look at a new layout on a phone before it is posted.
 
 - **Charts stay inside the safe area.** Columns stand on a floor line right above the captions and grow upward, with
   their labels on top. When the text above them leaves too little room, the template says so: shorten the
