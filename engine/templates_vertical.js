@@ -268,10 +268,14 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
       frames.forEach((f, i) => {
         const a = i < frames.length - 1 ? shown[i] * (1 - shown[i + 1]) : shown[i]; if (a <= 0) return;
         // the label, and the frame's colour key beside it: the pair is centred as one row
-        const lw = width(ctx, f.label, 40, 800) + 36, ch = f.chip && String(f.chip.text ?? '').trim() ? f.chip : null, cw = ch ? width(ctx, ch.text, 36, 800) + 32.4 : 0, row = lw + (ch ? 14 + cw : 0);
-        need(row <= ZONE.w, `figurePanel: the label "${f.label}"${ch ? ` and its chip "${ch.text}"` : ''} do not fit one row (shorten them)`);
+        // What is on screen is centred: the label alone until its chip comes in, then the pair (the label slides over as
+        // the chip appears). Centring the pair from the start left the label off-centre while the chip was not there yet.
+        const lw = width(ctx, f.label, 40, 800) + 36, ch = f.chip && String(f.chip.text ?? '').trim() ? f.chip : null, cw = ch ? width(ctx, ch.text, 36, 800) + 32.4 : 0;
+        const ca = ch ? (Number.isInteger(ch.at) ? eo(S.P(ch.at, 0, .15)) : 1) : 0, row = lw + ca * (14 + cw);
+        need(lw + (ch ? 14 + cw : 0) <= ZONE.w, `figurePanel: the label "${f.label}"${ch ? ` and its chip "${ch.text}"` : ''} do not fit one row (shorten them)`);
         pill(ctx, f.label, ZONE.cx - row / 2, yLabel, { size: 40, weight: 800, alpha: a });
-        if (ch) pill(ctx, ch.text, ZONE.cx - row / 2 + lw + 14, yLabel + 3, { size: 36, weight: 800, color: ch.color || '#ffffff', bg: ch.bg || color, alpha: a * (Number.isInteger(ch.at) ? eo(S.P(ch.at, 0, .15)) : 1) });
+        // the chip fades in where it will stay (the right end of the centred pair), so it is never drawn outside the safe area
+        if (ch) pill(ctx, ch.text, ZONE.cx - (lw + 14 + cw) / 2 + lw + 14, yLabel + 3, { size: 36, weight: 800, color: ch.color || '#ffffff', bg: ch.bg || color, alpha: a * ca });
         const k = Math.min((area.w - 28) / f.img.width, (area.h - 28) / f.img.height), bw = f.img.width * k + 28, bh = f.img.height * k + 28, bx = area.x + (area.w - bw) / 2, by = area.y + (area.h - bh) / 2;
         rrect(ctx, bx, by, bw, bh, 18, plate, null, 0, a);
         const box = place(ctx, f.img, { x: bx + 14, y: by + 14, w: bw - 28, h: bh - 28 }, { fit: 'contain', alpha: a });
