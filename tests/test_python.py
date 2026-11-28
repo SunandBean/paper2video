@@ -281,6 +281,24 @@ class Shorts(unittest.TestCase):
         self.assertEqual(code, 1); self.assertIn('num 77.7', out)
         self.assertEqual(self.short(strict=False)[0], 0, 'a WARN only fails with --strict')
 
+    def test_end_hold_and_a_wordy_first_frame(self):
+        import check_short
+        make_short(self.base, 'p1', 'accuracy')
+        P = os.path.join(self.base, 'p1', 'shorts', 'accuracy', 'script.json')
+        with open(P) as f: script = json.load(f)
+        base = check_short.estimate_seconds(script)
+        for hold, bad in ((4, False), (1.5, False), (9, True), ('long', True), (True, True)):
+            script['short']['end_hold'] = hold
+            with open(P, 'w') as f: json.dump(script, f)
+            self.assertEqual('short.end_hold is' in self.short()[1], bad, hold)
+        script['short']['end_hold'] = 4
+        self.assertAlmostEqual(check_short.estimate_seconds(script), base + 1.5)   # 4 s instead of the default 2.5
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'first_frame': ['word ' * 31]})
+        code, out = self.short()
+        self.assertEqual(code, 0, out); self.assertIn('REVIEW hook       frame 0 draws 31 words (more than 30)', out)
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'first_frame': ['word ' * 30]})
+        self.assertNotIn('frame 0 draws', self.short()[1])
+
     def test_license_names_on_the_end_card_are_not_numbers(self):
         end = "export const end = () => shortEndCard({ lines: ['%s'] });\n"
         make_short(self.base, 'p1', 'accuracy', js=end % 'Narration: Kokoro af_heart (Apache-2.0)')

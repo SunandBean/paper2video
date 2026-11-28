@@ -61,11 +61,21 @@ verification sends the short back to the verifier.
 - **6-9 sentences, 45-60 s.** Narration runs at about 3 words a second plus about 6 s of pauses, so 115-155 words
   is the range to start from. That is a rough guide (spelled-out numbers read slower): write the script, run the
   build, which measures the real length after TTS in a few seconds, then trim or add. Do not cut sentences to an
-  estimate. The last scene holds 2.5 s after its sentence, so the end card stays about 5 s.
+  estimate. The last scene holds 2.5 s after its sentence, so the end card stays about 5 s; `"end_hold": 4` in
+  `short` (1.5 to 5 seconds) changes that hold when the credits need longer to read or the length needs trimming.
 - **The hook is a picture.** The first one or two seconds decide whether anyone keeps watching, and a large number
   with a bar chart does not stop a thumb. Open on something to look at: a result figure of the paper (below), or an
   original illustration or animation made for the short, the way the long video's custom and 3D scenes are made.
-  It is on screen from frame 0, because a feed shows that frame.
+  It is on screen from frame 0, because a feed shows that frame. What makes it a hook picture:
+  - **One subject, large.** The thing to look at takes a third of the frame or more and reads on a 360 px tile of
+    `contact.jpg`. A diagram of six small boxes is not one subject.
+  - **A tension the first sentence names.** Two outcomes side by side (it fails, it works), something visibly
+    wrong, a before and an after, or a motion whose end is not yet seen. A picture that only decorates the topic
+    (a chip, a robot, a brain) gives no reason to stay.
+  - **Frame 0 already shows it.** Not an empty stage that fills up, not a title: the still must make sense alone.
+  - **It moves within the first second**: a push-in, a cross-fade to the second state, a part that starts to run.
+  - **Few words.** The paper's tag, the labels of what is shown, and for a paper figure its note and credit. No
+    heading sentence, no number card. The build notes a frame 0 with more than 30 words for the verifier.
 - **First sentence: 10 words at most**, about that picture: a short question or statement that only fits this paper.
   No stock openers ("did you know", "this changes everything"). It cites a claim or a figure. It needs no number.
 - **The number is the payoff.** One later sentence, named by `short.payoff`, states the headline number with what it
@@ -231,6 +241,7 @@ short may show the paper's own result images, and should when the real model out
 |---|---|
 | `figureCompare({ top, bottom, tag, aside, note, credit, heading })` | Two paper images on the whole frame, one above the captions and one below (this scene moves the captions to `seam`, between the images). Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
 | `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence |
+| `twoMeasures({ measures, heading, qualifier, limit })` | Two results with different units side by side (a speed-up and a memory saving, an accuracy and a time): each half has its number, label and 2-3 columns on its own axis, with a divider between them. The second half comes in with the scene's second sentence (`at` per measure changes that) |
 | `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame; `heading` is optional, so it can be a hook) |
 | `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions |
 | `shortEndCard({ title, cta, lines })` | The pointer to the full video and the credits of the long video's end card |

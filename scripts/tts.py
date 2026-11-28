@@ -126,6 +126,9 @@ def main():
     fmt = script.get('format') or {}
     portrait = (fmt.get('h') or 1080) > (fmt.get('w') or 1920)
     LEAD0, LEAD, GAP, TAIL0, TAIL_LAST, TAIL = (0.3, 0.3, 0.35, 0.6, 2.5, 0.6) if portrait else (1.4, 0.6, 0.45, 1.6, 3.5, 0.9)
+    # A short may set how long its end card stays after the last word: "short": { "end_hold": seconds } (1.5 to 5).
+    hold = (script.get('short') or {}).get('end_hold') if portrait else None
+    if isinstance(hold, (int, float)) and not isinstance(hold, bool): TAIL_LAST = min(5.0, max(1.5, float(hold)))
     for si, sc in enumerate(scenes):
         lead = LEAD0 if si == 0 else LEAD
         tail = TAIL0 if si == 0 else (TAIL_LAST if si == len(scenes) - 1 else TAIL)

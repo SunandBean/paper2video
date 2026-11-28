@@ -222,8 +222,10 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 // docked at the bottom of ZONE with a dotted stem down to the column. rows: [{ label, value, text, color, max }].
 // top: the y the labels may start at; grow(i): 0..1 how far column i has grown.
 export const FLOOR = Math.round(H * 1595 / 1920);   // 40 px above the lower edge of the 4:5 crop (y 285..1635)
-export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1 }) {
-  const n = rows.length, gap = 20, x0 = ZONE.x + 6, cw = (ZONE.w - 12 - gap * (n - 1)) / n, dock = ZONE.y + ZONE.h - 10, F = FLOOR;
+// x, w: the part of ZONE the group takes (default: all of it), for two groups side by side; line: false leaves the
+// floor line to another group that already drew it.
+export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1, x: gx = ZONE.x + 6, w: gw = ZONE.w - 12, line = true }) {
+  const n = rows.length, gap = Math.min(20, gw * .05), x0 = gx, cw = (gw - gap * (n - 1)) / n, dock = ZONE.y + ZONE.h - 10, F = FLOOR;
   const max = Math.max(...rows.map(r => r.max || 0), ...rows.map(r => r.value)) || 1;
   const L = rows.map(r => {
     const val = r.text ?? String(r.value), vs = fit(ctx, val, cw - 12, 68, 40, 800), nl = String(r.label).split('\n').flatMap(part => lines(ctx, part, cw - 8, 36, 700));   // "\n" in a label forces a line break
@@ -234,7 +236,7 @@ export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1 }) 
   need(top + lh <= dock, 'columns: no room left for the labels (shorten the text above them)');
   const K = (F - (top + lh + 16)) / max;
   // the floor line (value 0), across the frame
-  ctx.save(); ctx.globalAlpha = .55; ctx.fillStyle = '#dfe6ee'; ctx.fillRect(0, F, W, 3); ctx.restore();
+  if (line) { ctx.save(); ctx.globalAlpha = .55; ctx.fillStyle = '#dfe6ee'; ctx.fillRect(0, F, W, 3); ctx.restore(); }
   rows.forEach((r, i) => {
     const g = clamp(grow(i)), x = x0 + i * (cw + gap), cx = x + cw / 2, col = r.color || (i === n - 1 ? color : '#6b7686');
     const yTop = F - r.value * K * g, a = eo(seg(g, 0, .25));
@@ -302,6 +304,69 @@ export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', 
       }
       const p = S.P(sentence, .04, race ? .7 : .5), max = Math.max(...rows.map(r => r.value)) || 1;
       columns(ctx, S, rows, { top: y, color, grow: i => (race ? clamp(p * max / (rows[i].value || max)) : eo(seg(p, i * .5 / rows.length, .5 + i * .5 / rows.length))) });
+    }
+  };
+}
+
+// Two results with different units side by side ("3 times faster" and "20 times less memory", an accuracy and a
+// time): each half has its own number, label and 2-3 columns on its own scale, so neither is drawn against the
+// other's axis. measures: exactly two { value, unit, label, rows: [{ label, value, text, color }], color, at };
+// `value` is the number as the claim states it, `at` the sentence that brings the half in (default: the first half is
+// there from the scene's first frame, the second comes with sentence `sentence` + 1). heading: an optional line over
+// both; qualifier: the conditions both numbers share; limit: { text, at, color } as in payoffCard.
+export function twoMeasures({ measures = [], heading = '', qualifier = '', tag = '', sentence = 0, limit = null, color = C.green }) {
+  need(measures.length === 2, 'twoMeasures needs exactly 2 measures (one number: payoffCard)');
+  measures.forEach((m, i) => {
+    need(String(m.value ?? '').trim() && String(m.label ?? '').trim(), `twoMeasures measure ${i} needs value and label`);
+    need(Array.isArray(m.rows) && m.rows.length >= 2 && m.rows.length <= 3, `twoMeasures measure ${i} needs 2-3 rows (the comparison its number belongs to)`);
+    m.rows.forEach((r, j) => need(String(r.label ?? '').trim() && Number.isFinite(r.value) && r.value >= 0, `twoMeasures measure ${i} row ${j} needs a label and a value >= 0`));
+  });
+  return {
+    draw(ctx, S) {
+      ambient(ctx, S.t, color);
+      tagChip(ctx, tag);
+      let y = ZONE.y + (tag ? 84 : 8);
+      if (heading) {
+        const hs = fit(ctx, heading, ZONE.w - 16, 56, 44, 800, 2);
+        need(lines(ctx, heading, ZONE.w - 16, hs, 800).length <= 2, 'twoMeasures: the heading needs more than 2 lines (shorten it)');
+        y = block(ctx, heading, ZONE.x + 8, y, ZONE.w - 16, { size: hs, weight: 800, shadow: true }) + 12;
+      }
+      if (qualifier) {
+        const qs = fit(ctx, qualifier, ZONE.w - 72, 38, 36, 600, 3), n = lines(ctx, qualifier, ZONE.w - 72, qs, 600).length, a = eo(seg(S.t, .3, .9));
+        need(n <= 3, 'twoMeasures: the qualifier needs more than 3 lines (shorten it)');
+        const ph = n * qs * 1.22 + 28;
+        panel(ctx, ZONE.x + 4, y, ZONE.w - 8, ph, a); rrect(ctx, ZONE.x + 4, y, 8, ph, 4, color, null, 0, a);
+        block(ctx, qualifier, ZONE.x + 36, y + 14, ZONE.w - 72, { size: qs, color: '#cfd8e3', alpha: a });
+        y += ph + 12;
+      }
+      if (limit && String(limit.text ?? '').trim()) {
+        const n = lines(ctx, limit.text, ZONE.w - 72, 36, 700).length, ph = n * 36 * 1.22 + 24, la = eo(S.P(limit.at ?? 1, 0, .25)), lc = limit.color || C.orange;
+        need(n <= 2, 'twoMeasures: the limit needs more than 2 lines (shorten it)');
+        panel(ctx, ZONE.x + 4, y, ZONE.w - 8, ph, la, lc); rrect(ctx, ZONE.x + 4, y, 8, ph, 4, lc, null, 0, la);
+        block(ctx, limit.text, ZONE.x + 36, y + 12, ZONE.w - 72, { size: 36, weight: 700, color: lc, alpha: la });
+        y += ph + 12;
+      }
+      const gap = 36, hw = (ZONE.w - 12 - gap) / 2, hx = i => ZONE.x + 6 + i * (hw + gap);
+      const came = i => (Number.isInteger(measures[i].at) ? S.P(measures[i].at) : i === 0 ? 1 : S.P(sentence + 1));   // 0..1 through the sentence that brings half i in
+      const col = i => measures[i].color || (i ? C.cyan : color);
+      const tops = measures.map((m, i) => {
+        const a = i === 0 && !Number.isInteger(m.at) ? 1 : eo(seg(came(i), 0, .2)), cx = hx(i) + hw / 2, value = String(m.value), unit = m.unit || '';
+        const k = Math.min(1, (hw - 8) / (width(ctx, value, 112, 800) + (unit ? width(ctx, ' ' + unit, 52, 800) : 0))), vs = 112 * k, us = 52 * k;
+        const vw = width(ctx, value, vs, 800), uw = unit ? width(ctx, ' ' + unit, us, 800) : 0, base = y + vs * .8;
+        txt(ctx, value, cx - (vw + uw) / 2, base, { size: vs, weight: 800, color: col(i), alpha: a, shadow: true });
+        if (unit) txt(ctx, ' ' + unit, cx - (vw + uw) / 2 + vw, base, { size: us, weight: 800, color: C.white, alpha: a, shadow: true });
+        const ls = fit(ctx, m.label, hw - 8, 42, 36, 700, 3);
+        need(lines(ctx, m.label, hw - 8, ls, 700).length <= 3, `twoMeasures: the label "${m.label}" needs more than 3 lines in a half ${Math.round(hw)} px wide (shorten it)`);
+        return block(ctx, m.label, cx, base + 18, hw - 8, { size: ls, weight: 700, align: 'center', alpha: a, shadow: true });
+      });
+      const top = Math.max(...tops) + 14;
+      // a divider between the halves, down to the floor: two axes, not one
+      ctx.save(); ctx.globalAlpha = .4; ctx.strokeStyle = '#dfe6ee'; ctx.lineWidth = 3; ctx.setLineDash([6, 16]); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(hx(1) - gap / 2, y); ctx.lineTo(hx(1) - gap / 2, FLOOR); ctx.stroke(); ctx.restore();
+      measures.forEach((m, i) => {
+        const p = i === 0 && !Number.isInteger(m.at) ? S.P(sentence, .04, .5) : seg(came(i), .1, .6);
+        columns(ctx, S, m.rows, { top, color: col(i), x: hx(i), w: hw, line: i === 0, grow: j => eo(seg(p, j * .4 / m.rows.length, .6 + j * .4 / m.rows.length)) });
+      });
     }
   };
 }

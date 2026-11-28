@@ -60,6 +60,7 @@ MIN_SENTENCES, MAX_SENTENCES, MAX_SHORTS = 6, 9, 3
 MIN_SECONDS, MAX_SECONDS = 45.0, 60.0
 WORDS_PER_SECOND = 2.95   # Kokoro at speed 1.0 on short scripts: four shorts estimated at 2.67 (the long videos' rate) came out 5-12% shorter
 MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on the picture, it does not explain
+MAX_FIRST_WORDS = 30      # words drawn in frame 0: more than this and the still of a feed is a page of text, not a picture
 MAX_ENLARGE = 4.0         # a paper image drawn wider than this many times its stored width looks soft on a phone
 MIN_FILL = 0.5            # smallest share of non-background pixels allowed above and below the safe area
 # Openers that could sit in front of any paper. A hook has to be about this paper.
@@ -107,7 +108,9 @@ def estimate_seconds(script):
     sc = script.get('scenes', [])
     words = sum(len(pair[1].split()) for s in sc for pair in s.get('s', []))
     gaps = sum(max(0, len(s.get('s', [])) - 1) for s in sc) * 0.35
-    edges = 0.9 + max(0, len(sc) - 2) * 0.9 + (2.8 if len(sc) > 1 else 0)   # first scene, middle scenes, last scene
+    hold = (script.get('short') or {}).get('end_hold')
+    hold = min(5.0, max(1.5, float(hold))) if isinstance(hold, (int, float)) and not isinstance(hold, bool) else 2.5
+    edges = 0.9 + max(0, len(sc) - 2) * 0.9 + (0.3 + hold if len(sc) > 1 else 0)   # first scene, middle scenes, last scene
     return words / WORDS_PER_SECOND + gaps + edges
 
 def mask(hook):
@@ -357,6 +360,9 @@ def short_rows(job, slug):
     rev = short.get('rev')
     if rev is not None and not (isinstance(rev, int) and not isinstance(rev, bool) and rev >= 2):
         rows.append(('FAIL', 'rev', f'short.rev is {json.dumps(rev)}; a revision is an integer >= 2 (leave it out for the first version)'))
+    hold = short.get('end_hold')
+    if hold is not None and not (isinstance(hold, (int, float)) and not isinstance(hold, bool) and 1.5 <= hold <= 5):
+        rows.append(('FAIL', 'end card', f'short.end_hold is {json.dumps(hold)}; it is the seconds the end card stays after the last word, 1.5 to 5 (default 2.5)'))
     sent = sentences(script); keys = [k for k, _, _ in sent]
     if not MIN_SENTENCES <= len(sent) <= MAX_SENTENCES:
         rows.append(('FAIL', 'length', f'{len(sent)} sentences; a short has {MIN_SENTENCES}-{MAX_SENTENCES} (45-60 s)'))
@@ -430,6 +436,9 @@ def short_rows(job, slug):
     for v in on.get('violations') or []:
         rows.append(('FAIL', 'safe area', f'"{v.get("text", "")[:50]}" ({v.get("scene")}) is drawn {v.get("over")} px outside the safe area'))
     rows += fill_rows(on, f'{job}/shorts/{slug}')
+    if isinstance(on.get('first_frame'), list):
+        n = sum(len(str(x).split()) for x in on['first_frame'])
+        if n > MAX_FIRST_WORDS: rows.append(('REVIEW', 'hook', f'frame 0 draws {n} words (more than {MAX_FIRST_WORDS}): the still a feed shows should be a picture with a few labels, not text to read. The verifier judges it on the first tile of the sheet'))
     shown = norm(' '.join(it.get('text', '') for it in on.get('items', [])))
     for c in claims:
         lab = c.get('on_screen_label')

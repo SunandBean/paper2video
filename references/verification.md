@@ -100,7 +100,11 @@ A ratio the short computes itself ("three times faster") is new unless the job h
 `derived` and `opinion` claims keep their `on_screen_label`.
 
 **S4. The hook and the payoff.** The first two seconds are a picture (a paper figure with real results, or an
-original animation), not a number card, and the first frame already shows it. The first sentence is short, is about
+original animation), not a number card, and the first frame already shows it. Look at the first tile of
+`contact.jpg` (frame 0) as a still: one subject that is large enough to read on that tile; a tension the first
+sentence names (two outcomes, a before and an after, something visibly wrong), not a decoration of the topic; few
+words (tag, labels, and a figure's note and credit). FIX-AND-RERUN if frame 0 is a title, a number card, an empty
+stage or a page of text. The first sentence is short, is about
 this picture, could not open a video about another paper, and promises nothing the short does not deliver. If it is
 a question, the short answers it with what the paper shows, no more: a single selected example is not proof that the
 method always wins. The payoff number is the claim's number, it is the paper's own result under the stated

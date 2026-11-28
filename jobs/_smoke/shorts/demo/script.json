@@ -8,6 +8,8 @@
   { "id": "hook", "label": "", "s": [["Does a short fill the whole phone screen?", "Does a short fill the whole phone screen?"], ["The picture runs edge to edge, and only the text stays inside the safe area.", "The picture runs edge to edge, and only the text stays inside the safe area."]] },
   { "id": "payoff", "label": "", "s": [["The payoff card: the new method scores 60.9 on the example metric, the baseline 59.2.", "The payoff card: the new method scores sixty point nine on the example metric, the baseline fifty-nine point two."], ["Long sentences are cut into caption chunks of two lines, and every chunk stays inside the safe area.", "Long sentences are cut into caption chunks of two lines, and every chunk stays inside the safe area."]] },
   { "id": "steps", "label": "", "s": [["A key figure with steps: logs go in, a model runs, labels come out.", "A key figure with steps: logs go in, a model runs, labels come out."]] },
-  { "id": "end", "label": "", "s": [["The full video explains the rest.", "The full video explains the rest."]] }
+   { "id": "pair", "label": "", "s": [["Two measures side by side: a score of 60.9 against 59.2.", "Two measures side by side: a score of sixty point nine against fifty-nine point two."], ["And a time of 15.4 seconds against 54.5, each on its own axis.", "And a time of fifteen point four seconds against fifty-four point five, each on its own axis."]] },
+  { "id": "cards", "label": "", "s": [["Tall cards run to the bottom edge.", "Tall cards run to the bottom edge."], ["Each card paints its own picture under the captions.", "Each card paints its own picture under the captions."]] },
+ { "id": "end", "label": "", "s": [["The full video explains the rest.", "The full video explains the rest."]] }
  ]
 }
