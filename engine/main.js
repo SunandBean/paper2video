@@ -237,19 +237,21 @@ export function renderAt(T) {
   const fade = PORTRAIT ? Math.max(i === 0 ? 0 : 1 - seg(t, 0, .2), seg(t, sc.dur - .2, sc.dur))
     : Math.max(i === 0 ? 1 - seg(t, 0, .6) : 1 - seg(t, 0, .35), seg(t, sc.dur - .3, sc.dur));
   if (fade > 0) { ctx.save(); ctx.globalAlpha = fade; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.restore(); }
-  if (BRAND) brandMark();
+  // steady through the cuts between scenes, but it goes out with the picture at the very end of the video
+  if (BRAND) brandMark(i === TIMING.length - 1 ? 1 - seg(t, sc.dur - .2, sc.dur) : 1);
 }
-// The channel's logo and name, centred just above the safe area (or just under it): small, steady through every cut,
-// like a watermark. It is the channel's, not the paper's: it is not recorded as text of the short, so the claim and
+// The channel's logo and name, centred just above the safe area (or just under it): steady through every cut, like a
+// watermark, and fading out with the last frames of the video. It is the channel's, not the paper's: it is not recorded as text of the short, so the claim and
 // safe-area checks do not see it. Above the safe area the middle of the frame is free of platform UI (its icons sit in
 // the corners); under the safe area the platform writes the channel's name itself, so "top" is the default.
-function brandMark() {
+function brandMark(k = 1) {
+  if (k <= 0) return;
   const size = BRAND.size, fs = Math.round(size * .5), gap = BRAND.img && BRAND.name ? Math.round(size * .26) : 0;   // "size" in brand.json: the logo's diameter (48-160 px, default 100); the name is half as tall
   ctx.save(); ctx.font = `700 ${fs}px ${FONT}`; const tw = BRAND.name ? ctx.measureText(BRAND.name).width : 0; ctx.restore();
   const w = (BRAND.img ? size : 0) + gap + tw, x0 = W / 2 - w / 2, cy = BRAND.position === 'bottom' ? SAFE.y + SAFE.h + 22 + size / 2 : SAFE.y - 22 - size / 2;
   const was = REC; REC = false;
-  if (BRAND.img) { ctx.save(); ctx.globalAlpha = .95; ctx.beginPath(); ctx.arc(x0 + size / 2, cy, size / 2, 0, 6.2832); ctx.clip(); ctx.drawImage(BRAND.img, x0, cy - size / 2, size, size); ctx.restore(); }
-  if (BRAND.name) txt(ctx, BRAND.name, x0 + (BRAND.img ? size + gap : 0), cy + fs * .35, { size: fs, weight: 700, color: '#ffffff', alpha: .9 });
+  if (BRAND.img) { ctx.save(); ctx.globalAlpha = .95 * k; ctx.beginPath(); ctx.arc(x0 + size / 2, cy, size / 2, 0, 6.2832); ctx.clip(); ctx.drawImage(BRAND.img, x0, cy - size / 2, size, size); ctx.restore(); }
+  if (BRAND.name) txt(ctx, BRAND.name, x0 + (BRAND.img ? size + gap : 0), cy + fs * .35, { size: fs, weight: 700, color: '#ffffff', alpha: .9 * k });
   REC = was;
 }
 window.renderAt = renderAt;
