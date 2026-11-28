@@ -16,7 +16,7 @@ const mod = await import(`${base}/scenes.js?v=${Date.now()}`);
 let BRAND = null;
 if (PORTRAIT && BRAND_FILE && (BRAND_FILE.name || BRAND_FILE.logo)) {
   const b = BRAND_FILE;
-  BRAND = { name: String(b.name || '').trim(), position: b.position === 'bottom' ? 'bottom' : 'top', img: null };
+  BRAND = { name: String(b.name || '').trim(), position: b.position === 'bottom' ? 'bottom' : 'top', img: null, size: Math.min(160, Math.max(48, Number(b.size) || 100)) };
   if (b.logo) { const im = new Image(); im.src = '/brand/' + String(b.logo); try { await im.decode(); BRAND.img = im; } catch { console.warn('brand logo could not be loaded:', b.logo); } }
 }
 const factories = { ...(mod.default || {}), ...mod };
@@ -244,9 +244,9 @@ export function renderAt(T) {
 // safe-area checks do not see it. Above the safe area the middle of the frame is free of platform UI (its icons sit in
 // the corners); under the safe area the platform writes the channel's name itself, so "top" is the default.
 function brandMark() {
-  const size = 60, fs = 36, gap = BRAND.img && BRAND.name ? 16 : 0;
+  const size = BRAND.size, fs = Math.round(size * .5), gap = BRAND.img && BRAND.name ? Math.round(size * .26) : 0;   // "size" in brand.json: the logo's diameter (48-160 px, default 100); the name is half as tall
   ctx.save(); ctx.font = `700 ${fs}px ${FONT}`; const tw = BRAND.name ? ctx.measureText(BRAND.name).width : 0; ctx.restore();
-  const w = (BRAND.img ? size : 0) + gap + tw, x0 = W / 2 - w / 2, cy = BRAND.position === 'bottom' ? SAFE.y + SAFE.h + 56 : SAFE.y - 56;
+  const w = (BRAND.img ? size : 0) + gap + tw, x0 = W / 2 - w / 2, cy = BRAND.position === 'bottom' ? SAFE.y + SAFE.h + 22 + size / 2 : SAFE.y - 22 - size / 2;
   const was = REC; REC = false;
   if (BRAND.img) { ctx.save(); ctx.globalAlpha = .95; ctx.beginPath(); ctx.arc(x0 + size / 2, cy, size / 2, 0, 6.2832); ctx.clip(); ctx.drawImage(BRAND.img, x0, cy - size / 2, size, size); ctx.restore(); }
   if (BRAND.name) txt(ctx, BRAND.name, x0 + (BRAND.img ? size + gap : 0), cy + fs * .35, { size: fs, weight: 700, color: '#ffffff', alpha: .9 });

@@ -70,7 +70,7 @@ folder, outside the repository (`brand/` is in `.gitignore`):
 
 ```
 <work folder>/brand/brand.json    { "name": "Channel name", "handle": "@handle", "logo": "logo.png", "position": "top" }
-<work folder>/brand/logo.png      square; drawn as a 60 px circle
+<work folder>/brand/logo.png      square; drawn as a circle ("size": its diameter, 48-160 px, default 100)
 ```
 
 With that file every short shows the mark, centred just above the safe area and steady through every cut
