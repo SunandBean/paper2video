@@ -20,7 +20,7 @@ Also check:
   is from, the license, the change ("cropped") and that it is a selected example (`references/shorts.md`, "Paper figures").
   Before such an image is used, check what else is in it (a simulator scene, objects from an asset set, another party's
   model output) and under which terms, and record it in the figure's `third_party` entry of `figures.json` (status
-  `none`, `cleared` or `open`). An `open` item goes into BRIEF.md and the final report: publishing is the user's decision.
+  `none`, `cleared` or `open`). An `open` item goes into the short's `build/CREDITS.md` and the final report: publishing is the user's decision. (`BRIEF.md` describes the full video and is not edited for a short.)
 - Never draw a picture that passes for a model output. A project page, a video or a repository is not the paper: its
   material has its own terms (often none stated) and is not used.
 - Company names in narration are fine; logos and liveries are not.

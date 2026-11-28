@@ -215,7 +215,8 @@ short may show the paper's own result images, and should when the real model out
      the description of an upload, so the credit does not depend on anyone remembering it; its second part lists
      for the user what is not cleared.
    - `open` does not stop the build, because nothing is published by it. It is listed by the check, shown to the
-     verifier, printed when the short is done and written into the License section of `BRIEF.md`. Tell the user in
+     verifier, printed when the short is done and written into `build/CREDITS.md`. `figures.json` is the one record
+     of figure use: the job's `BRIEF.md` describes the full video and is not edited for a short. Tell the user in
      the final report, with what was found and what was not: publishing is their decision.
    - If the terms clearly forbid the use (no redistribution of renders, non-commercial only for a monetized
      channel, "editorial use only"), do not use the image: pick another panel or draw an illustration.

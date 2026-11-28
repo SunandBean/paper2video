@@ -606,7 +606,7 @@ def cmd_verify_brief(ref, digest):
            'You are the verifier of a short. You did not write it. Follow the "Shorts" section of references/verification.md.',
            'Read only these files:', f'- {P}/paper/paper.txt and {P}/paper/meta.json', f'- {P}/claims.json and {P}/script.json (the verified full video)']
     if cited_figs: out += [f'- {P}/paper/paper.pdf (only the pages named under "Paper figures") and {P}/figures.json', '- the figure files listed under "Paper figures"']
-    out += [f'- {P}/BRIEF.md (the License section: what the job recorded about the paper\'s license and its figures)',
+    out += [f'- {P}/BRIEF.md (the License section: the paper\'s license as the job recorded it. It describes the full video; figure use by this short is in figures.json and CREDITS.md)',
             f'- {S}/script.json and {S}/scenes.js', f'- {S}/build/VERIFY_auto.md, {S}/build/onscreen.json, {S}/build/CREDITS.md,', f'  {S}/build/preview_*.jpg and {S}/build/preview_safe_*.jpg (look at every sheet)',
             f'- {root}/references/verification.md', '', f'Write {S}/VERIFY.md and change nothing else. If the file already holds an earlier round, keep it and append a',
             '"## Round N" section. Your section must contain this line exactly, so the build knows which files you checked:', '',

@@ -116,7 +116,8 @@ sentence: check that no chunk reads as a different claim on its own.
 
 **S6. End card and licensing.** The last sentence points to the full video and claims nothing. The end card carries
 authors, arXiv id, license, "not affiliated" and the narration voice (check them against `paper/meta.json` and the
-License section of `BRIEF.md`), plus the credit of any paper figure the short showed, and it is on screen long
+License section of `BRIEF.md`; that section describes the full video, so "figures not used" there is no finding:
+what a short shows of the paper's figures is recorded in `figures.json`), plus the credit of any paper figure the short showed, and it is on screen long
 enough to read (about 5 s). `build/CREDITS.md` (the lines for a description) names the paper, the
 figures shown and every third party whose work is in them, and lists what is not cleared; each credit is true of the
 images shown, not a statement about a whole figure. Layer 5 applies.

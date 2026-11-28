@@ -93,7 +93,7 @@ paper figures and the templates.
 | 1 | Brief | `${CLAUDE_SKILL_DIR}/p2v short <id> --plan` → claims, registered figures, payoffs already taken, plan schema (exit 4 when there is no plan yet) |
 | 2 | Plan | Write `<jobs>/<id>/shorts/plan.json`: 2-3 angles (slug, hook sentence of at most 10 words, what the first two seconds show, payoff sentence and its claims, claim ids, figures, estimated length). An angle may name a paper figure that is not registered yet (`p2v figures <id>` lists the candidates and writes nothing). Write nothing else at this stage |
 | 3 | Show | `${CLAUDE_SKILL_DIR}/p2v short <id> --plan` again → checked plan. With `--plan`, stop here and show the angles to the user |
-| 4 | One angle | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` creates the skeleton (exit 4). Write `shorts/<slug>/script.json` and `scenes.js` (6-9 sentences: picture hook first, the payoff number later, "full video" pointer last). For a paper figure: `${CLAUDE_SKILL_DIR}/p2v figures <id>` lists and extracts the PDF's images; register the ones used in `<jobs>/<id>/figures.json`, check what else is in each picture and under which terms (simulator, dataset, another model: the `third_party` record, `references/shorts.md` rule 8), and update the License section of `BRIEF.md` |
+| 4 | One angle | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` creates the skeleton (exit 4). Write `shorts/<slug>/script.json` and `scenes.js` (6-9 sentences: picture hook first, the payoff number later, "full video" pointer last). For a paper figure: `${CLAUDE_SKILL_DIR}/p2v figures <id>` lists and extracts the PDF's images; register the ones used in `<jobs>/<id>/figures.json`, check what else is in each picture and under which terms (simulator, dataset, another model: the `third_party` record, `references/shorts.md` rule 8). `figures.json` is the record of figure use; the build writes the credits to `build/CREDITS.md` |
 | 5 | Build | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → check FAIL 0 / WARN 0, narration, 45-60 s, preview sheets, check again. Fix what it reports until it stops with exit 5. Look at every `build/preview_*.jpg` and `preview_safe_*.jpg`: text inside the yellow box, the frame full outside it |
 | 6 | Verify | Fresh-context verifier subagent, given only `build/VERIFY_brief.md` to follow → `shorts/<slug>/VERIFY.md` (qualifiers kept, nothing new, hook and payoff, screen, end card, paper figures). Fix, build again and send it back to the same verifier, which appends a round to `VERIFY.md`; at most 3 rounds, then BLOCKED |
 | 7 | Render | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → `<videos>/<video name>_short-<slug>.mp4`, `build/contact.jpg`, `build/contact_safe.jpg`. Look at both sheets: no large empty area |
@@ -101,8 +101,8 @@ paper figures and the templates.
 
 Build one angle unless the user asks for more; a job has at most 3, and their payoffs must rest on different claims
 and numbers. Running a slug again rebuilds only that angle; `"rev": 2` in `short` gives a revised short new file names
-and keeps the earlier MP4. Never edit the job's own files for a short, except to add `figures.json`, the extracted
-images under `paper/figures/` and the License section of `BRIEF.md` when it shows a paper figure. Never draw a
+and keeps the earlier MP4. Never edit the job's own files for a short (`BRIEF.md` included: it describes the full video); a short only adds
+`figures.json` and the extracted images under `paper/figures/` when it shows a paper figure. Never draw a
 picture that looks like a model output, and use nothing from a project page.
 
 ## Hard rules
