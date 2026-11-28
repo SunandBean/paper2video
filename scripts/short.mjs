@@ -42,6 +42,9 @@ export function verifyOverall(file) {
 export function inputsHash(jobDir, shortDir) {
   const h = crypto.createHash('sha256');
   const files = [path.join(shortDir, 'script.json'), ...fs.readdirSync(shortDir).filter(f => f.endsWith('.js')).sort().map(f => path.join(shortDir, f)), path.join(jobDir, 'claims.json')];
+  // a short that reuses 3D scenes of the full video (reuse3D) imports the job's scenes: they are then part of what was judged
+  const js = files.filter(f => f.endsWith('.js')).map(f => fs.readFileSync(f, 'utf8')).join('\n');
+  if (/['"`]\/jobs\/[^'"`]*\/scenes[^'"`/]*\.js['"`]/.test(js.replace(/(^|\s)\/\/[^\n]*/g, '$1'))) for (const f of fs.readdirSync(jobDir).filter(f => /^scenes.*\.js$/.test(f)).sort()) files.push(path.join(jobDir, f));
   for (const f of files) { h.update(path.basename(f) + '\n'); h.update(fs.readFileSync(f)); }
   const cited = [...new Set(Object.values(readJson(path.join(shortDir, 'script.json'))?.short?.figures || {}).flat().map(String))].sort();
   if (cited.length) {

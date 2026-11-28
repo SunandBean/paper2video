@@ -94,6 +94,48 @@ export function ambient(ctx, t, color = C.green, a = 1) {
   ctx.restore();
 }
 
+// ---------- 3D scenes of the full video, reused in a short ----------
+// A scene the full video built for 16:9 shows in a 9:16 frame only the middle third of its picture, at the same
+// scale. portraitView() sets a perspective camera so that a chosen share of the 16:9 picture's width is visible and
+// its centre lands where the short wants it. camera: a THREE.PerspectiveCamera; fov: the vertical field of view
+// the scene was designed with (degrees); width: the share of the 16:9 picture's width that fits the frame (1 = all
+// of it, as a band 608 px high; 0.32 = the full video's scale, sides cut off); at: where the centre of that picture
+// lands, as a share of the frame height from the top (0.5 = the middle). The view above and below the 16:9 picture
+// is more of the same 3D scene, so the frame stays full.
+export function portraitView(camera, { fov = 45, width = .6, at = .5 } = {}) {
+  const t = Math.tan(fov * Math.PI / 360) * (16 / 9) * clamp(width, .2, 1) / (W / H);   // tan of half the vertical view the frame needs
+  const Hf = 2 * Math.max(at, 1 - at) * H;                                              // a taller virtual frame centred on the picture's centre
+  camera.fov = Math.atan(t * Hf / H) * 360 / Math.PI; camera.aspect = W / Hf;
+  camera.setViewOffset(W, Hf, 0, Hf / 2 - at * H, W, H);                                // also replaces a view offset the 16:9 scene set
+  camera.updateProjectionMatrix();
+}
+// reuse3D(obj, opts) wraps what a factory of the job's own scenes.js returns ({ scene, camera, update }) for a short:
+// the 3D scene and its animation are kept, the camera is reframed every frame with portraitView(), and the 16:9
+// overlay of the full video is dropped (its text was laid out for 1920x1080). overlay(ctx, S): what the short draws
+// on top (tag, labels: text inside ZONE). S.P(k) counts the short's sentences, so a scene whose animation follows
+// sentences needs the short's scene to have as many. Import the job's scenes by URL:
+//   import * as full from '/jobs/<id>/scenes.js';
+//   export const hook = () => reuse3D(full.rig(), { fov: 40, width: .7, at: .42, overlay(ctx, S) { tagChip(ctx, TAG); } });
+// glow, color: the short's animated backdrop is added over the scene as light (default on).
+export function reuse3D(obj, { fov = null, width = .6, at = .5, overlay = null, captionTop, glow = true, color = C.green } = {}) {
+  need(obj && obj.scene && obj.camera && obj.camera.isPerspectiveCamera, 'reuse3D needs a factory result with a 3D scene and a perspective camera (2D scenes of the full video are laid out for 16:9: draw them again for the short)');
+  let design = fov ?? obj.camera.fov, set = null;
+  return {
+    scene: obj.scene, camera: obj.camera, ...(captionTop !== undefined ? { captionTop } : {}),
+    update(S) {
+      if (obj.update) obj.update(S);
+      if (fov === null && set !== null && obj.camera.fov !== set) design = obj.camera.fov;   // the scene animates its own field of view
+      portraitView(obj.camera, { fov: design, width, at }); set = obj.camera.fov;
+    },
+    draw(ctx, S) {
+      // a 3D scene sits on the flat background colour: the short's backdrop is added as light, so the frame is full
+      // to the edges and the scene stays visible through it (glow: false leaves the scene as it is)
+      if (glow) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ambient(ctx, S.t, color, .8); ctx.restore(); }
+      if (overlay) overlay(ctx, S);
+    }
+  };
+}
+
 // ---------- paper figures ----------
 // Images of the paper come only through the job's figures.json (references/shorts.md, "Paper figures"): this loads the
 // figures the short's script.json cites ("short": { "figures": { "<sentence>": ["<id>", ...] } }) and returns

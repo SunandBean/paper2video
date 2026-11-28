@@ -168,6 +168,11 @@ t('VERIFY.md: the last overall line is the verdict; the inputs line names the fi
   assert.equal(short.inputsHash(J, S), f1, 'the entry of a figure this short does not cite is not an input');
   write(path.join(J, 'figures.json'), { figures: [{ id: 'f1', file: 'paper/figures/a.jpg', shows: 'something else' }] }); assert.notEqual(short.inputsHash(J, S), f1, 'the cited entry changed');
   fs.rmSync(path.join(J, 'figures.json')); assert.match(short.inputsHash(J, S), /^[0-9a-f]{12}$/, 'a missing registry is hashed as missing, not a crash');
+  // a short that reuses 3D scenes of the full video imports the job's scenes.js: then that file is an input too
+  write(path.join(J, 'scenes.js'), '// full video'); const g0 = short.inputsHash(J, S);
+  write(path.join(J, 'scenes.js'), '// full video, edited'); assert.equal(short.inputsHash(J, S), g0, 'the job\'s scenes are not an input unless the short imports them');
+  write(path.join(S, 'scenes.js'), "import * as full from '/jobs/h/scenes.js';"); const g1 = short.inputsHash(J, S);
+  write(path.join(J, 'scenes.js'), '// full video, edited again'); assert.notEqual(short.inputsHash(J, S), g1, 'imported scenes of the job are an input');
 });
 t('probe: what makes an MP4 not a short', () => {
   const good = { width: 1080, height: 1920, fps: 30, vcodec: 'h264', acodec: 'aac', seconds: 52 };

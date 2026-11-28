@@ -259,6 +259,26 @@ short may show the paper's own result images, and should when the real model out
 | `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions |
 | `shortEndCard({ title, cta, lines })` | The pointer to the full video and the credits of the long video's end card |
 
+**A 3D scene of the full video** can be shown again instead of being drawn anew: `reuse3D(full.someScene(), { fov,
+width, at, overlay })` keeps the scene and its animation, reframes the camera for 9:16 every frame and drops the
+full video's 16:9 overlay.
+
+```js
+import { reuse3D, tagChip } from '/engine/templates_vertical.js';
+import * as full from '/jobs/1903.11027/scenes.js';          // the job's own scenes, by URL
+export const hook = () => reuse3D(full.rig(), {
+  fov: 40,          // the vertical field of view the scene was built with: persp(40) in the job's scenes.js
+  width: .8,        // share of the 16:9 picture's width that fits the frame: 1 = all of it (small), 0.32 = the full video's scale
+  at: .36,          // where the centre of that picture lands, as a share of the frame height from the top
+  overlay(ctx, S) { tagChip(ctx, 'nuScenes · arXiv 1903.11027'); }   // the short's own labels, inside ZONE
+});
+```
+
+`S.P(k)` counts the short's sentences, so give the short's scene as many sentences as the animation expects, or
+drive it by `S.t`. The short's backdrop is added over the scene as light, which fills the frame around a scene that
+sits on the flat background (`glow: false` turns that off). 2D scenes of the full video are laid out for 1920x1080
+and are drawn again for the short. A short that imports the job's scenes has them in its `inputs:` hash.
+
 Numbers are never animated as counting digits: every string drawn is checked against the claims. A template throws
 when its content does not fit; shorten the text instead of shrinking it.
 
@@ -370,7 +390,7 @@ same rule as for a job.
   `splitBar`, `ablationLadder`, `hBars`, `sketchCurves`, `dotAxis`, `countFunnel`, `whereStrip`, `seriesStrip`
   and the 160x90 grid of `laplaceField`. In `engine/main.js` the landscape caption width (1560 px), the label chip
   position and the 60 px background grid are fixed too, as is the 16:9 rule in `engine/index.html`.
-- Reusing a job's custom or 3D scenes in portrait (camera framing, `setViewOffset`).
+- Reusing a job's 2D custom scenes in portrait (3D scenes: `reuse3D`).
 - Embedded images other than JPEG and 8-bit Flate RGB or gray (JPEG 2000, CMYK, indexed colour) are not written
   as they are stored: take the region with `--rect` instead. Where the PDF draws an image upside down, `flip` is
   set by hand.
