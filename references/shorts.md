@@ -174,7 +174,16 @@ short may show the paper's own result images, and should when the real model out
    wide and drawn across the frame is enlarged about six times and looks soft. The build notes every figure drawn
    at more than 4 times its stored size (a REVIEW row for the verifier): prefer the paper's larger panels. Extracted files that no short
    cites are harmless (the `inputs:` hash covers only the cited ones) and may be deleted. Crop, zoom and motion
-   happen on screen. Figures the PDF draws as vector graphics cannot be taken this way.
+   happen on screen.
+   **A figure the PDF draws as vector graphics** (a plot, a diagram) has no image object: take the region of the
+   page instead. `p2v figures <id> --page N --render` writes the page at 1 pixel per point
+   (`paper/figures/pNN_page72.png`); read the figure's corner and size off it, then
+   `p2v figures <id> --page N --rect X,Y,W,H` renders that region at 300 dpi to `pNN_rect_X_Y_W_H.png`. Leave the
+   caption and the neighbouring text outside the rect. This needs `pdftoppm` (poppler). The entry in
+   `figures.json` then has `"rect": [X, Y, W, H]`, `"dpi": 300` and `"poppler": "<version>"` instead of `"object"`;
+   the check renders the region again and compares (equal pixels are required with the same poppler version;
+   with another version the verifier compares the picture with the page). The numbers and words inside such a
+   picture are the paper's: say only what the claims cited for the sentence cover.
 2. **Register it** in `jobs/<id>/figures.json`:
    ```json
    { "paper": "2610.35607", "credit": "K. Kim, arXiv 2610.35607",
@@ -362,8 +371,9 @@ same rule as for a job.
   and the 160x90 grid of `laplaceField`. In `engine/main.js` the landscape caption width (1560 px), the label chip
   position and the 60 px background grid are fixed too, as is the 16:9 rule in `engine/index.html`.
 - Reusing a job's custom or 3D scenes in portrait (camera framing, `setViewOffset`).
-- Paper figures drawn as vector graphics (plots, diagrams): `p2v figures` only takes embedded images (JPEG, and
-  8-bit Flate RGB or gray). Where the PDF draws an image upside down, `flip` is set by hand.
+- Embedded images other than JPEG and 8-bit Flate RGB or gray (JPEG 2000, CMYK, indexed colour) are not written
+  as they are stored: take the region with `--rect` instead. Where the PDF draws an image upside down, `flip` is
+  set by hand.
 - A measure for "the picture has content", beyond "the strips are not flat background".
 - Word-level caption timing (needs alignment from the TTS engine; chunks are timed by text share for now).
 - Frame rates other than 30, 1:1 and 4:5 formats, a chosen cover frame, shorts in `p2v run`.

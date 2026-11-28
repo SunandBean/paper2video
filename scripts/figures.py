@@ -9,7 +9,15 @@
                                                write the images of page N (or only objects K) to
                                                <job>/paper/figures/pNN_obj<object>.jpg|png and print the paths
 
-An image is taken out as the paper stores it, not rasterized from the page: a JPEG stream (/DCTDecode) is written
+    ./p2v figures <job> --page N --render      write the whole page at 72 dpi (1 pixel = 1 point) to
+                                               <job>/paper/figures/pNN_page72.png, to read a region's position off it
+    ./p2v figures <job> --page N --rect X,Y,W,H [--dpi D]
+                                               a figure the PDF draws as vector graphics (a plot, a diagram): render
+                                               that region of page N (points, from the top-left corner; D = 300 dpi by
+                                               default) to <job>/paper/figures/pNN_rect_X_Y_W_H.png. Needs pdftoppm
+                                               (poppler, the tool `p2v fetch` already prefers for the text).
+
+An embedded image is taken out as the paper stores it, not rasterized from the page: a JPEG stream (/DCTDecode) is written
 byte for byte, and an 8-bit /FlateDecode RGB or gray image becomes a PNG of the same pixels. What a figure draws on
 top of its images (marks, labels, bars) is vector art and is not part of them. A PDF may store an image upside down
 and flip it when drawing: look at the file, and record "flip": "v" for it in the job's figures.json.
@@ -18,7 +26,7 @@ Only reuse figures when paper/meta.json says figure_reuse is allowed (references
 image a short shows in <job>/figures.json (references/shorts.md). scripts/check_short.py re-extracts each registered
 image with image_bytes() and compares it with the file, so a short can only show what the PDF holds.
 """
-import os, struct, sys, zlib
+import json, os, re, shutil, struct, subprocess, sys, tempfile, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from p2v_paths import JOBS  # noqa: E402
@@ -145,6 +153,36 @@ def same_image(a, b):
     pa, pb = _png_pixels(a), _png_pixels(b)
     return pa is not None and pa == pb
 
+# ---------- regions of a page (vector figures) ----------
+def poppler():
+    """(path of pdftoppm or None, its version string or '')."""
+    exe = shutil.which('pdftoppm')
+    if not exe: return None, ''
+    try: out = subprocess.run([exe, '-v'], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError): return None, ''
+    m = re.search(r'version\s+(\S+)', out.stderr + out.stdout)
+    return exe, (m.group(1) if m else '')
+
+def rect_bytes(pdf, page, rect, dpi=300):
+    """(PNG bytes, poppler version) of the region rect = [x, y, w, h] (points, from the top-left corner of the page)
+    of 1-based `page`, rendered at `dpi`; (None, reason) when it cannot be rendered."""
+    exe, ver = poppler()
+    if not exe: return None, 'pdftoppm (poppler) is not installed'
+    try: x, y, w, h = (float(v) for v in rect); dpi = int(dpi)
+    except (TypeError, ValueError): return None, f'rect {rect!r} is not [x, y, w, h] in points'
+    if w <= 0 or h <= 0 or not 36 <= dpi <= 1200: return None, f'rect {rect!r} at {dpi} dpi is not a region to render'
+    px = lambda v: str(int(round(v * dpi / 72)))
+    with tempfile.TemporaryDirectory() as tmp:
+        try: r = subprocess.run([exe, '-f', str(page), '-l', str(page), '-r', str(dpi), '-x', px(x), '-y', px(y), '-W', px(w), '-H', px(h), '-png', '-singlefile', pdf, os.path.join(tmp, 'r')],
+                                capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.SubprocessError) as e: return None, f'pdftoppm failed: {e}'
+        out = os.path.join(tmp, 'r.png')
+        if r.returncode or not os.path.isfile(out): return None, f'pdftoppm failed: {(r.stderr or "").strip()[:200]}'
+        with open(out, 'rb') as f: return f.read(), ver
+
+def rect_name(page, rect):
+    return f'p{page:02d}_rect_' + '_'.join(str(int(round(float(v)))) for v in rect) + '.png'
+
 def file_name(page, obj, ext):
     return f'p{page:02d}_obj{obj}.{ext}'
 
@@ -153,14 +191,20 @@ def main():
     a = sys.argv[1:]
     if not a or a[0].startswith('-'): sys.exit(__doc__)
     job, a = a[0], a[1:]
-    page, only = None, None
+    page, only, rect, dpi, whole = None, None, None, 300, False
     try:
         while a:
             if a[0] == '--page' and len(a) > 1: page = int(a[1]); a = a[2:]
             elif a[0] == '--object' and len(a) > 1: only = {int(x) for x in a[1].split(',')}; a = a[2:]
+            elif a[0] == '--rect' and len(a) > 1:
+                rect = [float(x) for x in a[1].split(',')]; a = a[2:]
+                if len(rect) != 4: raise ValueError('--rect X,Y,W,H')
+            elif a[0] == '--dpi' and len(a) > 1: dpi = int(a[1]); a = a[2:]
+            elif a[0] == '--render': whole = True; a = a[1:]
             else: raise ValueError(a[0])
     except ValueError as e:
-        sys.exit(f'p2v figures: bad argument {e}\nusage: p2v figures <job> [--page N [--object K[,K..]]]')
+        sys.exit(f'p2v figures: bad argument {e}\nusage: p2v figures <job> [--page N [--object K[,K..] | --render | --rect X,Y,W,H [--dpi D]]]')
+    if (rect is not None or whole) and page is None: sys.exit('p2v figures: --rect and --render need --page N')
     if '/' in job: sys.exit(f'p2v figures: {job} is not a job id (figures belong to the job, not to a short)')
     if only is not None and page is None: sys.exit('p2v figures: --object needs --page N')
     J = os.path.join(JOBS, job); pdf = os.path.join(J, 'paper', 'paper.pdf')
@@ -181,6 +225,20 @@ def main():
         return 0
     if not 1 <= page <= n: sys.exit(f'p2v figures: page {page} is outside 1-{n}')
     out = os.path.join(J, 'paper', 'figures'); wrote = 0
+    if whole or rect is not None:
+        box = reader.pages[page - 1].mediabox; pw, ph = float(box.width), float(box.height)
+        if whole: rect, dpi = [0, 0, pw, ph], 72
+        elif rect[0] < 0 or rect[1] < 0 or rect[0] + rect[2] > pw + .5 or rect[1] + rect[3] > ph + .5: sys.exit(f'p2v figures: rect {rect} is outside page {page} ({pw:.0f}x{ph:.0f} pt)')
+        data, ver = rect_bytes(pdf, page, rect, dpi)
+        if data is None: sys.exit(f'p2v figures: {ver} (macOS: brew install poppler; Debian/Ubuntu: apt install poppler-utils)')
+        os.makedirs(out, exist_ok=True)
+        f = os.path.join(out, f'p{page:02d}_page72.png' if whole else rect_name(page, rect))
+        with open(f, 'wb') as fh: fh.write(data)
+        print(f)
+        if whole: print(f'page {page} is {pw:.0f}x{ph:.0f} pt and this picture has 1 pixel per point: read the figure\'s corner and size off it, then\n  p2v figures {job} --page {page} --rect X,Y,W,H')
+        else: print(f'Look at it, then register it in {os.path.join(J, "figures.json")} with "page": {page}, "rect": {json.dumps([round(v, 1) for v in rect])}, "dpi": {dpi} '
+                    f'(no "object"), and "poppler": "{ver}" (the version that rendered it).')
+        return 0
     found = page_images(reader, page)
     for k in sorted(only or []):
         if k not in {num for num, _ in found}: print(f'page {page} has no image object {k}')

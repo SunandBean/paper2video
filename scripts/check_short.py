@@ -296,7 +296,8 @@ def figure_rows(P, job, S, script, on):
         tag, f = f'fig {i}', by_id.get(i)
         if f is None:
             rows.append(('FAIL', tag, f'figure {i} is not in {job}/figures.json' if doc is not None else f'figure {i} is cited but {job}/figures.json does not exist')); continue
-        miss = [x for x in ('figure', 'page', 'object', 'file', 'caption', 'shows') if f.get(x) in (None, '')]
+        vector = f.get('rect') is not None and f.get('object') is None   # a region of the page rendered by poppler, not a stored image
+        miss = [x for x in ('figure', 'page', 'rect' if vector else 'object', 'file', 'caption', 'shows') if f.get(x) in (None, '')]
         if miss: rows.append(('FAIL', tag, f'figures.json entry needs {miss}')); continue
         rows += third_party_rows(f, tag)
         for n in nums(str(f['figure'])): allow[n] = 'paper figure number'
@@ -306,7 +307,17 @@ def figure_rows(P, job, S, script, on):
         # scenes use a figure by its id (loadFigures() of engine/templates_vertical.js) or load its file by name
         if os.path.basename(rel) not in js and not re.search(rf'''['"`]{re.escape(i)}['"`]''', js):
             rows.append(('FAIL', tag, f'cited, but scenes.js does not use it (loadFigures()["{i}"], or its file {os.path.basename(rel)})'))
-        if reader is not None:
+        if vector and figtool is not None:
+            # the same region rendered again: equal pixels with the same poppler; another version may anti-alias
+            # differently, so then the verifier compares the picture with the PDF page (verification.md S7)
+            data, ver = figtool.rect_bytes(os.path.join(P, 'paper', 'paper.pdf'), f['page'], f['rect'], f.get('dpi', 300))
+            with open(path, 'rb') as fh: have = fh.read()
+            where = f'region {f["rect"]} of page {f["page"]} of paper.pdf at {f.get("dpi", 300)} dpi'
+            if data is None: rows.append(('REVIEW', tag, f'{rel} was not compared with the PDF ({ver}): the verifier compares it with page {f["page"]}'))
+            elif figtool.same_image(have, data): rows.append(('PASS', tag, f'{rel} is {where}, unchanged'))
+            elif str(f.get('poppler', '')) == ver: rows.append(('FAIL', tag, f'{rel} differs from {where} rendered again with the same poppler ({ver}): a short shows the paper\'s figure as the PDF draws it'))
+            else: rows.append(('REVIEW', tag, f'{rel} differs from {where} as poppler {ver} renders it (the entry says poppler "{f.get("poppler", "")}"): the verifier compares it with page {f["page"]}'))
+        elif reader is not None:
             data, ext = figtool.image_bytes(reader, f['page'], f['object'])
             with open(path, 'rb') as fh: have = fh.read()
             if data is None: rows.append(('FAIL', tag, ext))
@@ -663,7 +674,7 @@ def cmd_verify_brief(ref, digest):
         for i in cited_figs:
             f = figs.get(i)
             if f is None: out += [f'### {i}', '- NOT in figures.json', '']; continue
-            out += [f'### {i} ({f.get("figure")}, page {f.get("page")}, PDF object {f.get("object")})',
+            out += [f'### {i} ({f.get("figure")}, page {f.get("page")}, ' + (f'region rect {f.get("rect")} in points from the top-left corner, rendered at {f.get("dpi", 300)} dpi' if f.get('object') is None and f.get('rect') is not None else f'PDF object {f.get("object")}') + ')',
                     f'- file: {os.path.normpath(os.path.join(P, str(f.get("file", ""))))}' + (' (stored upside down in the PDF, "flip": "v": the short draws it flipped back)' if f.get('flip') else ''),
                     f'- panel: {cell(f.get("panel") or "(not given)")}', f'- caption quote: "{cell(f.get("caption", ""))}"', f'- shows: {cell(f.get("shows", ""))}']
             if f.get('note'): out.append(f'- note: {cell(f["note"])}')

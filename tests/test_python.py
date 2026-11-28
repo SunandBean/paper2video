@@ -579,6 +579,34 @@ class Shorts(unittest.TestCase):
         self.assertNotEqual(self.run_py('figures.py', 'p1', '--page', '3')[0], 0)
         self.assertNotEqual(self.run_py('figures.py', 'p1/shorts/accuracy')[0], 0)
 
+    @unittest.skipUnless(HAVE_PYPDF and shutil.which('pdftoppm'), 'needs pypdf and pdftoppm (poppler)')
+    def test_a_vector_figure_is_a_rendered_region_of_the_page(self):
+        import figures
+        add_figures(self.base, 'p1')
+        code, out = self.run_py('figures.py', 'p1', '--page', '1', '--rect', '0,0,100,100', '--dpi', '72')
+        self.assertEqual(code, 0, out)
+        F = os.path.join(self.base, 'p1', 'paper', 'figures', 'p01_rect_0_0_100_100.png')
+        self.assertTrue(os.path.isfile(F), out); self.assertIn('"rect": [0.0, 0.0, 100.0, 100.0], "dpi": 72', out)
+        ver = figures.poppler()[1]
+        entry = {**FIG, 'rect': [0, 0, 100, 100], 'dpi': 72, 'poppler': ver, 'file': 'paper/figures/p01_rect_0_0_100_100.png'}; del entry['object']
+        js = "export const end = 'shortEndCard';\nconst FIG = await loadFigures(), img = FIG['f1'];\n"
+        def run(e):
+            with open(os.path.join(self.base, 'p1', 'figures.json'), 'w') as f: json.dump({'paper': 'p1', 'figures': [e]}, f)
+            self.fig_short(js=js)
+            code, out = self.short()
+            with open(os.path.join(self.base, 'p1', 'shorts', 'accuracy', 'build', 'VERIFY_auto.md')) as f: return code, out + f.read()
+        code, out = run(entry)
+        self.assertEqual(code, 0, out); self.assertIn('is region [0, 0, 100, 100] of page 1 of paper.pdf at 72 dpi, unchanged', out)
+        with open(F, 'wb') as f: f.write(figures.png(2, 2, 1, bytes([0, 64, 128, 255])))          # not what the PDF draws
+        code, out = run(entry)
+        self.assertEqual(code, 1); self.assertIn('rendered again with the same poppler', out)
+        code, out = run({**entry, 'poppler': '0.1'})                                                 # rendered elsewhere: the verifier compares
+        self.assertEqual(code, 0, out); self.assertIn('REVIEW fig f1', out)
+        self.assertIn("figures.json entry needs ['rect']", run({**entry, 'rect': ''})[1] + run({k: v for k, v in entry.items() if k != 'rect'})[1] or '')
+        self.assertNotEqual(self.run_py('figures.py', 'p1', '--page', '1', '--rect', '50,50,100,100')[0], 0)   # outside the page
+        code, out = self.run_py('figures.py', 'p1', '--page', '1', '--render')
+        self.assertEqual(code, 0, out); self.assertTrue(os.path.isfile(os.path.join(self.base, 'p1', 'paper', 'figures', 'p01_page72.png')))
+
     def test_two_shorts_do_not_open_on_the_same_figure(self):
         add_figures(self.base, 'p1')
         self.fig_short()

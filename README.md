@@ -100,7 +100,8 @@ p2v help                   # every command and option (fetch, check, tts, previe
 
 License: MIT (see LICENSE). The example job includes text from the Foundation4D paper (arXiv 2610.30340, NVIDIA, CC BY 4.0).
 
-Third-party: three.js (MIT), ffmpeg-static (downloads a GPL-3.0 FFmpeg build at install), kokoro-onnx (MIT) and Kokoro-82M weights (Apache-2.0), supertonic (MIT code, Supertonic 3 weights under OpenRAIL-M), Playwright (Apache-2.0).
+Third-party: three.js (MIT), ffmpeg-static (downloads a GPL-3.0 FFmpeg build at install), kokoro-onnx (MIT) and Kokoro-82M weights (Apache-2.0), supertonic (MIT code, Supertonic 3 weights under OpenRAIL-M), Playwright (Apache-2.0), pypdf (BSD-3-Clause).
+Optional and not installed by `p2v setup`: poppler (GPL-2.0-or-later), run as separate programs when present: `pdftotext` for the paper's text and `pdftoppm` for taking a vector figure out of the PDF for a short.
 Korean subtitles need a Korean font (built into macOS; on Linux install Noto Sans CJK).
 
 If paper2video helped you, a ⭐ on this repo or subscribing to [@paper2videoai](https://www.youtube.com/@paper2videoai) means a lot.

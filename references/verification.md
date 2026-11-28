@@ -130,7 +130,10 @@ images shown, not a statement about a whole figure. Layer 5 applies.
 the panel. For each figure:
 - **Still a picture.** A figure the check lists as drawn at more than 4 times its stored size: on the sheet at
   100%, does it still show what the sentence says it shows? If the point is lost in the blur, FIX-AND-RERUN.
-- **Same image.** What the sheets show is that panel: cropped, scaled, moved or cross-faded, and nothing else. No
+- **Same image.** What the sheets show is that panel: cropped, scaled, moved or cross-faded, and nothing else.
+  For a figure taken as a region of the page (`rect` in the brief): the picture is that region of the PDF page, with
+  nothing of the caption or the neighbouring text cut into it and nothing of the figure cut off that the sentence
+  needs. No
   retouching, no added objects, nothing drawn over it that reads as part of the result. Marks the short adds (a
   ring, a label, a verdict chip) are clearly the short's own.
 - **Same labels.** Method names, "fail" / "success", prompts and task names on screen match what the paper prints
