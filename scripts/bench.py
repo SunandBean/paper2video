@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the same paper's video with different writer models, under the same readers, and compare.
 
-    p2v bench run <arxiv id> --writers <spec>[,<spec>...] [--dir DIR] [--verifier SPEC] [--reviewer SPEC] [--parallel N] [--minutes M]
+    p2v bench run <arxiv id> --writers <spec>[,<spec>...] [--dir DIR] [--verifier SPEC] [--reviewer SPEC] [--parallel N] [--minutes M] [--resume]
     p2v bench score <DIR> [--scorers SPEC,SPEC]
     p2v bench report <DIR>
 
@@ -39,9 +39,9 @@ Work until the final report SKILL.md asks for, print it, and stop.'''
 
 AGY_COMMANDS = 'ls cat head tail grep wc sed find mkdir echo pwd date sort uniq cut tr diff true test cd'
 
-def harness_cmd(harness, model, home, paper):
+def harness_cmd(harness, model, home, paper, lead=''):
     """(argv, extra environment) for one unattended run of the whole skill in `home`."""
-    prompt = PROMPT.format(root=ROOT, paper=paper, jobs=os.path.join(home, 'jobs'))
+    prompt = lead + PROMPT.format(root=ROOT, paper=paper, jobs=os.path.join(home, 'jobs'))
     if harness == 'claude': return [P2V, 'run', paper], {'P2V_WRITER': model}
     if harness == 'codex':  return ['codex', 'exec', '--skip-git-repo-check', '-C', home, '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', '-m', model, prompt], {}
     if harness == 'agy':
@@ -58,7 +58,18 @@ def harness_cmd(harness, model, home, paper):
         prompt = prompt + note
         return ['grok', '--single', prompt, '-m', model, '--cwd', home, '--permission-mode', 'dontAsk', *[x for r in rules_ for x in ('--allow', r)],
                 '--no-subagents', '--disable-web-search', '--output-format', 'plain'], {}
-    if harness == 'opencode': return ['opencode', 'run', prompt, '-m', model, '--dir', home, '--auto'], {}
+    if harness == 'opencode':
+        # a provider from the environment: P2V_BENCH_OPENAI_BASE (+ _KEY) adds "bench/<model>" served by any OpenAI-compatible
+        # endpoint (a strata or vLLM server on another machine, through a tunnel), next to the user's own opencode providers
+        env = {}
+        if model.startswith('bench/') and os.environ.get('P2V_BENCH_OPENAI_BASE'):
+            name = model.split('/', 1)[1]
+            ctx = int(os.environ.get('P2V_BENCH_CONTEXT', '131072'))
+            env['OPENCODE_CONFIG_CONTENT'] = json.dumps({'compaction': {'auto': True}, 'share': 'disabled', 'autoupdate': False,
+                'provider': {'bench': {'npm': '@ai-sdk/openai-compatible', 'name': 'bench endpoint',
+                'options': {'baseURL': os.environ['P2V_BENCH_OPENAI_BASE'], 'apiKey': os.environ.get('P2V_BENCH_OPENAI_KEY', 'none')},
+                'models': {name: {'name': name, 'tool_call': True, 'limit': {'context': ctx, 'input': ctx - 4096, 'output': 16384}}}}}})
+        return ['opencode', 'run', prompt, '-m', model, '--dir', home, '--auto'], env
     sys.exit(f'p2v bench: no harness "{harness}" (claude, codex, agy, grok, cursor, opencode)')
 
 def slug(spec): return re.sub(r'[^A-Za-z0-9.]+', '-', spec).strip('-')
@@ -71,28 +82,52 @@ def read(f):
 
 
 # ---------- run ----------
-def run_one(spec, paper, base, readers, minutes):
+RESUME = '''The paper2video job for {paper} under {jobs} was started earlier and is not finished: the last session stopped
+before the video existed. Carry on from where it is, do not start over. Run `{p2v} status {job}`: it says which step the
+job is at and the next command. Everything else is as before:
+
+'''
+MAX_RESUMES = 5   # a session that ends early is started again on the same files, as a person would type "go on"; counted per writer
+
+def run_one(spec, paper, base, readers, minutes, resume=False):
+    """One writer: a session, then (while the video does not exist and time is left) new sessions on the same files.
+    Every writer gets the same rule, so how often it had to be restarted is part of what is compared."""
     harness, _, model = spec.partition(':')
     home = os.path.join(base, slug(spec)); os.makedirs(os.path.join(home, 'jobs'), exist_ok=True); os.makedirs(os.path.join(home, 'logs'), exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if not k.startswith('P2V_')}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('P2V_') or k.startswith('P2V_BENCH_')}
     env.update({'P2V_HOME': home, 'P2V_VERIFIER': readers['verifier'], 'P2V_REVIEWER': readers['reviewer']})
     server = None
-    if harness != 'claude':   # the steps a confined shell cannot run: a server outside, for this work folder only
-        server = subprocess.Popen([sys.executable, os.path.join(HERE, 'remote.py'), 'serve'], env=env, stdout=subprocess.PIPE, text=True)
-        for _ in range(2):
-            k, _, v = server.stdout.readline().strip().removeprefix('export ').partition('=')
-            env[k] = v
-    argv, extra = harness_cmd(harness, model, home, paper); env.update(extra)
-    t0 = time.time(); started = datetime.datetime.now().isoformat(timespec='seconds')
-    print(f'[{spec}] started in {home}', flush=True)
-    with open(os.path.join(home, 'writer.log'), 'w', encoding='utf-8') as log:
-        try: code = subprocess.run(argv, cwd=home, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=minutes * 60).returncode
-        except subprocess.TimeoutExpired: code = 'timeout'
-        except OSError as e: code = f'not started ({e})'
+    if harness != 'claude':   # the steps a confined shell cannot run: a server outside, for this work folder only (files: no socket needed)
+        server = subprocess.Popen([sys.executable, os.path.join(HERE, 'remote.py'), 'serve', '--dir', os.path.join(home, '.p2v-requests')], env=env, stdout=subprocess.PIPE, text=True)
+        k, _, v = server.stdout.readline().strip().removeprefix('export ').partition('=')
+        env[k] = v
+    old = read_json(os.path.join(home, 'bench.json'), {}) if resume else {}
+    sessions, spent = old.get('sessions', 1 if old else 0), old.get('minutes', 0) * 60
+    started = old.get('started') or datetime.datetime.now().isoformat(timespec='seconds'); code = old.get('exit')
+    print(f'[{spec}] {"resumed" if old else "started"} in {home}', flush=True)
+    with open(os.path.join(home, 'writer.log'), 'a', encoding='utf-8') as log:
+        while spent < minutes * 60 and sessions <= MAX_RESUMES:
+            if sessions and facts(home).get('reached') == 'video': break
+            if sessions:
+                J = job_of(home)
+                base_prompt = harness_cmd(harness, model, home, paper)
+                job = os.path.basename(J) if J else paper
+                if harness == 'claude': argv, extra = base_prompt            # `p2v run` again: the skill starts by reading the job's state
+                else:
+                    pre = RESUME.format(paper=paper, jobs=os.path.join(home, 'jobs'), p2v=P2V, job=job)
+                    argv, extra = harness_cmd(harness, model, home, paper, lead=pre)
+                log.write(f'\n===== session {sessions + 1} (resume) =====\n'); log.flush()
+            else: argv, extra = harness_cmd(harness, model, home, paper)
+            t0 = time.time()
+            try: code = subprocess.run(argv, cwd=home, env={**env, **extra}, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=max(60, minutes * 60 - spent)).returncode
+            except subprocess.TimeoutExpired: code = 'timeout'
+            except OSError as e: code = f'not started ({e})'; spent += time.time() - t0; sessions += 1; break
+            spent += time.time() - t0; sessions += 1
+            if code == 'timeout': break
     if server: server.terminate()
-    doc = {'writer': spec, 'paper': paper, 'started': started, 'minutes': round((time.time() - t0) / 60, 1), 'exit': code, **readers}
+    doc = {'writer': spec, 'paper': paper, 'started': started, 'minutes': round(spent / 60, 1), 'sessions': sessions, 'exit': code, **readers}
     json.dump(doc, open(os.path.join(home, 'bench.json'), 'w'), indent=1)
-    print(f'[{spec}] finished: exit {code}, {doc["minutes"]} min', flush=True)
+    print(f'[{spec}] finished: {facts(home).get("reached")}, {sessions} session(s), {doc["minutes"]} min', flush=True)
 
 def cmd_run(args):
     opt = lambda k, d=None: args[args.index(k) + 1] if k in args else d
@@ -102,11 +137,13 @@ def cmd_run(args):
     readers = {'verifier': opt('--verifier', 'claude:opus'), 'reviewer': opt('--reviewer', 'codex')}
     par, minutes = int(opt('--parallel', '3')), int(opt('--minutes', '120'))
     os.makedirs(base, exist_ok=True)
-    todo = [w for w in writers if not os.path.exists(os.path.join(base, slug(w), 'bench.json'))]
+    resume = '--resume' in args   # writers that ran before and did not reach a video get more sessions (up to MAX_RESUMES in all)
+    todo = [w for w in writers if not os.path.exists(os.path.join(base, slug(w), 'bench.json'))
+            or (resume and facts(os.path.join(base, slug(w))).get('reached') != 'video')]
     print(f'{len(todo)} writers to run ({len(writers) - len(todo)} already done) in {base}; readers: {readers}; {par} at a time')
     sem = threading.Semaphore(par)
     def work(w):
-        with sem: run_one(w, paper, base, readers, minutes)
+        with sem: run_one(w, paper, base, readers, minutes, resume=resume)
     ts = [threading.Thread(target=work, args=(w,)) for w in todo]
     for t in ts: t.start(); time.sleep(5)
     for t in ts: t.join()
@@ -123,7 +160,7 @@ def facts(home):
     import rules
     from check_claims import nums
     b = read_json(os.path.join(home, 'bench.json'), {}) or {}
-    out = {'writer': b.get('writer', os.path.basename(home)), 'minutes': b.get('minutes'), 'exit': b.get('exit')}
+    out = {'writer': b.get('writer', os.path.basename(home)), 'minutes': b.get('minutes'), 'sessions': b.get('sessions', 1), 'exit': b.get('exit')}
     J = job_of(home)
     if not J: return {**out, 'reached': 'nothing'}
     job = os.path.basename(J); B = os.path.join(J, 'build')
@@ -230,7 +267,7 @@ def cmd_report(args):
         rows.append(f)
     json.dump(rows, open(os.path.join(base, 'report.json'), 'w'), indent=1)
     mean = lambda f, k: (lambda v: round(sum(v) / len(v), 1) if v else None)([s[k] for s in f['scores'].values() if isinstance(s.get(k), (int, float))])
-    cols = [('writer', lambda f: f['writer']), ('reached', lambda f: f.get('reached')), ('min', lambda f: f.get('minutes')), ('usd', lambda f: f.get('usd')),
+    cols = [('writer', lambda f: f['writer']), ('reached', lambda f: f.get('reached')), ('sess', lambda f: f.get('sessions')), ('min', lambda f: f.get('minutes')), ('usd', lambda f: f.get('usd')),
             ('verify', lambda f: f'{f.get("verify_first") or "-"} x{f.get("verify_rounds") or 0}'), ('review r1', lambda f: f'{f.get("review_first_blockers")}B {f.get("review_first_minors")}m' if f.get('review_rounds') else '-'),
             ('review', lambda f: f'{f.get("review_last") or "-"} x{f.get("review_rounds") or 0}'), ('check', lambda f: f'{f.get("check_fail")}F {f.get("check_warn")}W' if 'check_fail' in f else '-'),
             ('sec', lambda f: f.get('seconds')), ('scenes', lambda f: f.get('scenes')), ('custom', lambda f: f.get('custom_scenes')), ('nums', lambda f: f.get('numbers_said')),

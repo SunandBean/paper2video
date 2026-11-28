@@ -242,7 +242,7 @@ run_unattended() {
 CMD="${1:-help}"; shift || true
 # A sandboxed agent cannot use the tools folder, start the browser or run the readers: with P2V_REMOTE set, those steps are
 # run by `scripts/remote.py serve` outside the sandbox (it accepts nothing else).
-if [ -n "${P2V_REMOTE:-}" ]; then case "$CMD" in fetch|check|status|tts|preview|render|verify|review) exec "$SYSPY" "$ROOT/scripts/remote.py" call "$CMD" "$@" ;; esac; fi
+if [ -n "${P2V_REMOTE:-}" ]; then case "$CMD" in doctor|fetch|check|status|tts|preview|render|verify|review) exec "$SYSPY" "$ROOT/scripts/remote.py" call "$CMD" "$@" ;; esac; fi
 case "$CMD" in
   setup)   setup ;;
   doctor)  doctor ;;

@@ -262,6 +262,15 @@ class BenchAndRemote(unittest.TestCase):
             self.assertEqual(r.returncode, 2); self.assertIn('only these steps', r.stdout)
         finally: srv.shutdown()
 
+    def test_remote_over_files(self):
+        import remote, threading
+        with tempfile.TemporaryDirectory() as d:
+            q = os.path.join(d, 'q')
+            env = {**{k: v for k, v in os.environ.items() if not k.startswith('P2V_')}, 'P2V_REMOTE': f'file:{q}', 'P2V_JOBS': d}
+            threading.Thread(target=remote.serve_dir, args=(q,), daemon=True).start()
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'remote.py'), 'call', 'setup'], env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 2); self.assertIn('only these steps', r.stdout); self.assertEqual([f for f in os.listdir(q) if f.endswith('.json')], [])
+
     def test_bench_helpers(self):
         import bench
         self.assertEqual(bench.slug('opencode:ollama-local/qwen3.8:27b-mlx'), 'opencode-ollama-local-qwen3.8-27b-mlx')
