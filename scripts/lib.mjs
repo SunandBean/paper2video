@@ -24,6 +24,8 @@ export const toolsDir = root => process.env.P2V_TOOLS ? expand(process.env.P2V_T
   : pluginId(root) ? path.join(HOME, '.claude', 'plugins', 'data', pluginId(root)) : path.join(root, '.tools');
 export const workDir = root => process.env.P2V_HOME ? expand(process.env.P2V_HOME)
   : under(root, path.join(HOME, '.claude')) ? path.join(HOME, 'paper2video') : root;
+// The channel's own mark for shorts (brand.json and a logo file): the user's, kept out of the repository.
+export const brandDir = root => process.env.P2V_BRAND ? expand(process.env.P2V_BRAND) : path.join(workDir(root), 'brand');
 export const jobsDir = root => process.env.P2V_JOBS ? expand(process.env.P2V_JOBS) : path.join(workDir(root), 'jobs');
 export const videosDir = root => process.env.P2V_OUT ? expand(process.env.P2V_OUT) : path.join(workDir(root), 'videos');
 // Job references. A job is "<id>" (jobs/<id>/). A short of that job is the nested folder "<id>/shorts/<slug>"

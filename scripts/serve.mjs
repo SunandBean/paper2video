@@ -2,7 +2,7 @@
 // Local server for the player + frame sink + muxer. Listens on 127.0.0.1 only.
 //   node scripts/serve.mjs [--port 8765]
 // Routes:
-//   GET  /...                  static files: /jobs/* from the jobs dir, /node_modules/* from the tools dir, the rest from the skill folder
+//   GET  /...                  static files: /jobs/* from the jobs dir, /node_modules/* from the tools dir, /brand/* from the brand dir, the rest from the skill folder
 //   <job> is a job id, or a short's reference "<id>/shorts/<slug>" sent as one URL-encoded path part
 //   POST /frame/<job>/<n>      save JPEG body to <jobs>/<job>/build/frames/<n>.jpg
 //   POST /text/<job>           save the on-screen strings to <jobs>/<job>/build/onscreen.json (read by check_claims.py)
@@ -13,7 +13,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isMain, resolveFfmpeg, mux, jobsDir, toolsDir, JOB_REF_RE } from './lib.mjs';
+import { isMain, resolveFfmpeg, mux, jobsDir, toolsDir, brandDir, JOB_REF_RE } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
@@ -28,7 +28,7 @@ const readBody = req => new Promise((res, rej) => {
 
 export function startServer(port = 8765, { onDone, onListen } = {}) {
   const ffmpeg = resolveFfmpeg(ROOT);
-  const JOBS = jobsDir(ROOT), NODE = path.join(toolsDir(ROOT), 'node_modules');
+  const JOBS = jobsDir(ROOT), NODE = path.join(toolsDir(ROOT), 'node_modules'), BRAND = brandDir(ROOT);
   const finish = job => onDone && onDone(job, status[job]);
   const srv = http.createServer(async (req, res) => {
     try {
@@ -79,6 +79,7 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
       const rel = decodeURIComponent(u.pathname);
       const [base, sub] = rel.startsWith('/jobs/') ? [JOBS, rel.slice(6)]
         : rel.startsWith('/node_modules/') ? [NODE, rel.slice(14)]
+        : rel.startsWith('/brand/') ? [BRAND, rel.slice(7)]
         : [ROOT, rel === '/' ? 'engine/index.html' : rel.slice(1)];
       if (sub.includes('\0')) { res.writeHead(400); res.end(); return; }
       const p = path.resolve(base, sub);

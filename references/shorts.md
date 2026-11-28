@@ -52,6 +52,20 @@ still either way.
 paper figure with third-party content comes out `open`, for the user to settle. It may create and edit files only
 under the jobs folder: a problem in the skill itself stops it and is reported, not patched.
 
+**The channel's mark.** A short can carry the channel's logo and name like a watermark. Put them in the work
+folder, outside the repository (`brand/` is in `.gitignore`):
+
+```
+<work folder>/brand/brand.json    { "name": "Channel name", "logo": "logo.png", "position": "top" }
+<work folder>/brand/logo.png      square; drawn as a 60 px circle
+```
+
+With that file every short shows the mark, centred just above the safe area and steady through every cut
+(`"position": "bottom"` puts it just under the safe area, where the platform already writes the channel's name).
+Either of `name` and `logo` may be left out; without the file there is no mark. It is the channel's, not the
+paper's: the claim and safe-area checks do not look at it, and it is not part of a short's `inputs:` hash. The full
+video does not show it.
+
 **Revising a published short.** Set `"rev": 2` (then 3, ...) in `short`. The files are then named
 `build/<id>_<slug>-r2.mp4` and `<video name>_short-<slug>-r2.mp4`, and the earlier MP4s stay where they are.
 

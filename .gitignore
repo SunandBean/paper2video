@@ -13,4 +13,5 @@ jobs/*/paper/paper.pdf
 logs/
 __pycache__/
 local/
+brand/
 videos/

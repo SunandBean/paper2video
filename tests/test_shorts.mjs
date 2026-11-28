@@ -175,6 +175,12 @@ t('VERIFY.md: the last overall line is the verdict; the inputs line names the fi
   write(path.join(S, 'scenes.js'), "import * as full from '/jobs/h/scenes.js';"); const g1 = short.inputsHash(J, S);
   write(path.join(J, 'scenes.js'), '// full video, edited again'); assert.notEqual(short.inputsHash(J, S), g1, 'imported scenes of the job are an input');
 });
+t('the brand folder is the work folder\'s brand/, or P2V_BRAND', () => {
+  const was = process.env.P2V_BRAND; delete process.env.P2V_BRAND;
+  assert.equal(lib.brandDir(ROOT), path.join(lib.workDir(ROOT), 'brand'));
+  process.env.P2V_BRAND = path.join(tmp, 'my-brand'); assert.equal(lib.brandDir(ROOT), path.join(tmp, 'my-brand'));
+  if (was === undefined) delete process.env.P2V_BRAND; else process.env.P2V_BRAND = was;
+});
 t('probe: what makes an MP4 not a short', () => {
   const good = { width: 1080, height: 1920, fps: 30, vcodec: 'h264', acodec: 'aac', seconds: 52 };
   assert.deepEqual(short.probeProblems(good), []);

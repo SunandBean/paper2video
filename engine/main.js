@@ -11,6 +11,19 @@ const base = `/jobs/${JOB}`;
 const TIMING = await (await fetch(`${base}/build/timing.json`, { cache: 'no-store' })).json();
 const SCRIPT = await (await fetch(`${base}/script.json`, { cache: 'no-store' })).json();
 const mod = await import(`${base}/scenes.js?v=${Date.now()}`);
+// The channel's mark on a short: <work folder>/brand/brand.json { "name": "...", "logo": "logo.png", "position": "top" | "bottom" }
+// with the logo file beside it (served as /brand/*). No file, no mark. Portrait jobs only: the full video is unchanged.
+let BRAND = null;
+if (PORTRAIT) {
+  try {
+    const r = await fetch('/brand/brand.json', { cache: 'no-store' });
+    const b = r.ok ? await r.json() : null;
+    if (b && (b.name || b.logo)) {
+      BRAND = { name: String(b.name || '').trim(), position: b.position === 'bottom' ? 'bottom' : 'top', img: null };
+      if (b.logo) { const im = new Image(); im.src = '/brand/' + String(b.logo); try { await im.decode(); BRAND.img = im; } catch { console.warn('brand logo could not be loaded:', b.logo); } }
+    }
+  } catch { /* no brand folder */ }
+}
 const factories = { ...(mod.default || {}), ...mod };
 const LABELS = Object.fromEntries((SCRIPT.scenes || []).map(s => [s.id, s.label || '']));
 const STYLE = SCRIPT.style || {};
@@ -229,6 +242,20 @@ export function renderAt(T) {
   const fade = PORTRAIT ? Math.max(i === 0 ? 0 : 1 - seg(t, 0, .2), seg(t, sc.dur - .2, sc.dur))
     : Math.max(i === 0 ? 1 - seg(t, 0, .6) : 1 - seg(t, 0, .35), seg(t, sc.dur - .3, sc.dur));
   if (fade > 0) { ctx.save(); ctx.globalAlpha = fade; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.restore(); }
+  if (BRAND) brandMark();
+}
+// The channel's logo and name, centred just above the safe area (or just under it): small, steady through every cut,
+// like a watermark. It is the channel's, not the paper's: it is not recorded as text of the short, so the claim and
+// safe-area checks do not see it. Above the safe area the middle of the frame is free of platform UI (its icons sit in
+// the corners); under the safe area the platform writes the channel's name itself, so "top" is the default.
+function brandMark() {
+  const size = 60, fs = 36, gap = BRAND.img && BRAND.name ? 16 : 0;
+  ctx.save(); ctx.font = `700 ${fs}px ${FONT}`; const tw = BRAND.name ? ctx.measureText(BRAND.name).width : 0; ctx.restore();
+  const w = (BRAND.img ? size : 0) + gap + tw, x0 = W / 2 - w / 2, cy = BRAND.position === 'bottom' ? SAFE.y + SAFE.h + 56 : SAFE.y - 56;
+  const was = REC; REC = false;
+  if (BRAND.img) { ctx.save(); ctx.globalAlpha = .95; ctx.beginPath(); ctx.arc(x0 + size / 2, cy, size / 2, 0, 6.2832); ctx.clip(); ctx.drawImage(BRAND.img, x0, cy - size / 2, size, size); ctx.restore(); }
+  if (BRAND.name) txt(ctx, BRAND.name, x0 + (BRAND.img ? size + gap : 0), cy + fs * .35, { size: fs, weight: 700, color: '#ffffff', alpha: .9 });
+  REC = was;
 }
 window.renderAt = renderAt;
 
