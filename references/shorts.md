@@ -90,7 +90,11 @@ verification sends the short back to the verifier.
   or forward and backward), which part of the model or pipeline (attention alone, or the whole model), per step or
   end to end. Then benchmark, split, metric direction, comparison set, training or tuning condition, hardware and
   input size, "up to", "on average".
-- **Last sentence: the pointer to the full video.** It cites no claim, has no number, and says "full video".
+- **Last sentence: the pointer to the full video.** It cites no claim, has no number, and says "full video" (in a
+  Korean short: "전체 영상", "풀영상" or "본편"; for other languages the verifier checks it).
+- **A short in another language** follows the job's `lang` (the skeleton copies it, and the narration engine with
+  it). The first sentence still has at most 10 words (어절 in Korean). The length estimate counts Korean in
+  characters (about 6.4 a second, from a small sample); as always, only the measured length counts.
 - `allow_numbers` lists keys of the job's `allow_numbers` that this short shows or says (arXiv id, license version,
   product names such as H100). A name with a digit in it (T4, A100, GPT-2) that stands word for word in the quote or
   text of a claim the short cites needs no entry: it is that claim's wording. A short cannot allow a number of its
@@ -362,5 +366,4 @@ same rule as for a job.
   8-bit Flate RGB or gray). Where the PDF draws an image upside down, `flip` is set by hand.
 - A measure for "the picture has content", beyond "the strips are not flat background".
 - Word-level caption timing (needs alignment from the TTS engine; chunks are timed by text share for now).
-- A Korean portrait fixture and a check for the "full video" pointer in languages other than English.
 - Frame rates other than 30, 1:1 and 4:5 formats, a chosen cover frame, shorts in `p2v run`.

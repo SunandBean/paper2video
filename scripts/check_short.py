@@ -29,7 +29,8 @@ Rules (each one is a FAIL):
   * 1080x1920 at 30 fps; 6-9 sentences; "rev", when given, is an integer >= 2
   * every claim id and every allow_numbers key exists in the job's claims.json; every figure id in its figures.json
   * every sentence but the last cites at least one claim or figure; the last one (the pointer to the full video) cites
-    no claim, has no number, and in an English short contains "full video"; scenes.js uses shortEndCard
+    no claim, has no number, and contains the pointer phrase of its language ("full video"; Korean: "전체 영상",
+    "풀영상" or "본편"); scenes.js uses shortEndCard
   * the hook: the first sentence has at most 10 words (the first two seconds belong to the picture), cites a claim or
     a figure, and any number in it comes from its own claims. It needs no number: the number is the payoff
   * the payoff: `short.payoff` names a sentence that is neither the first nor the last; it has a number, and its
@@ -58,6 +59,9 @@ from check_claims import nums, spoken_numbers, norm, claim_numbers, check, repor
 SLUG = r'[a-z0-9][a-z0-9-]{0,39}'
 MIN_SENTENCES, MAX_SENTENCES, MAX_SHORTS = 6, 9, 3
 MIN_SECONDS, MAX_SECONDS = 45.0, 60.0
+KO_CHARS_PER_SECOND = 6.4 # Supertonic Korean at speed 1.0: characters without spaces, measured on the Korean fixtures (a small sample)
+# What the last sentence must contain, by language: the pointer to the full video. Other languages are left to the verifier.
+POINTER = {'en': ('full video',), 'ko': ('전체 영상', '풀영상', '풀 영상', '본편')}
 WORDS_PER_SECOND = 2.95   # Kokoro at speed 1.0 on short scripts: four shorts estimated at 2.67 (the long videos' rate) came out 5-12% shorter
 MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on the picture, it does not explain
 MAX_FIRST_WORDS = 30      # words drawn in frame 0: more than this and the still of a feed is a page of text, not a picture
@@ -107,11 +111,14 @@ def estimate_seconds(script):
     """Length of a portrait short before the TTS has run: words at the measured rate plus the silences tts.py adds."""
     sc = script.get('scenes', [])
     words = sum(len(pair[1].split()) for s in sc for pair in s.get('s', []))
+    speech = words / WORDS_PER_SECOND
+    if (script.get('lang') or 'en').lower() == 'ko':   # Korean is counted in characters: its words are too uneven in length
+        speech = sum(len(re.sub(r'\s', '', pair[1])) for s in sc for pair in s.get('s', [])) / KO_CHARS_PER_SECOND
     gaps = sum(max(0, len(s.get('s', [])) - 1) for s in sc) * 0.35
     hold = (script.get('short') or {}).get('end_hold')
     hold = min(5.0, max(1.5, float(hold))) if isinstance(hold, (int, float)) and not isinstance(hold, bool) else 2.5
     edges = 0.9 + max(0, len(sc) - 2) * 0.9 + (0.3 + hold if len(sc) > 1 else 0)   # first scene, middle scenes, last scene
-    return words / WORDS_PER_SECOND + gaps + edges
+    return speech + gaps + edges
 
 def mask(hook):
     """A hook with its numbers removed, as a word list: two hooks that differ only in their numbers look the same."""
@@ -378,8 +385,10 @@ def short_rows(job, slug):
         k, sub, tts = sent[-1]
         if cmap.get(k): rows.append(('FAIL', k, 'the last sentence points to the full video and cites no claim'))
         if said_numbers(sub, tts): rows.append(('FAIL', k, 'the last sentence points to the full video and has no number'))
-        if (script.get('lang') or 'en').lower() == 'en' and 'full video' not in sub.lower():
-            rows.append(('FAIL', k, 'the last sentence must point to the full video (say "full video")'))
+        want = POINTER.get((script.get('lang') or 'en').lower())
+        if want and not any(w in sub.lower() for w in want):
+            rows.append(('FAIL', k, 'the last sentence must point to the full video (say ' + ' or '.join(f'"{w}"' for w in want) + ')'))
+        elif not want: rows.append(('INFO', k, f'no pointer phrase is known for lang "{script.get("lang")}": the verifier checks that the last sentence points to the full video'))
     js = ''.join(open(os.path.join(S, f), encoding='utf-8').read() for f in sorted(os.listdir(S)) if f.endswith('.js'))
     if 'shortEndCard' not in js: rows.append(('FAIL', 'end card', 'scenes.js does not use shortEndCard for the last scene'))
     allowed = allowed_numbers(doc, short.get('allow_numbers') or [])

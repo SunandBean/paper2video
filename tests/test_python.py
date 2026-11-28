@@ -388,6 +388,22 @@ class Shorts(unittest.TestCase):
         make_short(self.base, 'p1', 'accuracy', js='export const end = 1;\n')
         self.assertIn('scenes.js does not use shortEndCard', self.short()[1])
 
+    def test_pointer_and_length_in_other_languages(self):
+        import check_short
+        make_short(self.base, 'p1', 'accuracy')
+        P = os.path.join(self.base, 'p1', 'shorts', 'accuracy', 'script.json')
+        with open(P) as f: script = json.load(f)
+        def save(lang, last):
+            script['lang'] = lang; script['scenes'][-1]['s'][-1] = [last, last]
+            with open(P, 'w') as f: json.dump(script, f, ensure_ascii=False)
+            return self.short()[1]
+        self.assertIn('the last sentence must point to the full video (say "전체 영상" or "풀영상" or "풀 영상" or "본편")', save('ko', 'The full video explains the rest.'))
+        self.assertNotIn('must point to the full video', save('ko', '나머지는 전체 영상에서 설명해요.'))
+        out = save('ja', '続きは本編で。')
+        self.assertNotIn('must point to the full video', out); self.assertIn('no pointer phrase is known for lang "ja"', out)
+        ko = {'lang': 'ko', 'scenes': [{'s': [['', '가나다라 마바사']]}, {'s': [['', '아자차카 타파하']]}]}   # 14 characters, 2 scenes
+        self.assertAlmostEqual(check_short.estimate_seconds(ko), 14 / check_short.KO_CHARS_PER_SECOND + 0.9 + 2.8)
+
     def test_sentence_count_format_and_rev(self):
         make_short(self.base, 'p1', 'accuracy', SHORT_SENTS[:3] + SHORT_SENTS[-1:])
         self.assertIn('4 sentences; a short has 6-9', self.short()[1])

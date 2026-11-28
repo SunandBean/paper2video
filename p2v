@@ -27,7 +27,8 @@
 #                             <job>/paper/figures/ (for a short that shows a paper figure; see references/shorts.md)
 #   p2v gpus                  GPUs the renderer can use (pick one with --gpu-device or P2V_GPU_DEVICE)
 #   p2v collect               re-link every finished video into the videos folder
-#   p2v smoke [--ko] [--short]  end-to-end toolchain test (--short also renders the portrait fixture _smoke/shorts/demo)
+#   p2v smoke [--ko] [--short]  end-to-end toolchain test (--short also renders the portrait fixture _smoke/shorts/demo;
+#                             with --ko as well, the Korean portrait fixture _smoke_ko/shorts/demo)
 #   p2v test                  fast regression tests (no tools or network needed)
 #   p2v run <link> [overrides]  unattended run through `claude -p` (log in <work>/logs/)
 #   p2v paths                 print the resolved folders as export lines
@@ -165,6 +166,11 @@ smoke() {
       i.lines.forEach(l => console.log(l));
       if (i.width !== 1080 || i.height !== 1920 || i.fps !== 30 || i.vcodec !== 'h264' || i.acodec !== 'aac') { console.error('not a 1080x1920 30 fps h264 + aac MP4'); process.exit(1); }
     " --input-type=module)
+  fi
+  if [[ " $* " == *" --ko "* && " $* " == *" --short "* ]]; then
+    seed_job _smoke_ko/shorts/demo
+    echo "== ko short 1/2 supertonic tts"; "$PY" "$ROOT/scripts/tts.py" _smoke_ko/shorts/demo
+    echo "== ko short 2/2 render (1080x1920, Korean captions)"; node "$ROOT/scripts/render.mjs" _smoke_ko/shorts/demo
   fi
   echo "ALL PASS -> $P2V_JOBS/_smoke/build/_smoke.mp4"
 }
