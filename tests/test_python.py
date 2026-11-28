@@ -518,6 +518,15 @@ class Shorts(unittest.TestCase):
         self.fig_short(sents=sents, figures={'body.0': ['f1']}, onscreen={'items': [], 'scene_text': {'body': FIG_TEXT}, 'first_frame': []})
         self.assertNotIn('the first frame shows', self.short()[1])          # a figure later in the short: the scene rule is enough
 
+    def test_a_chip_on_a_figure_may_not_cover_its_data(self):
+        add_figures(self.base, 'p1')
+        on = {'items': [], 'scene_text': {'hook': FIG_TEXT}, 'first_frame': FIG_TEXT}
+        self.fig_short(onscreen={**on, 'figure_labels': {'yellow = DPO': {'ink': 0.014, 'placed': 'by the scene'}}})
+        code, out = self.short(strict=HAVE_PYPDF)
+        self.assertEqual(code, 1); self.assertIn('the chip "yellow = DPO" covers part of the figure it is drawn on (1.4% of the area under it', out)
+        self.fig_short(onscreen={**on, 'figure_labels': {'pink = PPO': {'ink': 0.0, 'placed': 'by the template'}}})
+        self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])
+
     def test_a_small_figure_blown_up_is_noted_for_the_verifier(self):
         add_figures(self.base, 'p1')
         on = {'items': [], 'scene_text': {'hook': FIG_TEXT}, 'first_frame': FIG_TEXT}

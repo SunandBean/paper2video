@@ -66,6 +66,7 @@ WORDS_PER_SECOND = 2.98   # Kokoro at speed 1.0 on short scripts: four shorts es
 MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on the picture, it does not explain
 MIN_HOOK_DETAIL = 0.2     # share of frame 0 with clear local contrast: hook pictures measured 0.27-0.61, a backdrop with a few labels 0.08-0.12
 MAX_FIRST_WORDS = 30      # words drawn in frame 0: more than this and the still of a feed is a page of text, not a picture
+MAX_LABEL_INK = 0.003     # share of a figure's own ink a chip drawn on it may cover: a grazed error-bar cap, not a data point
 MAX_ENLARGE = 4.0         # a paper image drawn wider than this many times its stored width looks soft on a phone
 # Openers that could sit in front of any paper. A hook has to be about this paper.
 STOCK = ['did you know', "you won't believe", 'you wont believe', 'what if i told you', 'this changes everything',
@@ -364,6 +365,12 @@ def figure_rows(P, job, S, script, on):
         if i in known and isinstance(v, dict) and isinstance(v.get('scale'), (int, float)) and v['scale'] > MAX_ENLARGE:
             rows.append(('REVIEW', f'fig {i}', f'drawn {v["scale"]:.1f} times its stored size ({v.get("stored")} px wide in the PDF, {v.get("drawn")} px on screen; over {MAX_ENLARGE:.0f} times looks soft on a phone): '
                          'prefer a larger panel of the paper or a lower zoom, or let the verifier confirm on the sheet that it still reads'))
+    # a chip the short draws on a figure (the key beside a ring) hides nothing the figure shows
+    for text, v in sorted((on.get('figure_labels') or {}).items()):
+        if isinstance(v, dict) and isinstance(v.get('ink'), (int, float)) and v['ink'] > MAX_LABEL_INK:
+            rows.append(('FAIL', 'figures', f'the chip "{text}" covers part of the figure it is drawn on ({v["ink"] * 100:.1f}% of the area under it is the figure\'s own ink; placed {v.get("placed", "?")}): '
+                         'a short hides no data of a paper figure. Drop side/dx/dy so the template finds an empty place, move it by hand, or shorten the text'))
+        elif isinstance(v, dict): rows.append(('PASS', 'figures', f'the chip "{text}" sits on an empty part of its figure'))
     # a figure that opens the short: frame 0 is the still a feed shows, so it already carries the source and the license
     first = on.get('first_frame')
     if isinstance(first, list) and keys and fmap.get(keys[0]):

@@ -245,6 +245,20 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
   };
 }
 
+// The share of a figure's own ink (pixels that are not the plate colour) under the frame rect r, when the figure is
+// drawn in `box`. 0 = r lies on empty plot area. A figure that is mostly not the plate colour (a photo) gives 0: there
+// is no "empty" to find in it.
+const INKY = new WeakMap();
+function inkUnder(img, plate, box, r) {
+  const p = [1, 3, 5].map(i => parseInt(plate.slice(i, i + 2), 16)), g = img.getContext('2d', { willReadFrequently: true });
+  const count = (x0, y0, w, h) => { const d = g.getImageData(x0, y0, w, h).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.max(Math.abs(d[i] - p[0]), Math.abs(d[i + 1] - p[1]), Math.abs(d[i + 2] - p[2])) > 40) n++; return n / (w * h); };
+  if (!INKY.has(img)) INKY.set(img, count(0, 0, img.width, img.height) > .6);
+  if (INKY.get(img)) return 0;
+  const sx = img.width / box.w, sy = img.height / box.h, x0 = Math.max(0, Math.floor((r.x - box.x) * sx)), y0 = Math.max(0, Math.floor((r.y - box.y) * sy));
+  const w = Math.min(img.width - x0, Math.ceil(r.w * sx)), h = Math.min(img.height - y0, Math.ceil(r.h * sy));
+  return w > 0 && h > 0 ? count(x0, y0, w, h) : 0;
+}
+
 // One paper figure shown whole: a plot or a diagram is read as a whole (axes, legend, title), so it is not cropped to
 // cover the frame the way figureCompare crops photos. The figure sits on a plate inside ZONE, as wide as the safe
 // area, and the same figure, enlarged and dimmed, fills the frame behind it. frames: 1-3 of { img, label, at, marks }
@@ -255,8 +269,9 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 // The rest of the frame is black: the figure is the one thing to look at. A frame may carry a `chip`
 // ({ text, bg, color, at }): a small coloured key beside its label, from sentence `at` on. A mark may carry a `label`
 // ({ text, bg, color, at, side, dx, dy }): a chip beside its ring ("pink = PPO"), which is where a key belongs when it
-// explains what the ring shows. side: 'left' | 'right' | 'top' | 'bottom' (default: toward the middle of the image);
-// dx, dy move it by fractions of the image, to a place where it hides no data.
+// explains what the ring shows. The template puts it at the place around the ring where it covers least of the figure;
+// side ('left' | 'right' | 'top' | 'bottom') and dx, dy (fractions of the image) place it by hand instead. How much of
+// the figure's ink lies under it is measured, and the check fails a chip that hides data.
 export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT }) {
   need(frames.length >= 1 && frames.length <= 3 && frames.every(f => f && f.img && String(f.label ?? '').trim()), 'figurePanel needs 1-3 frames { img, label }');
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figurePanel needs note and credit (a paper figure is shown with its source, license and changes)');
@@ -290,11 +305,24 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
           const L = m.label && String(m.label.text ?? '').trim() ? m.label : null;
           if (L) {
             const la = a * (Number.isInteger(L.at) ? eo(S.P(L.at, 0, .15)) : ma), pw = width(ctx, L.text, 36, 800) + 32.4, ph = 51.2;
-            const cx = box.x + m.at[0] * box.w, cy = box.y + m.at[1] * box.h, rx = m.rx * box.w, ry = m.ry * box.h, side = L.side || (m.at[0] > .5 ? 'left' : 'right');
-            let x = side === 'left' ? cx - rx - 8 - pw : side === 'right' ? cx + rx + 8 : cx - pw / 2;
-            let y = side === 'top' ? cy - ry - 8 - ph : side === 'bottom' ? cy + ry + 8 : cy - ry * .55 - ph / 2;
-            x = clamp(x + (L.dx || 0) * box.w, box.x + 6, box.x + box.w - pw - 6); y = clamp(y + (L.dy || 0) * box.h, box.y + 6, box.y + box.h - ph - 6);
-            pill(ctx, L.text, x, y, { size: 36, weight: 800, color: L.color || '#ffffff', bg: L.bg || color, alpha: la });
+            const cx = box.x + m.at[0] * box.w, cy = box.y + m.at[1] * box.h, rx = m.rx * box.w, ry = m.ry * box.h;
+            // a place beside the ring: side and t (-1..1 along that side of the ring), kept inside the figure
+            const spot = (side, t, gap = 8) => ({ w: pw, h: ph,
+              x: clamp((side === 'left' ? cx - rx - gap - pw : side === 'right' ? cx + rx + gap : cx + t * rx - pw / 2) + (L.dx || 0) * box.w, box.x + 6, box.x + box.w - pw - 6),
+              y: clamp((side === 'top' ? cy - ry - gap - ph : side === 'bottom' ? cy + ry + gap : cy + t * ry - ph / 2) + (L.dy || 0) * box.h, box.y + 6, box.y + box.h - ph - 6) });
+            // The chip must not hide what the figure shows. Unless the scene places it (side, dx, dy), the template tries the
+            // places around the ring and takes the one with the least of the figure's ink under it; the share is recorded
+            // for the check either way (onscreen.json "figure_labels").
+            if (!m._spot) {
+              const inward = m.at[0] > .5 ? 'left' : 'right', placed = L.side || L.dx || L.dy;
+              const tries = placed ? [spot(L.side || inward, L.side === 'top' || L.side === 'bottom' ? 0 : -.55)]
+                : [inward, inward === 'left' ? 'right' : 'left', 'bottom', 'top'].flatMap(sd => [8, 22, 40].flatMap(gap => [-.55, 0, .55, -.3, .3, -.8, .8, -1, 1].map(t => spot(sd, t, gap))));   // the first of equally empty places wins: close to the ring, on its inner side
+              const ringed = r => { const u = (r.x + r.w / 2 - cx) / (rx + r.w / 2), v = (r.y + r.h / 2 - cy) / (ry + r.h / 2); return u * u + v * v < .8; };   // not inside the ring itself
+              const scored = tries.map(r => ({ r, ink: inkUnder(f.img, plate, box, r) + (placed || !ringed(r) ? 0 : 1) }));
+              m._spot = scored.reduce((b, c) => (c.ink < b.ink - 1e-4 ? c : b));
+              (globalThis.__p2vLabels ||= {})[L.text] = { ink: Math.round(Math.min(1, m._spot.ink) * 10000) / 10000, placed: placed ? 'by the scene' : 'by the template' };
+            }
+            pill(ctx, L.text, m._spot.r.x, m._spot.r.y, { size: 36, weight: 800, color: L.color || '#ffffff', bg: L.bg || color, alpha: la });
           }
         }
       });
