@@ -64,6 +64,7 @@ KO_CHARS_PER_SECOND = 6.4 # Supertonic Korean at speed 1.0: characters without s
 POINTER = {'en': ('full video',), 'ko': ('전체 영상', '풀영상', '풀 영상', '본편')}
 WORDS_PER_SECOND = 2.95   # Kokoro at speed 1.0 on short scripts: four shorts estimated at 2.67 (the long videos' rate) came out 5-12% shorter
 MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on the picture, it does not explain
+MIN_HOOK_DETAIL = 0.2     # share of frame 0 with clear local contrast: hook pictures measured 0.27-0.61, a backdrop with a few labels 0.08-0.12
 MAX_FIRST_WORDS = 30      # words drawn in frame 0: more than this and the still of a feed is a page of text, not a picture
 MAX_ENLARGE = 4.0         # a paper image drawn wider than this many times its stored width looks soft on a phone
 MIN_FILL = 0.5            # smallest share of non-background pixels allowed above and below the safe area
@@ -459,6 +460,10 @@ def short_rows(job, slug):
     for v in on.get('violations') or []:
         rows.append(('FAIL', 'safe area', f'"{v.get("text", "")[:50]}" ({v.get("scene")}) is drawn {v.get("over")} px outside the safe area'))
     rows += fill_rows(on, f'{job}/shorts/{slug}')
+    d0 = (on.get('fill') or {}).get('detail0') if isinstance(on.get('fill'), dict) else None
+    if isinstance(d0, (int, float)) and d0 < MIN_HOOK_DETAIL:
+        rows.append(('REVIEW', 'hook', f'frame 0 has little to look at: {d0 * 100:.0f}% of it shows any detail (hook pictures measure {MIN_HOOK_DETAIL * 100:.0f}% or more; a backdrop with a few labels about 10%). '
+                     'The hook picture is on screen from the first frame; the verifier judges the first tile of the sheet'))
     if isinstance(on.get('first_frame'), list):
         n = sum(len(str(x).split()) for x in on['first_frame'])
         if n > MAX_FIRST_WORDS: rows.append(('REVIEW', 'hook', f'frame 0 draws {n} words (more than {MAX_FIRST_WORDS}): the still a feed shows should be a picture with a few labels, not text to read. The verifier judges it on the first tile of the sheet'))

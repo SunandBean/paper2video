@@ -55,7 +55,8 @@ function mergeAudit(audits) {
   const text = {};
   for (const x of a) for (const [scene, list] of Object.entries(x.scene_text || {})) text[scene] = [...new Set([...(text[scene] || []), ...list])];
   const fills = a.map(x => x.fill).filter(f => f && f.samples), low = k => fills.map(f => f[k]).sort((x, y) => x.min - y.min)[0];
-  const fill = fills.length ? { samples: fills.reduce((n, f) => n + f.samples, 0), top: low('top'), bottom: low('bottom') } : null;
+  const d0 = fills.map(f => f.detail0).find(v => typeof v === 'number'), dmin = fills.map(f => f.detail).filter(Boolean).sort((x, y) => x.min - y.min)[0];
+  const fill = fills.length ? { samples: fills.reduce((n, f) => n + f.samples, 0), top: low('top'), bottom: low('bottom'), ...(d0 !== undefined ? { detail0: d0 } : {}), ...(dmin ? { detail: dmin } : {}) } : null;
   const first = [...new Set(a.flatMap(x => x.first_frame || []))];   // only the pass that drew frame 0 has any
   const scale = {};   // per paper figure: the largest enlargement any page drew it at
   for (const x of a) for (const [id, v] of Object.entries(x.figure_scale || {})) if (!scale[id] || v.scale > scale[id].scale) scale[id] = v;

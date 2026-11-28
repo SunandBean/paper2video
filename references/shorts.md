@@ -81,6 +81,8 @@ paper figure with third-party content comes out `open`, for the user to settle.
     wrong, a before and an after, or a motion whose end is not yet seen. A picture that only decorates the topic
     (a chip, a robot, a brain) gives no reason to stay.
   - **Frame 0 already shows it.** Not an empty stage that fills up, not a title: the still must make sense alone.
+    The build measures how much of frame 0 has any detail (`fill.detail0` in `onscreen.json`): hook pictures come
+    out at 27-61%, a backdrop with a few labels at about 10%, and under 20% is noted for the verifier.
   - **It moves within the first second**: a push-in, a cross-fade to the second state, a part that starts to run.
   - **Few words.** The paper's tag, the labels of what is shown, and for a paper figure its note and credit. No
     heading sentence, no number card. The build notes a frame 0 with more than 30 words for the verifier.
@@ -407,7 +409,8 @@ same rule as for a job.
 - Embedded images other than JPEG and 8-bit Flate RGB or gray (JPEG 2000, CMYK, indexed colour) are not written
   as they are stored: take the region with `--rect` instead. Where the PDF draws an image upside down, `flip` is
   set by hand.
-- A measure for "the picture has content", beyond "the strips are not flat background".
+- A measure of what a picture shows. `fill` says the frame is not bare background and `detail0` that frame 0 is
+  not just a backdrop; neither can tell a good picture from a busy one. That stays with the verifier and the user.
 - Word-level caption timing (needs alignment from the TTS engine). Chunks are timed by their share of the text;
   a chunk boundary after punctuation moves to the nearest pause found in the narration (`timing.json` `pauses`).
 - Frame rates other than 30, and 1:1 and 4:5 formats. The player and the safe area follow `format`, but the

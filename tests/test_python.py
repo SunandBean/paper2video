@@ -302,6 +302,12 @@ class Shorts(unittest.TestCase):
         self.assertEqual(code, 0, out); self.assertIn('REVIEW hook       frame 0 draws 31 words (more than 30)', out)
         make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'first_frame': ['word ' * 30]})
         self.assertNotIn('frame 0 draws', self.short()[1])
+        fill = {'samples': 9, 'top': {'min': 1, 'at': 0}, 'bottom': {'min': 1, 'at': 0}}
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'detail0': 0.11}})
+        code, out = self.short()
+        self.assertEqual(code, 0, out); self.assertIn('REVIEW hook       frame 0 has little to look at: 11% of it shows any detail', out)
+        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'detail0': 0.31}})
+        self.assertNotIn('little to look at', self.short()[1])
 
     def test_license_names_on_the_end_card_are_not_numbers(self):
         end = "export const end = () => shortEndCard({ lines: ['%s'] });\n"

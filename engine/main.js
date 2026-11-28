@@ -63,6 +63,16 @@ function measureFill(T) {
   const cover = globalThis.__p2vCover || [];   // the rects that place() covered with a picture in this frame
   const share = (y0, y1) => { let n = 0, all = 0; for (let y = Math.ceil(y0 * FILL_H / H); y < Math.floor(y1 * FILL_H / H); y++) for (let x = 0; x < FILL_W; x++) { const i = (y * FILL_W + x) * 4, fx = (x + .5) * W / FILL_W, fy = (y + .5) * H / FILL_H; all++; if (Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2])) > 20 || cover.some(r => fx >= r.x && fx < r.x + r.w && fy >= r.y && fy < r.y + r.h)) n++; } return all ? n / all : 1; };
   FILL.samples++;
+  // Detail: the share of the frame where neighbouring pixels differ clearly (edges of shapes, a photo, text). A frame
+  // that is only the backdrop has almost none. Kept for frame 0 (the still a feed shows) and at its lowest.
+  let edges = 0, cells = 0;
+  for (let y = 0; y < FILL_H - 1; y++) for (let x = 0; x < FILL_W - 1; x++) {
+    const i = (y * FILL_W + x) * 4, r = i + 4, b = i + FILL_W * 4; cells++;
+    if (Math.max(Math.abs(d[i] - d[r]), Math.abs(d[i + 1] - d[r + 1]), Math.abs(d[i + 2] - d[r + 2]), Math.abs(d[i] - d[b]), Math.abs(d[i + 1] - d[b + 1]), Math.abs(d[i + 2] - d[b + 2])) > 18) edges++;
+  }
+  const detail = Math.round(edges / cells * 1000) / 1000;
+  if (T === 0) FILL.detail0 = detail;
+  if (!FILL.detail || detail < FILL.detail.min) FILL.detail = { min: detail, at: Math.round(T * 100) / 100 };
   for (const [k, v] of [['top', share(0, SAFE.y)], ['bottom', share(SAFE.y + SAFE.h, H)]]) if (v < FILL[k].min) FILL[k] = { min: Math.round(v * 1000) / 1000, at: Math.round(T * 100) / 100 };
 }
 // null for a landscape job, so its onscreen.json keeps exactly the keys it always had.
