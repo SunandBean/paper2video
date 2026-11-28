@@ -269,8 +269,9 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 // around a region of the image (fractions of its width and height) from sentence `from` on. note and credit as in
 // figureCompare (one line each, on screen from frame 0); plate: the colour behind the figure (most plots: white).
 // Under the captions the frame shows a close-up of the same figure, around its first mark (or its middle), so the
-// lower frame is not left to the backdrop. below: an image (another panel of the figure) is shown there whole
-// instead; below: false leaves the strip to the backdrop.
+// lower frame is not left to the backdrop; a frame's `close: [fx, fy]` aims it elsewhere (at the data, never at a
+// title or a legend). below: an image (another panel of the figure) is shown there whole instead; below: false
+// leaves the strip to the backdrop.
 export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT, below = true }) {
   need(frames.length >= 1 && frames.length <= 3 && frames.every(f => f && f.img && String(f.label ?? '').trim()), 'figurePanel needs 1-3 frames { img, label }');
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figurePanel needs note and credit (a paper figure is shown with its source, license and changes)');
@@ -304,7 +305,12 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
       if (below) {
         const r = { x: 0, y: SAFE.y + SAFE.h + 18, w: W, h: H - SAFE.y - SAFE.h - 18 }, f = frames[cur], m = (f.marks || [])[0];
         rrect(ctx, r.x, r.y, r.w, r.h + 40, 26, plate, null, 0, 1);
-        if (below === true) place(ctx, f.img, r, { zoom: 1.7 * (1 + .05 * ease(clamp(S.t / S.dur))), focus: m ? m.at : [.5, .5] });
+        // The close-up shows lines, dots and bars, not the figure's own text: a plot title cut off at caption size under
+        // the safe area reads as a broken word (a verifier sent a short back for it). So it is centred on `close` of the
+        // frame, or on the first mark, and by default kept to the middle band of the image, away from the title at the
+        // top and the axis label at the bottom.
+        const c = f.close || (m ? [m.at[0], clamp(m.at[1], .32, .68)] : [.5, .5]);
+        if (below === true) place(ctx, f.img, r, { zoom: 1.7 * (1 + .05 * ease(clamp(S.t / S.dur))), focus: c });
         else place(ctx, below, { x: r.x + 20, y: r.y + 14, w: r.w - 40, h: r.h - 28 }, { fit: 'contain' });
         rrect(ctx, r.x, r.y, r.w, r.h, 0, 'rgba(8,12,18,.22)', null, 0, 1);   // a little dimmer than the plate above: the figure there is the one to read
       }
