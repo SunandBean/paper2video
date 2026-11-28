@@ -49,7 +49,8 @@ still either way.
 
 **Unattended.** `p2v run short <id> [slug]` runs the whole workflow through `claude -p`: it plans, picks one angle
 (or builds the slug given), has it verified and renders it. Such a run cannot read licence pages on the web, so a
-paper figure with third-party content comes out `open`, for the user to settle.
+paper figure with third-party content comes out `open`, for the user to settle. It may create and edit files only
+under the jobs folder: a problem in the skill itself stops it and is reported, not patched.
 
 **Revising a published short.** Set `"rev": 2` (then 3, ...) in `short`. The files are then named
 `build/<id>_<slug>-r2.mp4` and `<video name>_short-<slug>-r2.mp4`, and the earlier MP4s stay where they are.

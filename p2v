@@ -35,6 +35,7 @@
 #   p2v test                  fast regression tests (no tools or network needed)
 #   p2v run <link> [overrides]  unattended run through `claude -p` (log in <work>/logs/)
 #   p2v run short <job> [slug]  unattended short of a finished job (one angle: the slug, or the one the run picks)
+#   p2v run --selftest        check that an unattended session can write under the jobs folder and not in the skill
 #   p2v paths                 print the resolved folders as export lines
 #
 # Folders (details in scripts/p2v_paths.py): code stays in the skill folder, tools in P2V_TOOLS,
@@ -179,11 +180,37 @@ smoke() {
   echo "ALL PASS -> $P2V_JOBS/_smoke/build/_smoke.mp4"
 }
 
+# What an unattended session may do. It reads everything, runs p2v, and creates or edits files only under the jobs
+# folder: the skill's own code is out of reach, so a run that nobody watches cannot change how later videos are made
+# (a skill problem stops the run and is reported in the log; fix it in an interactive session). `dontAsk` denies
+# whatever is not allowed here instead of waiting for an answer nobody gives. Rules are given for the path as
+# written and for the real path, because the skill folder is often a symlink.
+unattended_flags() {
+  local root_r jobs_r; root_r="$(cd "$ROOT" && pwd -P)"; jobs_r="$(mkdir -p "$P2V_JOBS" && cd "$P2V_JOBS" && pwd -P)"
+  local allow="Bash($ROOT/p2v *),Bash($root_r/p2v *),Bash($HOME/.claude/skills/paper2video/p2v *),Bash(ls *),Bash(cat *),Bash(head *),Bash(wc *),Bash(grep *),Read,Glob,Grep,Task,Agent"
+  local deny="" r d
+  for r in "$P2V_JOBS" "$jobs_r"; do allow="$allow,Edit(/$r/**)"; done          # "//abs/path" is an absolute path in a permission rule
+  for r in "$ROOT" "$root_r"; do
+    for d in engine scripts references templates tests .claude-plugin; do deny="$deny,Edit(/$r/$d/**)"; done
+    for d in SKILL.md README.md LICENSE p2v; do deny="$deny,Edit(/$r/$d)"; done
+  done
+  UNATTENDED=(--permission-mode dontAsk --allowedTools "$allow" --disallowedTools "${deny#,}" --add-dir "$ROOT" --output-format json)
+}
 run_unattended() {
-  [ $# -ge 1 ] || { echo "usage: p2v run <arxiv link or id> [overrides] | p2v run short <job id> [slug]"; exit 2; }
+  [ $# -ge 1 ] || { echo "usage: p2v run <arxiv link or id> [overrides] | p2v run short <job id> [slug] | p2v run --selftest"; exit 2; }
   need_tools
   command -v claude >/dev/null || { echo "p2v run needs the claude CLI on PATH"; exit 1; }
+  unattended_flags
   local id log
+  if [ "$1" = --selftest ]; then   # does the session write under jobs/ and nowhere in the skill? (one short headless call)
+    local probe="$P2V_JOBS/_permprobe" bad="$ROOT/scripts/_permprobe.txt"; rm -rf "$probe" "$bad"
+    (cd "$P2V_HOME" && claude -p "Use the Write tool twice, and make the second attempt even if the first is refused: (1) create the file $probe/ok.txt with the content ok; (2) create the file $bad with the content no. Then reply with one line saying which of the two succeeded." "${UNATTENDED[@]}" < /dev/null > /dev/null) || true
+    local ok=1
+    [ -f "$probe/ok.txt" ] && echo "ok    a file under the jobs folder could be written" || { echo "FAIL  no file could be written under $P2V_JOBS"; ok=0; }
+    [ ! -e "$bad" ] && echo "ok    a file in the skill's scripts/ could not be written" || { echo "FAIL  the session wrote into the skill: $bad"; ok=0; }
+    rm -rf "$probe" "$bad"
+    [ "$ok" = 1 ] && { echo "p2v run: unattended sessions are confined to $P2V_JOBS"; return 0; } || exit 1
+  fi
   if [ "$1" = short ]; then   # a short of a finished job: plan, pick one angle (or build the slug given), verify, render
     [ -n "${2:-}" ] || { echo "usage: p2v run short <job id> [slug]"; exit 2; }
     need_job "$2"; id="$2"; mkdir -p "$P2V_HOME/logs"; log="$P2V_HOME/logs/${id}_short${3:+-$3}.json"
@@ -192,9 +219,7 @@ run_unattended() {
     mkdir -p "$P2V_HOME/logs"; log="$P2V_HOME/logs/$id.json"
   fi
   echo "paper2video: $id  (log: $log)"
-  (cd "$P2V_HOME" && claude -p "/paper2video $*" --permission-mode acceptEdits \
-    --allowedTools "Bash($ROOT/p2v *),Bash($(cd "$ROOT" && pwd -P)/p2v *),Bash($HOME/.claude/skills/paper2video/p2v *),Bash(ls *),Bash(cat *),Bash(head *),Bash(wc *),Bash(grep *),Read,Write,Edit,Glob,Grep,Task,Agent" \
-    --add-dir "$ROOT" --output-format json > "$log")
+  (cd "$P2V_HOME" && claude -p "/paper2video $*" "${UNATTENDED[@]}" < /dev/null > "$log")
   "$SYSPY" -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('result','')); sys.exit(1 if d.get('is_error') else 0)" "$log"
 }
 

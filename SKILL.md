@@ -39,7 +39,7 @@ Run the whole pipeline below with these defaults:
 | Language / voice | **English**, Kokoro `af_heart` | `ko` / `Korean` / `한국어` → Korean (Supertonic 3 voice `F1`); another voice id (Kokoro `am_michael`..., Supertonic `F1`-`F5`, `M1`-`M5`) |
 | Verification | step 9 always runs in a **fresh-context subagent**, all 5 layers; equations and derivations (not machine-checkable) are checked by the verifier against paper.txt with the evidence written in VERIFY.md | n/a (never skipped) |
 | Fix loop | fix and re-verify up to 3 rounds, then stop with BLOCKED and the open items | n/a |
-| Templates | if the skill folder is a git clone you can edit, move any new scene that would work for other papers into `engine/templates.js`; otherwise (plugin install) keep it in the job's `scenes.js` and list it as a template candidate in the report | n/a |
+| Templates | if the skill folder is a git clone you can edit, move any new scene that would work for other papers into `engine/templates.js`; otherwise (plugin install, or an unattended run through `p2v run`, which may write only under the jobs folder) keep it in the job's `scenes.js` and list it as a template candidate in the report | n/a |
 | Publishing | never upload or post anywhere; the MP4 is the end product | n/a |
 | Git | do not commit; leave changes for review | "commit it" |
 

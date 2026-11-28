@@ -76,6 +76,7 @@ p2v smoke [--ko] [--short] # toolchain test, should end with ALL PASS (--short a
 p2v test                   # fast regression tests for the checker, the local server, frames, clean and shorts
 p2v run <arxiv link>       # unattended run through `claude -p` (for cron or another bot)
 p2v run short <job id>     # unattended vertical short of a finished job
+p2v run --selftest         # check that an unattended session writes under the jobs folder and nowhere in the skill
 p2v render <job> [--workers N] [--gpu auto|cpu]   # GPU (Metal on macOS, Vulkan on Linux) and parallel pages by default
                            # build/frames is deleted once the MP4 checks out; --keep-frames keeps it
 p2v frames <job> --at 42.5         # still from the MP4 -> jobs/<job>/build/frames_extract/
