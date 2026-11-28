@@ -293,6 +293,10 @@ class Shorts(unittest.TestCase):
             self.assertEqual('short.end_hold is' in self.short()[1], bad, hold)
         script['short']['end_hold'] = 4
         self.assertAlmostEqual(check_short.estimate_seconds(script), base + 1.5)   # 4 s instead of the default 2.5
+        for cover, bad in ((0, False), (12.5, False), (-1, True), (75, True), ('first', True)):
+            script['short']['cover'] = cover
+            with open(P, 'w') as f: json.dump(script, f)
+            self.assertEqual('short.cover is' in self.short()[1], bad, cover)
         make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'first_frame': ['word ' * 31]})
         code, out = self.short()
         self.assertEqual(code, 0, out); self.assertIn('REVIEW hook       frame 0 draws 31 words (more than 30)', out)

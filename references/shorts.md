@@ -43,6 +43,14 @@ written first, 5 the short needs verification. Running a slug again rebuilds onl
 the job's `claims.json` and, when the short shows paper figures, `figures.json` and the image files. An edit after
 verification sends the short back to the verifier.
 
+**The cover.** When a short is done, `build/cover.jpg` holds the frame to upload as its cover: frame 0, or the
+frame at `"cover": seconds` in `short`. Frame 0 is what a feed shows before the video plays, so it should work as a
+still either way.
+
+**Unattended.** `p2v run short <id> [slug]` runs the whole workflow through `claude -p`: it plans, picks one angle
+(or builds the slug given), has it verified and renders it. Such a run cannot read licence pages on the web, so a
+paper figure with third-party content comes out `open`, for the user to settle.
+
 **Revising a published short.** Set `"rev": 2` (then 3, ...) in `short`. The files are then named
 `build/<id>_<slug>-r2.mp4` and `<video name>_short-<slug>-r2.mp4`, and the earlier MP4s stay where they are.
 
@@ -402,4 +410,5 @@ same rule as for a job.
 - A measure for "the picture has content", beyond "the strips are not flat background".
 - Word-level caption timing (needs alignment from the TTS engine). Chunks are timed by their share of the text;
   a chunk boundary after punctuation moves to the nearest pause found in the narration (`timing.json` `pauses`).
-- Frame rates other than 30, 1:1 and 4:5 formats, a chosen cover frame, shorts in `p2v run`.
+- Frame rates other than 30, and 1:1 and 4:5 formats. The player and the safe area follow `format`, but the
+  templates and the checks are written for 1080x1920 at 30 fps, which is what Shorts and Reels both take.

@@ -179,8 +179,12 @@ function build(job, slug, pass) {
   const open = [...new Set(((readJson(path.join(J, 'figures.json')) || {}).figures || []).filter(f => cited.has(f.id) && f.third_party?.status === 'open').map(f => f.third_party.open))];
   if (open.length) console.log(`\nBefore this short is published, the user decides on third-party content in its paper figures:\n${open.map(o => '  - ' + o).join('\n')}`);
   py('check_short.py', ['--credits', ref], { stdio: ['ignore', 'ignore', 'inherit'] });   // build/CREDITS.md: what a description has to credit
+  // build/cover.jpg: the still to upload as the cover, at "short": { "cover": seconds } (default 0, the frame a feed shows anyway)
+  const at = Number(readJson(path.join(S, 'script.json'))?.short?.cover) || 0, cover = path.join(B, 'cover.jpg');
+  const shot = spawnSync(resolveFfmpeg(ROOT), ['-y', '-loglevel', 'error', '-ss', String(at), '-i', mp4, '-frames:v', '1', '-q:v', '2', cover]);
+  if (shot.status !== 0 || !fs.existsSync(cover)) console.error(`no cover frame written (${String(shot.stderr || '').trim().slice(0, 200)})`);
   console.log(JSON.stringify({ state: 'done', video, output: mp4, rev: shortRev(S) || 1, seconds: info.seconds, size: `${info.width}x${info.height}`, fps: info.fps, video_codec: info.vcodec, audio_codec: info.acodec,
-    contact: path.join(B, 'contact.jpg'), contact_safe: path.join(B, 'contact_safe.jpg'), credits: path.join(B, 'CREDITS.md'), verify: path.join(S, 'VERIFY.md') }, null, 1));
+    contact: path.join(B, 'contact.jpg'), contact_safe: path.join(B, 'contact_safe.jpg'), cover: fs.existsSync(cover) ? cover : null, cover_at: at, credits: path.join(B, 'CREDITS.md'), verify: path.join(S, 'VERIFY.md') }, null, 1));
   return 0;
 }
 

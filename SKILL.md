@@ -16,7 +16,8 @@ Paper in, explainer video out. The user picks the paper; everything after that i
 Paper to process: **$ARGUMENTS**
 
 If the arguments start with `short`, this is a request for a vertical short of a finished job: skip the pipeline
-and follow **Shorts** below.
+and follow **Shorts** below. `short <job id>` with neither `--plan` nor a slug is an unattended request (`p2v run
+short <job id>`): plan, pick the angle with the strongest hook picture yourself, and build that one to the end.
 
 Every step runs through one command: `${CLAUDE_SKILL_DIR}/p2v <subcommand>` (works from any directory).
 Always type that full path exactly as written here, not a shell variable or `cd` + `./p2v`: the pre-approved

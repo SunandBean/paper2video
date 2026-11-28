@@ -381,6 +381,9 @@ def short_rows(job, slug):
     hold = short.get('end_hold')
     if hold is not None and not (isinstance(hold, (int, float)) and not isinstance(hold, bool) and 1.5 <= hold <= 5):
         rows.append(('FAIL', 'end card', f'short.end_hold is {json.dumps(hold)}; it is the seconds the end card stays after the last word, 1.5 to 5 (default 2.5)'))
+    cover = short.get('cover')
+    if cover is not None and not (isinstance(cover, (int, float)) and not isinstance(cover, bool) and 0 <= cover < MAX_SECONDS):
+        rows.append(('FAIL', 'cover', f'short.cover is {json.dumps(cover)}; it is the time in seconds of the frame written to build/cover.jpg (default 0)'))
     sent = sentences(script); keys = [k for k, _, _ in sent]
     if not MIN_SENTENCES <= len(sent) <= MAX_SENTENCES:
         rows.append(('FAIL', 'length', f'{len(sent)} sentences; a short has {MIN_SENTENCES}-{MAX_SENTENCES} (45-60 s)'))

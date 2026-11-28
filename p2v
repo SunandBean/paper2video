@@ -31,6 +31,7 @@
 #                             with --ko as well, the Korean portrait fixture _smoke_ko/shorts/demo)
 #   p2v test                  fast regression tests (no tools or network needed)
 #   p2v run <link> [overrides]  unattended run through `claude -p` (log in <work>/logs/)
+#   p2v run short <job> [slug]  unattended short of a finished job (one angle: the slug, or the one the run picks)
 #   p2v paths                 print the resolved folders as export lines
 #
 # Folders (details in scripts/p2v_paths.py): code stays in the skill folder, tools in P2V_TOOLS,
@@ -176,11 +177,17 @@ smoke() {
 }
 
 run_unattended() {
-  [ $# -ge 1 ] || { echo "usage: p2v run <arxiv link or id> [overrides]"; exit 2; }
+  [ $# -ge 1 ] || { echo "usage: p2v run <arxiv link or id> [overrides] | p2v run short <job id> [slug]"; exit 2; }
   need_tools
   command -v claude >/dev/null || { echo "p2v run needs the claude CLI on PATH"; exit 1; }
-  local id; id=$("$SYSPY" "$ROOT/scripts/fetch_paper.py" --id "$1") || { echo "not an arXiv link or id: $1"; exit 2; }
-  mkdir -p "$P2V_HOME/logs"; local log="$P2V_HOME/logs/$id.json"
+  local id log
+  if [ "$1" = short ]; then   # a short of a finished job: plan, pick one angle (or build the slug given), verify, render
+    [ -n "${2:-}" ] || { echo "usage: p2v run short <job id> [slug]"; exit 2; }
+    need_job "$2"; id="$2"; mkdir -p "$P2V_HOME/logs"; log="$P2V_HOME/logs/${id}_short${3:+-$3}.json"
+  else
+    id=$("$SYSPY" "$ROOT/scripts/fetch_paper.py" --id "$1") || { echo "not an arXiv link or id: $1"; exit 2; }
+    mkdir -p "$P2V_HOME/logs"; log="$P2V_HOME/logs/$id.json"
+  fi
   echo "paper2video: $id  (log: $log)"
   (cd "$P2V_HOME" && claude -p "/paper2video $*" --permission-mode acceptEdits \
     --allowedTools "Bash($ROOT/p2v *),Bash($(cd "$ROOT" && pwd -P)/p2v *),Bash($HOME/.claude/skills/paper2video/p2v *),Bash(ls *),Bash(cat *),Bash(head *),Bash(wc *),Bash(grep *),Read,Write,Edit,Glob,Grep,Task,Agent" \
