@@ -68,6 +68,6 @@ A short (`jobs/<id>/shorts/<slug>/`) has `"format": { "w": 1080, "h": 1920, "fps
 and `FPS` from `core.js` follow it. Its scenes use `engine/templates_vertical.js` (`figureCompare`, `figurePanel`, `payoffCard`,
 `twoMeasures`, `rowBars`, `curveChart`, `keyFigure`, `tallCards`, `shortEndCard`, `reuse3D` for a 3D scene of the full video, and helpers such as `ambient`, `loadFigures`, `place`, `columns`, `pill`).
 A short has a plain black background; a picture may run to the edges of the frame, and text, numbers and captions stay
-inside `SAFE` (840x1152 at 48, 288), the part of the frame platform UI never covers. `core.js` also exports `PORTRAIT`,
+inside `SAFE` (840x1152 at 120, 288, centred on the frame), the part of the frame platform UI never covers. `core.js` also exports `PORTRAIT`,
 `SAFE`, `FEED` (the 4:5 feed crop) and `CAPTION_BAND`. The templates in `templates.js` are laid out in 1920x1080 pixels
 and do not work in a portrait job yet. Layout, sizes, paper figures and rules: `references/shorts.md`.

@@ -18,11 +18,14 @@ export function normalizeFormat(raw) {
 
 export const isPortrait = f => f.h > f.w;
 
-// Part of the frame that platform UI never covers. Text and key graphics stay inside it; backgrounds may fill the frame.
-// Portrait: on a 1080x1920 frame, YouTube Shorts and Instagram Reels draw over the top 288 px (search, tabs),
-// the bottom 480 px (title, caption, audio), the left 48 px and the right 192 px (like, comment, share).
-// That leaves 840x1152 at (48, 288). Other portrait sizes scale these margins. A job cannot change them.
-// Top, left and right are the margins Google publishes for vertical video ads. Its bottom margin for ads is 672 px
+// Part of the frame that text and key graphics stay inside. It is centred on the frame.
+// Portrait: on a 1080x1920 frame, YouTube Shorts and Instagram Reels draw over the top 288 px (search, tabs), the
+// bottom 480 px (title, caption, audio) and a column of buttons at the right edge (like, comment, share: about the
+// last 120 px, from the middle of the screen down). The safe area keeps 120 px on both sides, 840x1152 at (120, 288),
+// so everything a short shows is centred the way shorts are made: a layout pushed to the left to clear the buttons
+// (48 px left, 192 px right, the margins of Google's vertical ad spec) looks off-centre on a phone, and was replaced
+// after the user compared it with real shorts. Other portrait sizes scale these margins. A job cannot change them.
+// The top margin is the one Google publishes for vertical video ads. Its bottom margin for ads is 672 px
 // (35% of the frame), which leaves a normal post with a third of the screen it cannot write on; on a normal post the
 // title, caption and audio rows take about 300-450 px, so 480 px (25%) is used here. The platforms publish no
 // figure for normal posts: check a new layout on a phone.
@@ -30,8 +33,8 @@ export const isPortrait = f => f.h > f.w;
 export function safeRect(f) {
   if (!isPortrait(f)) return { x: 0, y: 0, w: f.w, h: f.h };
   const sx = f.w / 1080, sy = f.h / 1920;
-  const x = Math.round(48 * sx), y = Math.round(288 * sy);
-  return { x, y, w: f.w - x - Math.round(192 * sx), h: f.h - y - Math.round(480 * sy) };
+  const x = Math.round(120 * sx), y = Math.round(288 * sy);
+  return { x, y, w: f.w - 2 * x, h: f.h - y - Math.round(480 * sy) };
 }
 
 // The centred 4:5 crop Instagram uses for a Reel's tile in the feed and on the profile grid.

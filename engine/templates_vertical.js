@@ -1,17 +1,16 @@
 // Portrait (9:16) scene templates for shorts. Each returns a scene object { draw(ctx, S) } like the templates in
 // templates.js, and is called from a short's scenes.js.
 //
-// A short is full bleed. On a 1080x1920 frame platform UI (YouTube Shorts, Instagram Reels) covers the top 288 px, the
-// bottom 480 px, the left 48 px and the right 192 px (engine/format.mjs), so everything a viewer must READ (text,
-// numbers, captions) stays inside SAFE = 840x1152 at (48, 288). Everything else (backgrounds, paper figures, charts,
-// animation) fills the whole frame: a template that only draws inside SAFE leaves the rest of a phone screen empty.
+// The background of a short is plain black and everything is centred on the frame. On a 1080x1920 frame platform UI
+// (YouTube Shorts, Instagram Reels) covers the top 288 px, the bottom 480 px and a column of buttons at the right
+// edge (engine/format.mjs), so everything a viewer must READ (text, numbers, captions) stays inside
+// SAFE = 840x1152 at (120, 288). A picture (a paper photo, a 3D scene, the columns of a chart) may run to the edges.
 //
 //   y    0..288    picture only
-//   y  288..1208   ZONE: text and numbers (x 48..888, centre x = 468, not the frame centre 540)
+//   y  288..1208   ZONE: text and numbers (x 120..960, centre x = 540, the frame's centre)
 //   y 1208..1440   caption band (engine/main.js draws the captions there)
-//   y 1440..1920   picture only: figures, columns and animation carry on down to the bottom edge
+//   y 1440..1920   picture only
 //
-// Charts use the frame as their axis: columns stand on the bottom edge and only their labels sit in ZONE.
 // Paper figures cover their part of the frame; whatever in them carries the point is kept inside SAFE.
 // Text sizes follow phone legibility: a 1080 px frame is shown about 390-430 pt wide, so 36 px (13-14 pt) is the floor
 // for notes and credits and 40 px and up is used for everything else.
@@ -64,7 +63,13 @@ export function pill(ctx, s, x, y, { size = 36, weight = 700, color = C.white, b
   txt(ctx, s, x0 + size * .45, y + size * 1.04, { size, weight, color, alpha });
   return w;
 }
-export const tagChip = (ctx, tag, a = 1) => (tag ? chip(ctx, tag, ZONE.x + 4, ZONE.y + 48, '#ffffff', a, 36) : 0);   // returns the chip's width
+// The paper's chip at the top of the safe area, centred on the frame like a short's title (left: true keeps it at the
+// left edge, for a row it shares with a label). Returns the chip's width.
+export const tagChip = (ctx, tag, a = 1, { left = false } = {}) => {
+  if (!tag) return 0;
+  ctx.save(); ctx.font = `700 36px ${FONT}`; const w = ctx.measureText(tag).width + 36 * 1.1; ctx.restore();
+  chip(ctx, tag, left ? ZONE.x + 4 : ZONE.cx - w / 2, ZONE.y + 48, '#ffffff', a, 36); return w;
+};
 
 // ---------- the background ----------
 export function ambient(ctx, t, color = ACCENT, a = 1) {
@@ -221,7 +226,7 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
       side(ctx, S, top, { x: 0, y: 0, w: W, h: seam }, [W / 2, (roomTop + seam - half) / 2], z);
       side(ctx, S, bottom, { x: 0, y: seam, w: W, h: H - seam }, [W / 2, (yBottom + row + yNote) / 2], z);
       rrect(ctx, 0, seam - 4, W, 8, 0, C.bg, null, 0, 1);
-      const tw = tagChip(ctx, tag);
+      const tw = tagChip(ctx, tag, 1, { left: true });
       if (aside) pill(ctx, aside, SAFE.x + SAFE.w - 6, SAFE.y + 6, { size: 36, weight: 600, color: '#dfe6ee', align: 'right' });
       if (inRow) label(ctx, S, top, SAFE.y + 8, SAFE.x + 4 + tw + 12); else label(ctx, S, top, yTop);
       if (heading) {
@@ -265,7 +270,7 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
       frames.forEach((f, i) => {
         const a = i < frames.length - 1 ? shown[i] * (1 - shown[i + 1]) : shown[i]; if (a <= 0) return;
         need(width(ctx, f.label, 40, 800) + 36 <= ZONE.w, `figurePanel: the label "${f.label}" does not fit its row (shorten it)`);
-        pill(ctx, f.label, SAFE.x + 6, yLabel, { size: 40, weight: 800, alpha: a });
+        pill(ctx, f.label, ZONE.cx, yLabel, { size: 40, weight: 800, alpha: a, align: 'center' });
         const k = Math.min((area.w - 28) / f.img.width, (area.h - 28) / f.img.height), bw = f.img.width * k + 28, bh = f.img.height * k + 28, bx = area.x + (area.w - bw) / 2, by = area.y + (area.h - bh) / 2;
         rrect(ctx, bx, by, bw, bh, 18, plate, null, 0, a);
         const box = place(ctx, f.img, { x: bx + 14, y: by + 14, w: bw - 28, h: bh - 28 }, { fit: 'contain', alpha: a });
@@ -290,7 +295,7 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
       }
       [note, credit].forEach((s, i) => {
         need(lines(ctx, s, SAFE.w - 44, 36, 600).length === 1, `figurePanel: "${s}" is ${Math.round(width(ctx, s, 36, 600))} px wide; one line holds ${SAFE.w - 44} px, about 45 characters (shorten it)`);
-        pill(ctx, s, SAFE.x + 6, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee' });
+        pill(ctx, s, ZONE.cx, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee', align: 'center' });
       });
     }
   };
@@ -427,7 +432,7 @@ export function twoMeasures({ measures = [], heading = '', qualifier = '', tag =
       if (heading) {
         const hs = fit(ctx, heading, ZONE.w - 16, 56, 44, 800, 2);
         need(lines(ctx, heading, ZONE.w - 16, hs, 800).length <= 2, 'twoMeasures: the heading needs more than 2 lines (shorten it)');
-        y = block(ctx, heading, ZONE.x + 8, y, ZONE.w - 16, { size: hs, weight: 800, shadow: true }) + 12;
+        y = block(ctx, heading, ZONE.cx, y, ZONE.w - 16, { size: hs, weight: 800, align: 'center', shadow: true }) + 12;
       }
       if (qualifier) {
         const qs = fit(ctx, qualifier, ZONE.w - 72, 38, 36, 600, 3), n = lines(ctx, qualifier, ZONE.w - 72, qs, 600).length, a = eo(seg(S.t, .3, .9));
@@ -491,8 +496,8 @@ export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBe
       tagChip(ctx, tag);
       const top = ZONE.y + (tag ? 84 : 8), hs = fit(ctx, heading, ZONE.w - 16, 56, 44, 800, 2), x = ZONE.x + 8, w = ZONE.w - 16;
       need(lines(ctx, heading, w, hs, 800).length <= 2, 'rowBars: the heading needs more than 2 lines (shorten it)');
-      let y = block(ctx, heading, x, top, w, { size: hs, weight: 800, shadow: true }) + 8;
-      for (const s of [axis, footnote]) if (s) { need(lines(ctx, s, w, 36, 600).length <= 2, `rowBars: "${s}" needs more than 2 lines (shorten it)`); y = block(ctx, s, x, y, w, { size: 36, color: '#cfd8e3', shadow: true }) + 6; }
+      let y = block(ctx, heading, ZONE.cx, top, w, { size: hs, weight: 800, align: 'center', shadow: true }) + 8;
+      for (const s of [axis, footnote]) if (s) { need(lines(ctx, s, w, 36, 600).length <= 2, `rowBars: "${s}" needs more than 2 lines (shorten it)`); y = block(ctx, s, ZONE.cx, y, w, { size: 36, color: '#cfd8e3', align: 'center', shadow: true }) + 6; }
       const room = ZONE.y + ZONE.h - 10 - y, unit = Math.min(190, room / n), bh = Math.min(60, unit - 66);
       need(unit >= 92, 'rowBars: the rows do not fit (drop a row or shorten the heading and notes)');
       const y2 = SAFE.y + SAFE.h + 26, u2 = (H - y2 - 20) / n;
@@ -531,9 +536,9 @@ export function curveChart({ heading, points = [], labels = [], highlight = -1, 
       tagChip(ctx, tag);
       const top = ZONE.y + (tag ? 84 : 8), hs = fit(ctx, heading, ZONE.w - 16, 56, 44, 800, 2), x = ZONE.x + 8, w = ZONE.w - 16;
       need(lines(ctx, heading, w, hs, 800).length <= 2, 'curveChart: the heading needs more than 2 lines (shorten it)');
-      let y = block(ctx, heading, x, top, w, { size: hs, weight: 800, shadow: true }) + 8;
+      let y = block(ctx, heading, ZONE.cx, top, w, { size: hs, weight: 800, align: 'center', shadow: true }) + 8;
       const notes = [schematic ? 'schematic · not paper data' : '', footnote, `${yLabel}${logX ? ' · x on a log scale' : ''}`].filter(Boolean);
-      for (const s of notes) { need(lines(ctx, s, w, 36, 600).length <= 2, `curveChart: "${s}" needs more than 2 lines (shorten it)`); y = block(ctx, s, x, y, w, { size: 36, color: '#cfd8e3', shadow: true }) + 6; }
+      for (const s of notes) { need(lines(ctx, s, w, 36, 600).length <= 2, `curveChart: "${s}" needs more than 2 lines (shorten it)`); y = block(ctx, s, ZONE.cx, y, w, { size: 36, color: '#cfd8e3', align: 'center', shadow: true }) + 6; }
       const px0 = x + 30, px1 = x + w - 44, py0 = y + 64, py1 = ZONE.y + ZONE.h - 104;   // plot: left, right, top (room for a value label), x axis
       need(py1 - py0 >= 200, 'curveChart: no room left for the plot (shorten the heading and notes)');
       const gx = v => { const u = ((logX ? Math.log2(v) : v) - x0) / (x1 - x0 || 1); return px0 + (reverseX ? 1 - u : u) * (px1 - px0); };
@@ -590,11 +595,11 @@ export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], dr
       const under = heading ? top + lines(ctx, heading, ZONE.w - 16, hs, 800).length * hs * 1.22 + 10 : top;
       if (kind === 'custom') draw(ctx, S, { zone: { ...ZONE, top: under }, frame: FRAME });
       tagChip(ctx, tag);
-      let y = heading ? block(ctx, heading, ZONE.x + 8, top, ZONE.w - 16, { size: hs, weight: 800, alpha: a0, shadow: true }) + 10 : top;
+      let y = heading ? block(ctx, heading, ZONE.cx, top, ZONE.w - 16, { size: hs, weight: 800, align: 'center', alpha: a0, shadow: true }) + 10 : top;
       if (footnote) {
         const fs = fit(ctx, footnote, ZONE.w - 16, 40, 36, 600, 2), n = lines(ctx, footnote, ZONE.w - 16, fs, 600).length;
         need(n <= 3, 'keyFigure: the footnote needs more than 3 lines (shorten it)');
-        y = block(ctx, footnote, ZONE.x + 8, y, ZONE.w - 16, { size: fs, color: '#cfd8e3', alpha: eo(seg(S.t, .4, 1)), shadow: true }) + 14;   // the conditions: readable, not dimmed
+        y = block(ctx, footnote, ZONE.cx, y, ZONE.w - 16, { size: fs, color: '#cfd8e3', align: 'center', alpha: eo(seg(S.t, .4, 1)), shadow: true }) + 14;   // the conditions: readable, not dimmed
       }
       if (kind === 'columns') columns(ctx, S, rows, { top: y, color, grow: i => reveal(S, i, rows.length, rows[i].at) });
       else if (kind === 'steps') {
@@ -665,11 +670,11 @@ export function tallCards({ heading, cards = [], footnote = '', tag = '', senten
       tagChip(ctx, tag);
       const a0 = eo(seg(S.t, .1, .6)), n = cards.length, gap = 16, cw = (ZONE.w - 12 - gap * (n - 1)) / n;
       const hs = fit(ctx, heading, ZONE.w - 16, 60, 46, 800, 2);
-      let y = block(ctx, heading, ZONE.x + 8, ZONE.y + (tag ? 84 : 8), ZONE.w - 16, { size: hs, weight: 800, alpha: a0, shadow: true }) + 10;
+      let y = block(ctx, heading, ZONE.cx, ZONE.y + (tag ? 84 : 8), ZONE.w - 16, { size: hs, weight: 800, align: 'center', alpha: a0, shadow: true }) + 10;
       if (footnote) {
         const fs = fit(ctx, footnote, ZONE.w - 16, 40, 36, 600, 2);
         need(lines(ctx, footnote, ZONE.w - 16, fs, 600).length <= 3, 'tallCards: the footnote needs more than 3 lines (shorten it)');
-        y = block(ctx, footnote, ZONE.x + 8, y, ZONE.w - 16, { size: fs, color: '#cfd8e3', alpha: eo(seg(S.t, .4, 1)), shadow: true }) + 14;
+        y = block(ctx, footnote, ZONE.cx, y, ZONE.w - 16, { size: fs, color: '#cfd8e3', align: 'center', alpha: eo(seg(S.t, .4, 1)), shadow: true }) + 14;
       }
       cards.forEach((c, i) => {
         const a = Number.isInteger(c.at) ? eo(S.P(c.at, 0, .3)) : eo(seg(S.P(sentence), .04 + i * .5 / n, .24 + i * .5 / n)), col = c.color || color;

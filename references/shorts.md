@@ -155,27 +155,32 @@ the paper, and write it into `plan.json` with a few words on where it comes from
 1080 x 1920
 +----------------------------+    y    0..288    picture only (platform UI)
 |  picture                   |
-|+----------------------+....|    y  288..1208   ZONE: text and numbers, x 48..888 (centre x = 468, not 540)
-|| ZONE  840 x 920      |    |
-||  text, numbers       |192 |
-||                      |    |    y 1208..1440   caption band: 64 px bold, at most two lines; a longer sentence is
-|| captions             |    |                   shown as chunks, each timed by its share of the sentence
-|+----------------------+....|
+|..+----------------------+..|    y  288..1208   ZONE: text and numbers, x 120..960 (centre x = 540)
+|  | ZONE  840 x 920      |  |
+|  |  text, numbers       |  |    120 px on both sides
+|  |                      |  |    y 1208..1440   caption band: 64 px bold, at most two lines; a longer sentence is
+|  | captions             |  |                   shown as chunks, each timed by its share of the sentence
+|..+----------------------+..|
 |  picture                   |    y 1440..1920   picture only: a figure or the columns of a chart may carry on
 +----------------------------+                   to the bottom edge
-SAFE = ZONE + caption band = x 48..888, y 288..1440 (840 x 1152)
+SAFE = ZONE + caption band = x 120..960, y 288..1440 (840 x 1152), centred on the frame
 ```
 
 **The safe area is a rule for what must be read: text, numbers and captions.** Platform UI covers the top 288 px, the
-bottom 480 px, the left 48 px and the right 192 px, so none of those go there. A picture is not bound by it: a
-paper photo (`figureCompare`), a 3D scene or the columns of a chart may run to the edges of the frame.
+bottom 480 px and a column of buttons at the right edge (about the last 120 px, from the middle of the screen down),
+so none of those go there. A picture is not bound by it: a paper photo (`figureCompare`), a 3D scene or the columns
+of a chart may run to the edges of the frame.
+
+**Everything is centred on the frame.** The safe area keeps 120 px on both sides. Shorts on a phone are centred:
+a title on top, the picture in the middle, a line under it. A layout shifted to the left to clear the buttons (the
+margins of an ad spec: 48 px left, 192 px right) looks off-centre, which is how the first builds looked.
 
 **The background is plain black.** A frame holds the subject, its labels and the captions, and nothing behind or
 beside them: no tinted or animated backdrop, no blurred copy of a figure, no close-up added to fill a gap. An area
 with nothing in it is black, and that is fine. (Earlier builds tinted the whole frame in one colour and animated it;
 on a phone that was busy, and with the engine's default green it looked like one company's branding.)
 
-The top, left and right margins are the ones Google publishes for vertical video ads. Its bottom margin for ads is
+The top margin is the one Google publishes for vertical video ads. Its bottom margin for ads is
 672 px, a third of the screen; on a normal post the title, caption and audio rows take about 300-450 px, so 480 px
 is used. The platforms publish no figure for normal posts, so look at a new layout on a phone before it is posted.
 
@@ -448,7 +453,7 @@ through the part a..b of sentence k's time (0 before, 1 after). Tie every reveal
 | from `core.js`: `rrect(ctx, x, y, w, h, r, fill, stroke, lw, alpha)`, `panel(ctx, x, y, w, h, alpha, border)`, `arrow(ctx, x1, y1, x2, y2, color, lw, prog, alpha, head)` | Shapes: rounded box, dark card, arrow drawn up to `prog` |
 | from `core.js`: `eo`, `ease`, `seg(t, a, b)`, `clamp`, `lerp`, `rng(seed)` | Easing, a 0..1 ramp between two times, a seeded random source (never `Math.random`: renders must repeat) |
 
-- **Pictures centre on the frame (x = 540); text aligns to ZONE** (left edge 48, centre 468). Fill the width: a
+- **Pictures and text both centre on the frame (x = 540);** ZONE is x 120..960. Fill the width: a
   picture 400 px wide in a 1080 px frame reads as a diagram, not as a picture.
 - The captions are drawn by the player with their own plate, in the caption band; a scene object may set
   `captionTop` to move them inside SAFE.
