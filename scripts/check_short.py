@@ -491,8 +491,7 @@ def short_rows(job, slug):
         rows.append(('FAIL', 'safe area', f'"{v.get("text", "")[:50]}" ({v.get("scene")}) is drawn {v.get("over")} px outside the safe area'))
     rows += fill_rows(on, f'{job}/shorts/{slug}')
     d0 = (on.get('fill') or {}).get('detail0') if isinstance(on.get('fill'), dict) else None
-    opens_on_figure = bool(sent and fmap.get(keys[0]))   # a paper figure in frame 0 is the picture; a plot on a calm plate measures low
-    if isinstance(d0, (int, float)) and d0 < MIN_HOOK_DETAIL and not opens_on_figure:
+    if isinstance(d0, (int, float)) and d0 < MIN_HOOK_DETAIL:
         rows.append(('REVIEW', 'hook', f'frame 0 has little to look at: {d0 * 100:.0f}% of it shows any detail (hook pictures measure {MIN_HOOK_DETAIL * 100:.0f}% or more; a backdrop with a few labels about 10%). '
                      'The hook picture is on screen from the first frame; the verifier judges the first tile of the sheet'))
     if isinstance(on.get('first_frame'), list):

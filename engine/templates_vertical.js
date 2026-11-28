@@ -268,7 +268,10 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 // label: what the figure is, in the paper's words; marks: [{ at: [fx, fy], rx, ry, from, delay, color }] dashed rings
 // around a region of the image (fractions of its width and height) from sentence `from` on. note and credit as in
 // figureCompare (one line each, on screen from frame 0); plate: the colour behind the figure (most plots: white).
-export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT }) {
+// Under the captions the frame shows a close-up of the same figure, around its first mark (or its middle), so the
+// lower frame is not left to the backdrop. below: an image (another panel of the figure) is shown there whole
+// instead; below: false leaves the strip to the backdrop.
+export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT, below = true }) {
   need(frames.length >= 1 && frames.length <= 3 && frames.every(f => f && f.img && String(f.label ?? '').trim()), 'figurePanel needs 1-3 frames { img, label }');
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figurePanel needs note and credit (a paper figure is shown with its source, license and changes)');
   const yLabel = SAFE.y + (tag ? 62 : 6), yNote = ZONE.y + ZONE.h - 122, area = { x: ZONE.x, y: yLabel + 68, w: ZONE.w, h: yNote - 14 - (yLabel + 68) };
@@ -297,6 +300,14 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
           ctx.beginPath(); ctx.ellipse(box.x + m.at[0] * box.w, box.y + m.at[1] * box.h, m.rx * box.w * (1.2 - .2 * ma), m.ry * box.h * (1.2 - .2 * ma), 0, 0, 6.2832); ctx.stroke(); ctx.restore();
         }
       });
+      // under the captions: a close-up of the current figure (or another panel, whole), on the same plate colour
+      if (below) {
+        const r = { x: 0, y: SAFE.y + SAFE.h + 18, w: W, h: H - SAFE.y - SAFE.h - 18 }, f = frames[cur], m = (f.marks || [])[0];
+        rrect(ctx, r.x, r.y, r.w, r.h + 40, 26, plate, null, 0, 1);
+        if (below === true) place(ctx, f.img, r, { zoom: 1.7 * (1 + .05 * ease(clamp(S.t / S.dur))), focus: m ? m.at : [.5, .5] });
+        else place(ctx, below, { x: r.x + 20, y: r.y + 14, w: r.w - 40, h: r.h - 28 }, { fit: 'contain' });
+        rrect(ctx, r.x, r.y, r.w, r.h, 0, 'rgba(8,12,18,.22)', null, 0, 1);   // a little dimmer than the plate above: the figure there is the one to read
+      }
       [note, credit].forEach((s, i) => {
         need(lines(ctx, s, SAFE.w - 44, 36, 600).length === 1, `figurePanel: "${s}" is ${Math.round(width(ctx, s, 36, 600))} px wide; one line holds ${SAFE.w - 44} px, about 45 characters (shorten it)`);
         pill(ctx, s, SAFE.x + 6, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee' });
