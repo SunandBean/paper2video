@@ -14,6 +14,11 @@ Checks jobs/<job>/claims.json against paper/paper.txt and the script/scenes:
   * coverage     every number in subtitles, narration text, string literals in the job's .js files, and
                  build/onscreen.json (every string the player actually drew; written by `p2v preview`
                  and `p2v render`) is covered by some claim (values / quote / text) or by `allow_numbers`
+  * conditions   ("schema": 2 in claims.json, as in the job template) a claim that backs a spoken or shown number
+                 lists the `conditions` the paper attaches to it, and each one is in the sentence that says the
+                 number or on screen in its scene; the last scene shows license, "not affiliated", narration voice
+  * to rule on   absolutes, unit phrases and metric directions are listed for the writer and the verifier
+                 (scripts/rules.py, references/error-types.md); they never count as FAIL or WARN
 Writes build/VERIFY_auto.md. Exit code 1 if anything FAILs. WARNs go to the verifier for judgment.
 """
 import json, os, re, sys, unicodedata
@@ -228,15 +233,26 @@ def check(J, paper_raw, C, script):
         rows.append(('WARN', f'num {n}', f'not covered by any claim; shown at {w[:3]}' + (' …' if len(w) > 3 else '')))
     return rows
 
-def report(job, J, rows, n_claims, strict=False):
-    """Write J/build/VERIFY_auto.md, print the rows that are not PASS, and return the exit code."""
+def report(job, J, rows, n_claims, strict=False, to_rule=None, quiet=False):
+    """Write J/build/VERIFY_auto.md, print the rows that are not PASS, and return the exit code.
+    `to_rule` (scripts/rules.py): sentences where videos went wrong before. They are listed, never counted."""
     n_fail = sum(r[0] == 'FAIL' for r in rows); n_warn = sum(r[0] == 'WARN' for r in rows)
     os.makedirs(os.path.join(J, 'build'), exist_ok=True)
+    cell = lambda s: ' '.join(str(s).replace('|', '/').split())
     with open(os.path.join(J, 'build', 'VERIFY_auto.md'), 'w', encoding='utf-8') as f:
         f.write(f'# Mechanical cross-check: {job}\n\nFAIL {n_fail} · WARN {n_warn} · claims {n_claims}\n\n| status | id | detail |\n|---|---|---|\n')
         for r in rows: f.write(f'| {r[0]} | {r[1]} | {r[2].replace("|", "/")} |\n')
+        if to_rule:
+            f.write('\n## To rule on\n\nPlaces where earlier videos went wrong (references/error-types.md). Most are fine. The writer reads each one against the\n'
+                    'paper and fixes the sentence or leaves it; the verifier gives every id a verdict.\n\n| id | type | where | text | the question |\n|---|---|---|---|---|\n')
+            for r in to_rule: f.write(f'| {r["id"]} | {r["rule"]} | {r["where"]} | {cell(r["text"])[:220]} | {cell(r["ask"])} |\n')
+    if quiet: return 1 if n_fail or (strict and n_warn) else 0
     for r in rows:
         if r[0] != 'PASS': print(f'{r[0]:6} {r[1]:10} {r[2]}')
+    if to_rule:
+        kinds = {}
+        for r in to_rule: kinds[r['rule']] = kinds.get(r['rule'], 0) + 1
+        print(f'to rule on: {len(to_rule)} ({", ".join(f"{n} {k}" for k, n in kinds.items())}): section "To rule on" of build/VERIFY_auto.md')
     print(f'\nFAIL {n_fail}  WARN {n_warn}  PASS {sum(r[0] == "PASS" for r in rows)}  -> {os.path.join(J, "build", "VERIFY_auto.md")}')
     return 1 if n_fail or (strict and n_warn) else 0
 
@@ -250,7 +266,9 @@ def main():
     paper_raw = open(os.path.join(J, 'paper', 'paper.txt'), encoding='utf-8').read()
     C = json.load(open(os.path.join(J, 'claims.json'), encoding='utf-8'))
     script = json.load(open(os.path.join(J, 'script.json'), encoding='utf-8'))
-    sys.exit(report(job, J, check(J, paper_raw, C, script), len(C.get('claims', [])), strict))
+    import rules   # the conditions and end-card rules of the current schema, and the sentences to rule on
+    rows = check(J, paper_raw, C, script) + rules.warn_rows(J, C, script)
+    sys.exit(report(job, J, rows, len(C.get('claims', [])), strict, to_rule=rules.rule_rows(J, C, script)))
 
 if __name__ == '__main__':
     main()

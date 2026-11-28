@@ -5,10 +5,20 @@
 #   p2v doctor                show folders and what is installed
 #   p2v fetch <arxiv link|id> download paper + license, create the job folder
 #   p2v check <job>           mechanical claims check (must end FAIL 0, WARN 0)
+#   p2v status <job>          which step the job is at, and the next command
+#   p2v verify <job>          verification by a fresh subagent: writes <job>/build/VERIFY_brief.md and says whom to hand it to
+#                             (exit 5); exit 0 once <job>/VERIFY.md is PASS for the files as they are now
+#   p2v review <job> [--again]  second review by another model, after verification: a subagent (exit 5 says how to spawn
+#                             it) or another command-line tool that p2v runs itself -> <job>/REVIEW.md
+#                             (exit 0 = OK or MINOR, 1 = BLOCKER to fix or answer, 3 = the tool gave no usable report)
+#   p2v models [reviewer=<agent[:model]|claude[:model]|codex|gemini|grok|cmd:<command>|off>] [verifier=agent[:model]] [writer=<model>]
+#                             show or set who verifies, who reviews and which model `p2v run` writes with (<work>/p2v.config.json)
 #   p2v tts <job> [opts]      narration + timing (opts: --engine, --voice, --speed)
 #   p2v preview <job>         contact sheets at every sentence midpoint
 #   p2v render <job> [--keep-frames] [--manual|--allow-stale] [--workers N] [--gpu auto|cpu|metal|vulkan|egl] [--gpu-device D]
 #                             build/frames is deleted once the MP4 length matches the frame count; --keep-frames keeps it
+#                             a job renders once VERIFY.md is PASS and, for jobs on the current claims schema, REVIEW.md
+#                             is OK or MINOR for exactly these files (--no-gate or P2V_GATE=off: render anyway)
 #   p2v frames <job> [--at S[,S..]] [--scene N|id] [--every S] [--all] [--exact] [--out DIR]
 #                             stills from the MP4 (lossy), or --exact re-rendered from scenes (lossless PNG)
 #                             -> <job>/build/frames_extract/
@@ -219,6 +229,9 @@ run_unattended() {
     mkdir -p "$P2V_HOME/logs"; log="$P2V_HOME/logs/$id.json"
   fi
   echo "paper2video: $id  (log: $log)"
+  # the writer's model: P2V_WRITER or "writer" in <work>/p2v.config.json (none: the claude CLI's default)
+  local writer; writer="${P2V_WRITER:-$("$SYSPY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("writer") or "")' "$P2V_HOME/p2v.config.json" 2>/dev/null || true)}"
+  [ -z "$writer" ] || { UNATTENDED+=(--model "$writer"); echo "writer model: $writer"; }
   (cd "$P2V_HOME" && claude -p "/paper2video $*" "${UNATTENDED[@]}" < /dev/null > "$log")
   "$SYSPY" -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('result','')); sys.exit(1 if d.get('is_error') else 0)" "$log"
 }
@@ -232,7 +245,11 @@ case "$CMD" in
   check)   need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/check_claims.py" "$@" ;;
   tts)     need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/tts.py" "$@" ;;
   preview) need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/render.mjs" "$@" --preview ;;
-  render)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/render.mjs" "$@" ;;
+  render)  need_tools; need_job "${1:-}"; "$PY" "$ROOT/scripts/review.py" gate "$@" || exit $?
+           ARGS=(); for a in "$@"; do [ "$a" = --no-gate ] || ARGS+=("$a"); done
+           exec node "$ROOT/scripts/render.mjs" "${ARGS[@]}" ;;
+  verify|review|status) need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/review.py" "$CMD" "$@" ;;
+  models)  exec "$SYSPY" "$ROOT/scripts/review.py" models "$@" ;;
   frames)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/frames.mjs" "$@" ;;
   short)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v short <job> --plan | p2v short <job> <slug>"; exit 2; }; need_job "$1"
            P2V_PY="$PY" exec node "$ROOT/scripts/short.mjs" "$@" ;;
@@ -241,7 +258,7 @@ case "$CMD" in
   collect) exec node "$ROOT/scripts/collect.mjs" ;;
   gpus)    exec node -e 'import(process.argv[1]).then(m => console.log(m.formatGpus()))' "$ROOT/scripts/gpu.mjs" ;;
   smoke)   smoke "$@" ;;
-  test)    "$SYSPY" "$ROOT/tests/test_python.py" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" ;;
+  test)    "$SYSPY" "$ROOT/tests/test_python.py" && "$SYSPY" "$ROOT/tests/test_review.py" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" ;;
   run)     run_unattended "$@" ;;
   help|-h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) echo "p2v: unknown command '$CMD' (try: p2v help)"; exit 2 ;;
