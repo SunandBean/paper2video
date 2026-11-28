@@ -25,15 +25,22 @@ const STYLE = SCRIPT.style || {};
 
 // Record every string actually drawn (scripts/check_claims.py checks the numbers in it against claims.json).
 // Template values passed as JS numbers (bar values, axis ticks) only become text here, so this is the reliable source.
-const SEEN = new Map(); let REC = true, CUR = '';
+const SEEN = new Map(), PX = new Map(); let REC = true, CUR = '';
+// The size a string is drawn at, in output pixels (font size x canvas scale x the squeeze of fillText's maxWidth),
+// taken the first time it is seen: `p2v check` refuses a gloss or a condition that is on screen but too small to read.
+function drawnPx(c, s, maxW) {
+  const size = parseFloat((/(\d+(?:\.\d+)?)px/.exec(c.font) || [])[1]) || 0, t = c.getTransform();
+  let k = 1; if (maxW !== undefined && maxW > 0) { const w = c.measureText(s).width; if (w > maxW) k = maxW / w; }
+  return Math.round(size * Math.hypot(t.b, t.d) * k * 10) / 10;
+}
 for (const fn of ['fillText', 'strokeText']) {
   const orig = CanvasRenderingContext2D.prototype[fn];
   CanvasRenderingContext2D.prototype[fn] = function (s, ...a) {
-    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k && !SEEN.has(k)) SEEN.set(k, CUR); if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
+    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k && !SEEN.has(k)) { SEEN.set(k, CUR); PX.set(k, drawnPx(this, s, a[2])); } if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
     return orig.call(this, s, ...a);
   };
 }
-window.onscreenText = () => [...SEEN].map(([text, scene]) => ({ text, scene }));
+window.onscreenText = () => [...SEEN].map(([text, scene]) => ({ text, scene, px: PX.get(text) || 0 }));
 // Portrait jobs only: every string drawn on the output canvas must lie inside SAFE, because platform UI covers the rest.
 // Checked on every call (text can move), with the canvas transform and fillText's maxWidth applied. One record per
 // string and scene keeps the largest overshoot in pixels. Shapes are not checked here: the verifier looks at the
