@@ -111,7 +111,7 @@ export async function loadFigures() {
     try { await img.decode(); } catch { throw new Error(`cannot load figure "${id}" (${f.file})`); }
     const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
     const g = c.getContext('2d'); if (f.flip === 'v') { g.translate(0, c.height); g.scale(1, -1); }
-    g.drawImage(img, 0, 0); out[id] = c;
+    g.drawImage(img, 0, 0); c.figureId = id; out[id] = c;
   }
   return out;
 }
@@ -141,6 +141,8 @@ export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y 
     if (x > r.x || y > r.y || x + w < r.x + r.w || y + h < r.y + r.h) { const s = soft(img), k = Math.max(r.w / s.width, r.h / s.height); ctx.drawImage(s, r.x + (r.w - s.width * k) / 2, r.y + (r.h - s.height * k) / 2, s.width * k, s.height * k); }
     ctx.drawImage(img, x, y, w, h); ctx.restore();
     if (alpha >= .99) (globalThis.__p2vCover ||= []).push({ x: r.x, y: r.y, w: r.w, h: r.h });   // engine/main.js: this rect holds a picture, however dark
+    // how far the image is enlarged (drawn width over stored width): a small panel blown up looks soft on a phone
+    if (img.figureId) { const m = (globalThis.__p2vScale ||= {}), k = Math.round(w / img.width * 100) / 100; if (!m[img.figureId] || k > m[img.figureId].scale) m[img.figureId] = { scale: k, stored: img.width, drawn: Math.round(w) }; }
   }
   return { x, y, w, h };
 }
@@ -212,12 +214,16 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 }
 
 // ---------- columns: the frame is the axis ----------
-// Columns stand on the bottom edge of the frame (value 0) and grow upward; the largest one stops just under its
+// Columns stand on a floor line (value 0) at FLOOR and grow upward; under the floor each one continues as a dim base
+// to the bottom edge of the frame. The floor lies inside the centred 4:5 crop of a feed and above most of the
+// platform's rows, so the top of a small column (a fifth of the largest, or less) is still seen: on the bottom edge
+// it would end under the UI. The largest column stops just under its
 // label. Labels (value as shown, then the name) sit in ZONE: right above a column that reaches up there, otherwise
 // docked at the bottom of ZONE with a dotted stem down to the column. rows: [{ label, value, text, color, max }].
 // top: the y the labels may start at; grow(i): 0..1 how far column i has grown.
+export const FLOOR = Math.round(H * 1595 / 1920);   // 40 px above the lower edge of the 4:5 crop (y 285..1635)
 export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1 }) {
-  const n = rows.length, gap = 20, x0 = ZONE.x + 6, cw = (ZONE.w - 12 - gap * (n - 1)) / n, dock = ZONE.y + ZONE.h - 10;
+  const n = rows.length, gap = 20, x0 = ZONE.x + 6, cw = (ZONE.w - 12 - gap * (n - 1)) / n, dock = ZONE.y + ZONE.h - 10, F = FLOOR;
   const max = Math.max(...rows.map(r => r.max || 0), ...rows.map(r => r.value)) || 1;
   const L = rows.map(r => {
     const val = r.text ?? String(r.value), vs = fit(ctx, val, cw - 12, 68, 40, 800), nl = String(r.label).split('\n').flatMap(part => lines(ctx, part, cw - 8, 36, 700));   // "\n" in a label forces a line break
@@ -226,16 +232,21 @@ export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1 }) 
   });
   const lh = Math.max(...L.map(l => l.h));
   need(top + lh <= dock, 'columns: no room left for the labels (shorten the text above them)');
-  const K = (H - (top + lh + 16)) / max;
+  const K = (F - (top + lh + 16)) / max;
+  // the floor line (value 0), across the frame
+  ctx.save(); ctx.globalAlpha = .55; ctx.fillStyle = '#dfe6ee'; ctx.fillRect(0, F, W, 3); ctx.restore();
   rows.forEach((r, i) => {
     const g = clamp(grow(i)), x = x0 + i * (cw + gap), cx = x + cw / 2, col = r.color || (i === n - 1 ? color : '#6b7686');
-    const yTop = H - r.value * K * g, a = eo(seg(g, 0, .25));
-    if (g > 0) {
-      const gr = ctx.createLinearGradient(0, yTop, 0, H); gr.addColorStop(0, col); gr.addColorStop(1, rgba(col, .38));
-      ctx.save(); ctx.globalAlpha = .96; ctx.fillStyle = gr; ctx.beginPath(); ctx.roundRect(x, yTop, cw, H - yTop + 30, 18); ctx.fill();
+    const yTop = F - r.value * K * g, a = eo(seg(g, 0, .25));
+    // the base under the floor: dim, the same for every column, so it reads as ground and not as part of the value
+    ctx.save(); ctx.globalAlpha = .9; const bg = ctx.createLinearGradient(0, F, 0, H); bg.addColorStop(0, rgba(col, .30)); bg.addColorStop(1, rgba(col, .12));
+    ctx.fillStyle = bg; ctx.fillRect(x, F + 3, cw, H - F); ctx.restore();
+    if (g > 0 && F - yTop > .5) {
+      const gr = ctx.createLinearGradient(0, yTop, 0, F); gr.addColorStop(0, col); gr.addColorStop(1, rgba(col, .62));
+      ctx.save(); ctx.globalAlpha = .96; ctx.fillStyle = gr; ctx.beginPath(); ctx.roundRect(x, yTop, cw, F - yTop, [Math.min(18, (F - yTop) / 2), Math.min(18, (F - yTop) / 2), 0, 0]); ctx.fill();
       // a soft highlight travelling up the column
-      const hy = H - ((S.t * 240 + i * 170) % (H - yTop + 200)); ctx.globalAlpha = .16; ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.rect(x, Math.max(yTop, hy), cw, Math.max(0, Math.min(46, H - Math.max(yTop, hy)))); ctx.fill(); ctx.restore();
+      const hy = F - ((S.t * 240 + i * 170) % (F - yTop + 200)); ctx.globalAlpha = .16; ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.rect(x, Math.max(yTop, hy), cw, Math.max(0, Math.min(46, F - Math.max(yTop, hy)))); ctx.fill(); ctx.restore();
     }
     const bottom = Math.min(yTop - 14, dock), l = L[i];
     if (yTop - 14 > dock + 4) {   // the column ends below ZONE: a stem ties the docked label to it
@@ -299,14 +310,16 @@ export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', 
 //   'columns' rows: [{ label, value, text, color, at }]  2-4 columns standing on the bottom edge of the frame.
 //             `text` is the value as shown (default: String(value)).
 //   'steps'   steps: [{ text, sub, color, at }]           2-4 cards top to bottom with arrows (a small flow diagram);
-//             arrows: false makes them a plain stack of fact cards.
+//             arrows: false makes them a plain stack of fact cards. Under the captions a rail of one node per step
+//             lights up with the steps; below: (ctx, S, box, shown) => {} paints that strip instead (shapes only;
+//             box = the frame under the captions, shown[i] = 0..1 how far step i is in).
 //   'custom'  draw(ctx, S, { zone, frame })               the short draws its own picture on the whole frame; text
 //             must stay inside `zone` and use 36 px or more. `heading` is optional here: a hook picture that is
 //             on screen from frame 0 usually has none (zone.top is where the room under tag and heading starts).
 // `at` = the narration sentence (index in the scene) that brings a column or step in; without it they follow one
 // another across `sentence`. footnote: the conditions that go with the figure, under the heading for the whole scene.
 // stage: (ctx, S) => {} paints the backdrop instead of the default one (it must fill the frame).
-export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = C.green, arrows = true, stage = null }) {
+export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = C.green, arrows = true, stage = null, below = null }) {
   need(['columns', 'steps', 'custom'].includes(kind), `keyFigure kind "${kind}" is not columns, steps or custom`);
   need(kind === 'custom' || String(heading ?? '').trim(), 'keyFigure needs a heading');
   if (kind === 'columns') {
@@ -355,6 +368,29 @@ export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], dr
           }
           by += ch + gap;
         });
+        // Under the captions the flow goes on as shapes, so a long scene does not leave the lower frame to the backdrop:
+        // `below(ctx, S, box, shown)` paints its own picture there (no text), or the default rail of one node per step
+        // lights up as each step comes in, with a pulse running along the steps shown so far.
+        const box = { x: 0, y: SAFE.y + SAFE.h, w: W, h: H - SAFE.y - SAFE.h }, shown = steps.map((st, i) => reveal(S, i, n, st.at));
+        if (below) below(ctx, S, box, shown);
+        else {
+          const r = Math.min(76, (W - 160) / n / 2 - 34), ny = box.y + 20 + r + 8,   /* inside the 4:5 crop, right under the captions */ nx = i => W / 2 + (i - (n - 1) / 2) * Math.min(300, (W - 2 * r - 120) / Math.max(1, n - 1));
+          ctx.save(); ctx.lineCap = 'round';
+          for (let i = 0; i < n - 1; i++) {   // links: dim from the start, bright once the next step is in
+            ctx.globalAlpha = .25 + .65 * shown[i + 1]; ctx.strokeStyle = '#dfe6ee'; ctx.lineWidth = 8; ctx.setLineDash(arrows ? [] : [4, 20]);
+            ctx.beginPath(); ctx.moveTo(nx(i) + r + 14, ny); ctx.lineTo(nx(i + 1) - r - 14, ny); ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          steps.forEach((st, i) => {
+            const a = shown[i], col = st.color || color, k = 1 + .05 * Math.sin(S.t * 2.2 + i * 1.3);
+            ctx.globalAlpha = .28 + .72 * a; ctx.fillStyle = tint(col, .34 + .3 * a); ctx.strokeStyle = col; ctx.lineWidth = 8;
+            ctx.beginPath(); ctx.roundRect(nx(i) - r * k, ny - r * k, 2 * r * k, 2 * r * k, 30); ctx.fill(); ctx.stroke();
+            ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(nx(i), ny, r * .3, 0, 6.2832); ctx.fill();
+          });
+          const last = shown.reduce((m, a, i) => (a > .5 ? i : m), 0);   // a pulse travels over the steps shown so far
+          if (arrows && last > 0) { const u = (S.t * .45) % 1, px = nx(0) + (nx(last) - nx(0)) * u; ctx.globalAlpha = .9 * Math.sin(u * Math.PI); ctx.fillStyle = C.white; ctx.beginPath(); ctx.arc(px, ny, 15, 0, 6.2832); ctx.fill(); }
+          ctx.restore();
+        }
       }
     }
   };

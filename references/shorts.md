@@ -119,8 +119,10 @@ The top, left and right margins are the ones Google publishes for vertical video
 672 px, a third of the screen; on a normal post the title, caption and audio rows take about 300-450 px, so 480 px
 is used. The platforms publish no figure for normal posts, so look at a new layout on a phone before it is posted.
 
-- **Charts use the frame as their axis.** Columns stand on the bottom edge (value 0) and grow upward; only their
-  labels sit in ZONE, with a dotted stem to a column that ends below it.
+- **Charts use the frame as their axis.** Columns stand on a floor line (value 0) at y 1595, just inside the 4:5
+  crop, and grow upward; under the floor each column continues to the bottom edge as a dim base that carries no
+  value. So the top of a small column (201 against 763) is still seen in a feed and above the platform's rows. Only
+  the labels sit in ZONE, with a dotted stem to a column that ends below it.
 - **Cards run to the bottom edge.** Their text is at the top, inside ZONE; a picture fills the rest.
 - **Figures cover the frame, and the text spreads over the whole safe area.** `figureCompare` stacks two images with
   the captions between them: the paper's name, then each image with its label on it and its point of interest inside
@@ -154,7 +156,9 @@ short may show the paper's own result images, and should when the real model out
    corner of the page): in a grid of panels, equal `y` is a row and `x` gives the column, so the object of "row 1,
    column 5" can be read off the list with the PDF page open. `p2v figures <id> --page N --object K[,K..]` writes
    those objects to `paper/figures/pNN_obj<object>.<ext>` with their bytes untouched (the highest resolution there
-   is); without `--object` it writes every image of the page. Look at each file. Extracted files that no short
+   is); without `--object` it writes every image of the page. Look at each file. Mind the size: a panel stored 224 px
+   wide and drawn across the frame is enlarged about six times and looks soft. The build notes every figure drawn
+   at more than 4 times its stored size (a REVIEW row for the verifier): prefer the paper's larger panels. Extracted files that no short
    cites are harmless (the `inputs:` hash covers only the cited ones) and may be deleted. Crop, zoom and motion
    happen on screen. Figures the PDF draws as vector graphics cannot be taken this way.
 2. **Register it** in `jobs/<id>/figures.json`:
@@ -269,8 +273,9 @@ that would leave a gap is moved back to the edge. To show a darker or lower part
 `tallCards` cards: `{ title, text, color, at, draw }`. `title` is required; `text` is the line under it; `at` is the
 sentence that brings the card in; `draw(ctx, S, box, a)` paints the card's picture in `box = { x, y, w, h }` (the
 part under the captions, down to the bottom edge; `a` is the card's opacity) and draws no text.
-`keyFigure` with `steps` puts 2-4 cards in the upper half of ZONE and leaves the rest to the backdrop: use it for a
-short scene, and `tallCards` or a `custom` drawing when the scene runs longer than about 10 s.
+`keyFigure` with `steps` stacks 2-4 cards in ZONE; under the captions a rail of one node per step lights up as the
+steps come in. `below: (ctx, S, box, shown) => {}` paints that strip instead (shapes only, no text; `box` is the
+frame under the captions, `shown[i]` is 0..1 for step i).
 
 ### A scene written by hand
 

@@ -454,6 +454,16 @@ class Shorts(unittest.TestCase):
         self.fig_short(sents=sents, figures={'body.0': ['f1']}, onscreen={'items': [], 'scene_text': {'body': FIG_TEXT}, 'first_frame': []})
         self.assertNotIn('the first frame shows', self.short()[1])          # a figure later in the short: the scene rule is enough
 
+    def test_a_small_figure_blown_up_is_noted_for_the_verifier(self):
+        add_figures(self.base, 'p1')
+        on = {'items': [], 'scene_text': {'hook': FIG_TEXT}, 'first_frame': FIG_TEXT}
+        self.fig_short(onscreen={**on, 'figure_scale': {'f1': {'scale': 5.97, 'stored': 224, 'drawn': 1338}}})
+        code, out = self.short(strict=HAVE_PYPDF)
+        self.assertEqual(code, 0, out)   # a note for the verifier, not a failure
+        self.assertIn('REVIEW fig f1     drawn 6.0 times its stored size (224 px wide in the PDF, 1338 px on screen', out)
+        self.fig_short(onscreen={**on, 'figure_scale': {'f1': {'scale': 1.99, 'stored': 640, 'drawn': 1274}}})
+        self.assertNotIn('times its stored size', self.short()[1])
+
     def test_paper_figure_rules(self):
         self.fig_short()                                           # no figures.json at all
         out = self.short()[1]

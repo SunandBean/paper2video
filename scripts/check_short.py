@@ -60,6 +60,7 @@ MIN_SENTENCES, MAX_SENTENCES, MAX_SHORTS = 6, 9, 3
 MIN_SECONDS, MAX_SECONDS = 45.0, 60.0
 WORDS_PER_SECOND = 2.95   # Kokoro at speed 1.0 on short scripts: four shorts estimated at 2.67 (the long videos' rate) came out 5-12% shorter
 MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on the picture, it does not explain
+MAX_ENLARGE = 4.0         # a paper image drawn wider than this many times its stored width looks soft on a phone
 MIN_FILL = 0.5            # smallest share of non-background pixels allowed above and below the safe area
 # Openers that could sit in front of any paper. A hook has to be about this paper.
 STOCK = ['did you know', "you won't believe", 'you wont believe', 'what if i told you', 'this changes everything',
@@ -312,6 +313,11 @@ def figure_rows(P, job, S, script, on):
             for i in sorted({i for k in keys if scene(k) == sid for i in fmap.get(k, []) if i in known}):
                 miss = [x for x in on_screen_needs(known[i], str(meta.get('license', ''))) if not x.strip() or norm(x) not in text]
                 if miss: rows.append(('FAIL', f'fig {i}', f'scene "{sid}" shows this figure without {miss} on screen (its source, the license, the change, and that the example was selected)'))
+    # a small panel blown up to the frame width is soft: the verifier judges on the sheet whether it still reads
+    for i, v in sorted((on.get('figure_scale') or {}).items()):
+        if i in known and isinstance(v, dict) and isinstance(v.get('scale'), (int, float)) and v['scale'] > MAX_ENLARGE:
+            rows.append(('REVIEW', f'fig {i}', f'drawn {v["scale"]:.1f} times its stored size ({v.get("stored")} px wide in the PDF, {v.get("drawn")} px on screen; over {MAX_ENLARGE:.0f} times looks soft on a phone): '
+                         'prefer a larger panel of the paper or a lower zoom, or let the verifier confirm on the sheet that it still reads'))
     # a figure that opens the short: frame 0 is the still a feed shows, so it already carries the source and the license
     first = on.get('first_frame')
     if isinstance(first, list) and keys and fmap.get(keys[0]):

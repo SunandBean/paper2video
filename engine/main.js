@@ -66,7 +66,7 @@ function measureFill(T) {
   for (const [k, v] of [['top', share(0, SAFE.y)], ['bottom', share(SAFE.y + SAFE.h, H)]]) if (v < FILL[k].min) FILL[k] = { min: Math.round(v * 1000) / 1000, at: Math.round(T * 100) / 100 };
 }
 // null for a landscape job, so its onscreen.json keeps exactly the keys it always had.
-window.textAudit = () => (PORTRAIT ? { violations: [...UNSAFE.values()], smallest: SMALLEST, scene_text: Object.fromEntries([...BYSCENE].map(([k, v]) => [k, [...v]])), first_frame: [...FIRST], fill: FILL } : null);
+window.textAudit = () => (PORTRAIT ? { violations: [...UNSAFE.values()], smallest: SMALLEST, scene_text: Object.fromEntries([...BYSCENE].map(([k, v]) => [k, [...v]])), first_frame: [...FIRST], fill: FILL, figure_scale: globalThis.__p2vScale || {} } : null);
 
 const out = document.getElementById('out'); out.width = W; out.height = H;
 // index.html styles the canvas for 16:9; any other format sets its own shape (display only, capture uses the canvas pixels).

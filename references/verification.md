@@ -124,6 +124,8 @@ images shown, not a statement about a whole figure. Layer 5 applies.
 
 **S7. Paper figures** (only when the brief lists any). Open `paper/paper.pdf` at the page the brief gives and find
 the panel. For each figure:
+- **Still a picture.** A figure the check lists as drawn at more than 4 times its stored size: on the sheet at
+  100%, does it still show what the sentence says it shows? If the point is lost in the blur, FIX-AND-RERUN.
 - **Same image.** What the sheets show is that panel: cropped, scaled, moved or cross-faded, and nothing else. No
   retouching, no added objects, nothing drawn over it that reads as part of the result. Marks the short adds (a
   ring, a label, a verdict chip) are clearly the short's own.
@@ -172,7 +174,8 @@ only when it matches the files on disk and the last `overall:` line is PASS, so 
 the short back here.
 
 How to hand it over. Spawn the verifier with this and nothing more (no summary of the short, no hints about what
-to look at; ideally a different model than the writer):
+to look at; ideally a different model than the writer: pass the model when spawning, and if the spawn fails with
+a name given to the agent, spawn it without one):
 
 ```
 You are the verifier of a vertical short. You did not write it. Follow <jobs>/<id>/shorts/<slug>/build/VERIFY_brief.md
