@@ -400,5 +400,6 @@ same rule as for a job.
   as they are stored: take the region with `--rect` instead. Where the PDF draws an image upside down, `flip` is
   set by hand.
 - A measure for "the picture has content", beyond "the strips are not flat background".
-- Word-level caption timing (needs alignment from the TTS engine; chunks are timed by text share for now).
+- Word-level caption timing (needs alignment from the TTS engine). Chunks are timed by their share of the text;
+  a chunk boundary after punctuation moves to the nearest pause found in the narration (`timing.json` `pauses`).
 - Frame rates other than 30, 1:1 and 4:5 formats, a chosen cover frame, shorts in `p2v run`.

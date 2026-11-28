@@ -117,7 +117,7 @@ function subtitle(sc, t) {
 // Phone legibility sets the size: a 1080 px wide frame is shown about 390-430 pt wide, so the default 64 px is 23-25 pt.
 // A sentence that needs more than two lines is shown as successive chunks of about equal length. The TTS
 // gives no word timings, so a chunk gets the share of the sentence's duration that its text has; a digit weighs as
-// much as four letters ("60.9" is read as "sixty point nine").
+// much as four letters ("60.9" is read as "sixty point nine"). chunkBounds() below then moves a boundary to a pause.
 const CAP = { size: STYLE.subtitleSize || 64, pad: 36, lines: 2 }, CHUNKS = new Map();
 function captionChunks(sub) {
   if (CHUNKS.has(sub)) return CHUNKS.get(sub);
@@ -146,11 +146,27 @@ function captionChunks(sub) {
   const chunks = texts.map(s => { const a = acc / sum; acc += weight(s); return { lines: fit(s), a, b: acc / sum }; });
   CHUNKS.set(sub, chunks); return chunks;
 }
+// The chunks of one sentence of TIMING with their time shares. A boundary that follows punctuation moves to the
+// nearest pause the TTS left in that sentence (timing.json "pauses", written for portrait jobs), if one is close:
+// a comma is where the voice actually stops, and the text share only estimates it.
+const BOUNDS = new WeakMap();
+function chunkBounds(s) {
+  if (BOUNDS.has(s)) return BOUNDS.get(s);
+  const chunks = captionChunks(s.sub), cut = chunks.slice(0, -1).map(c => c.b), ps = Array.isArray(s.pauses) ? s.pauses : [];
+  const tol = Math.max(.08, Math.min(.2, .7 / (s.dur || 1)));   // up to 0.7 s, between 8% and 20% of the sentence
+  cut.forEach((b, i) => {
+    if (!/[,;:.!?]$/.test(chunks[i].lines[chunks[i].lines.length - 1])) return;
+    const near = ps.filter(p => Math.abs(p - b) <= tol && p > (cut[i - 1] ?? 0) + .05 && p < (cut[i + 1] ?? 1) - .05).sort((p, q) => Math.abs(p - b) - Math.abs(q - b))[0];
+    if (near !== undefined) cut[i] = near;
+  });
+  const out = chunks.map((c, i) => ({ ...c, a: i ? cut[i - 1] : 0, b: i < cut.length ? cut[i] : 1 }));
+  BOUNDS.set(s, out); return out;
+}
 // A scene may move the band inside SAFE with `captionTop` (the y of the band's top edge), e.g. between two stacked images.
 function caption(sc, t, top) {
   const lh = CAP.size * 1.3, cx = SAFE.x + SAFE.w / 2, band = Number.isFinite(top) ? Math.min(Math.max(top, SAFE.y), SAFE.y + SAFE.h - CAPTION_BAND) : SAFE.y + SAFE.h - CAPTION_BAND;
   for (const s of sc.sents) {
-    const chunks = captionChunks(s.sub), end = s.start + s.dur;
+    const chunks = chunkBounds(s), end = s.start + s.dur;
     chunks.forEach((c, i) => {
       const t0 = s.start + c.a * s.dur, t1 = s.start + c.b * s.dur;
       // a sentence is gone before the next one comes in (0.35 s apart in a portrait job): two captions never overlap
@@ -165,7 +181,7 @@ function caption(sc, t, top) {
   }
 }
 // Times worth a preview still in a portrait job: the first frame (what the feed shows first), then every caption chunk.
-window.captionTimes = () => [0, ...TIMING.flatMap(s => s.sents.flatMap(x => captionChunks(x.sub).map(c => s.start + x.start + x.dur * (c.a + (c.b - c.a) * .6))))];
+window.captionTimes = () => [0, ...TIMING.flatMap(s => s.sents.flatMap(x => chunkBounds(x).map(c => s.start + x.start + x.dur * (c.a + (c.b - c.a) * .6))))];
 export function renderAt(T) {
   let i = TIMING.findIndex(s => T >= s.start && T < s.start + s.dur); if (i < 0) i = TIMING.length - 1;
   const sc = TIMING[i], t = T - sc.start, obj = built[sc.id]; CUR = sc.id;

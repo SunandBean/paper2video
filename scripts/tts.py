@@ -129,6 +129,21 @@ def main():
     # A short may set how long its end card stays after the last word: "short": { "end_hold": seconds } (1.5 to 5).
     hold = (script.get('short') or {}).get('end_hold') if portrait else None
     if isinstance(hold, (int, float)) and not isinstance(hold, bool): TAIL_LAST = min(5.0, max(1.5, float(hold)))
+    def pauses(x):
+        """Where the voice pauses inside a sentence, as shares of its length (the middle of every silence of 80 ms or
+        more that is not at an end). A short shows a long sentence as caption chunks, and the TTS gives no word
+        timings: the player moves a chunk boundary that follows punctuation to the nearest pause."""
+        n = int(SR * 0.01); m = len(x) // n
+        if m < 30: return []
+        e = np.sqrt((np.asarray(x[:m * n], dtype=np.float64).reshape(m, n) ** 2).mean(axis=1)); quiet = e < max(1e-4, float(e.max()) * 0.03)
+        out, i = [], 0
+        while i < m:
+            if not quiet[i]: i += 1; continue
+            j = i
+            while j < m and quiet[j]: j += 1
+            if i > 5 and j < m - 5 and j - i >= 8: out.append(round((i + j) / 2 * n / len(x), 4))
+            i = j
+        return out
     for si, sc in enumerate(scenes):
         lead = LEAD0 if si == 0 else LEAD
         tail = TAIL0 if si == 0 else (TAIL_LAST if si == len(scenes) - 1 else TAIL)
@@ -137,6 +152,8 @@ def main():
             x = synth(tts)
             s0 = T - start; add(x)
             sents.append({'start': round(s0, 3), 'dur': round(T - start - s0, 3), 'sub': sub})
+            ps = pauses(x) if portrait else []   # landscape timing.json keeps exactly the keys it always had
+            if ps: sents[-1]['pauses'] = ps
             if kk < len(sc['s']) - 1: silence(GAP)
             print(f'  {sc["id"]}.{kk}  {len(x) / SR:5.2f}s', flush=True)
         silence(tail)
