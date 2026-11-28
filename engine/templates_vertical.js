@@ -253,7 +253,10 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 // around a region of the image (fractions of its width and height) from sentence `from` on. note and credit as in
 // figureCompare (one line each, on screen from frame 0); plate: the colour behind the figure (most plots: white).
 // The rest of the frame is black: the figure is the one thing to look at. A frame may carry a `chip`
-// ({ text, bg, color, at }): a small coloured key beside its label ("pink = PPO"), from sentence `at` on.
+// ({ text, bg, color, at }): a small coloured key beside its label, from sentence `at` on. A mark may carry a `label`
+// ({ text, bg, color, at, side, dx, dy }): a chip beside its ring ("pink = PPO"), which is where a key belongs when it
+// explains what the ring shows. side: 'left' | 'right' | 'top' | 'bottom' (default: toward the middle of the image);
+// dx, dy move it by fractions of the image, to a place where it hides no data.
 export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT }) {
   need(frames.length >= 1 && frames.length <= 3 && frames.every(f => f && f.img && String(f.label ?? '').trim()), 'figurePanel needs 1-3 frames { img, label }');
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figurePanel needs note and credit (a paper figure is shown with its source, license and changes)');
@@ -283,6 +286,16 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
           const d = m.delay ?? 0, ma = a * eo(S.P(m.from ?? 0, d, d + .2)); if (ma <= 0) continue;
           ctx.save(); ctx.globalAlpha = ma; ctx.strokeStyle = m.color || '#111111'; ctx.lineWidth = 7; ctx.setLineDash([22, 14]); ctx.lineDashOffset = -S.t * 40;
           ctx.beginPath(); ctx.ellipse(box.x + m.at[0] * box.w, box.y + m.at[1] * box.h, m.rx * box.w * (1.2 - .2 * ma), m.ry * box.h * (1.2 - .2 * ma), 0, 0, 6.2832); ctx.stroke(); ctx.restore();
+          // What the ring is about is said at the ring, where the eye already is: a chip beside it (not up by the label).
+          const L = m.label && String(m.label.text ?? '').trim() ? m.label : null;
+          if (L) {
+            const la = a * (Number.isInteger(L.at) ? eo(S.P(L.at, 0, .15)) : ma), pw = width(ctx, L.text, 36, 800) + 32.4, ph = 51.2;
+            const cx = box.x + m.at[0] * box.w, cy = box.y + m.at[1] * box.h, rx = m.rx * box.w, ry = m.ry * box.h, side = L.side || (m.at[0] > .5 ? 'left' : 'right');
+            let x = side === 'left' ? cx - rx - 8 - pw : side === 'right' ? cx + rx + 8 : cx - pw / 2;
+            let y = side === 'top' ? cy - ry - 8 - ph : side === 'bottom' ? cy + ry + 8 : cy - ry * .55 - ph / 2;
+            x = clamp(x + (L.dx || 0) * box.w, box.x + 6, box.x + box.w - pw - 6); y = clamp(y + (L.dy || 0) * box.h, box.y + 6, box.y + box.h - ph - 6);
+            pill(ctx, L.text, x, y, { size: 36, weight: 800, color: L.color || '#ffffff', bg: L.bg || color, alpha: la });
+          }
         }
       });
       [note, credit].forEach((s, i) => {
