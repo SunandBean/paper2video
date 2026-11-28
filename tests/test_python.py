@@ -286,6 +286,35 @@ class Shorts(unittest.TestCase):
         code, out = self.short()
         self.assertEqual(code, 1); self.assertIn('15.4 is covered by a claim, but not by one whose used_in lists body.2', out)
 
+    def test_name_with_a_digit_from_a_cited_claim(self):
+        P = os.path.join(self.base, 'p1')
+        with open(os.path.join(P, 'paper', 'paper.txt'), 'a', encoding='utf-8') as f: f.write('Timings are on an A40 GPU.\n')
+        with open(os.path.join(P, 'claims.json'), encoding='utf-8') as f: doc = json.load(f)
+        doc['claims'].append({'id': 'c6', 'kind': 'quote', 'text': 'timed on one small GPU', 'quote': 'Timings are on an A40 GPU', 'used_in': ['a.2']})
+        with open(os.path.join(P, 'claims.json'), 'w', encoding='utf-8') as f: json.dump(doc, f)
+        sents = [list(s) for s in SHORT_SENTS]; sents[3] = ['body', 'It runs in 15.4 seconds per image on an A40 GPU.', ['c3', 'c6']]
+        def spoken():   # the narration says the name the way a voice does; that is where the check sees a number
+            f = os.path.join(make_short(self.base, 'p1', 'accuracy', sents), 'script.json')
+            with open(f, encoding='utf-8') as fh: sc = json.load(fh)
+            for scene in sc['scenes']:
+                for pair in scene['s']: pair[1] = pair[1].replace('A40', 'A forty')
+            with open(f, 'w', encoding='utf-8') as fh: json.dump(sc, fh)
+            return self.short()
+        code, out = spoken()
+        self.assertEqual(code, 0, out)   # "A40" stands word for word in the quote of a claim the sentence cites
+        sents[3][2] = ['c3']             # without that claim the 40 is a number nothing covers
+        code, out = spoken()
+        self.assertEqual(code, 1, out); self.assertIn('40', out)
+
+    def test_the_report_names_the_rules_that_held(self):
+        S = make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'violations': [], 'fill': {'samples': 3, 'top': {'min': 0.9, 'at': 1}, 'bottom': {'min': 0.8, 'at': 2}}})
+        out = self.short()[1]
+        with open(os.path.join(S, 'build', 'VERIFY_auto.md'), encoding='utf-8') as f: out += f.read()   # PASS rows are in the report file
+        for want in ('1080x1920 at 30 fps', '6 sentences (6-9)', 'first sentence: 8 words (at most 10)', 'every sentence but the last cites a claim or a figure',
+                     'last sentence: points to the full video', "payoff sentence: its numbers come from payoff_claims ['c1']", 'no text outside the safe area',
+                     'frame filled above and below the safe area (lowest: top 0.9, bottom 0.8; minimum 0.5)', 'Only the measured length counts (45-60 s)'):
+            self.assertIn(want, out)
+
     def test_hook_rules(self):
         make_short(self.base, 'p1', 'accuracy')   # the hook has no number: the number is the payoff
         self.assertEqual(self.short()[0], 0, self.short()[1])

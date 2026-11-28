@@ -30,10 +30,10 @@ did not already source. A short is also a job with the id `<id>/shorts/<slug>`: 
 | 3 | Show the plan | `p2v short <id> --plan` again checks it and prints the angles. Show them to the user; build the one they pick (one by default) |
 | 4 | Skeleton | `p2v short <id> <slug>` creates `script.json` and `scenes.js` from `templates/short/` (exit 4) |
 | 5 | Write | The script and the scenes (rules below). For a paper figure: `p2v figures <id>`, then `figures.json` |
-| 6 | Build | `p2v short <id> <slug>`: check, narration, length 45-60 s, preview, check again. It stops with exit 5 and `build/VERIFY_brief.md` |
+| 6 | Build | `p2v short <id> <slug>`: check, narration, length 45-60 s, preview, check again. It stops with exit 5 and writes `build/VERIFY_brief.md` and `build/CREDITS.md` (what a description has to credit, and what is not cleared) |
 | 7 | Look | Every `build/preview_*.jpg` and `preview_safe_*.jpg`: nothing overlaps, text reads, text inside the yellow box, the frame full outside it |
-| 8 | Verify | A fresh-context verifier follows `build/VERIFY_brief.md` and the Shorts section of `references/verification.md`, and writes `VERIFY.md`. Fix and repeat 6-8, at most 3 rounds |
-| 9 | Render | `p2v short <id> <slug>` once more: renders, checks the MP4 (1080x1920, 30 fps, h264 + aac, 45-60 s), checks the text and the fill of the frames, then links the video into the videos folder and writes `build/CREDITS.md` (what a description has to credit, and what is not cleared). Look at `contact_safe.jpg`: no large empty area |
+| 8 | Verify | A fresh-context verifier follows `build/VERIFY_brief.md` and the Shorts section of `references/verification.md`, and writes `VERIFY.md`. Fix, build again, and send it back to the same verifier, which appends a round to `VERIFY.md`; at most 3 rounds |
+| 9 | Render | `p2v short <id> <slug>` once more: renders, checks the MP4 (1080x1920, 30 fps, h264 + aac, 45-60 s), checks the text and the fill of the frames, then links the video into the videos folder and refreshes `build/CREDITS.md`. Look at `contact.jpg` and `contact_safe.jpg` (their first tile is frame 0, the frame a feed shows): no large empty area |
 
 Exit codes of `p2v short`: 0 done, 1 a check failed, 2 usage or the job may not have shorts, 4 something has to be
 written first, 5 the short needs verification. Running a slug again rebuilds only that angle; other angles are read
@@ -58,8 +58,10 @@ verification sends the short back to the verifier.
   "scenes": [ { "id": "hook", "label": "", "s": [["subtitle", "tts text"]] } ] }
 ```
 
-- **6-9 sentences, 45-60 s.** Narration runs at about 2.67 words a second plus about 6 s of pauses, so aim for
-  105-140 words. The build measures the real length after TTS.
+- **6-9 sentences, 45-60 s.** Narration runs at about 3 words a second plus about 6 s of pauses, so 115-155 words
+  is the range to start from. That is a rough guide (spelled-out numbers read slower): write the script, run the
+  build, which measures the real length after TTS in a few seconds, then trim or add. Do not cut sentences to an
+  estimate. The last scene holds 2.5 s after its sentence, so the end card stays about 5 s.
 - **The hook is a picture.** The first one or two seconds decide whether anyone keeps watching, and a large number
   with a bar chart does not stop a thumb. Open on something to look at: a result figure of the paper (below), or an
   original illustration or animation made for the short, the way the long video's custom and 3D scenes are made.
@@ -73,10 +75,18 @@ verification sends the short back to the verifier.
   (`<scene id>.<index>` → ids). A number above 10 must come from a claim cited for that same sentence.
 - **No new numbers and no new claims.** Do not compute a ratio or a difference unless the job has a `derived` claim
   for it. Keep the paper's qualifiers: say them, or put them on screen in the same scene (payoff card `qualifier`,
-  figure `footnote`).
+  figure `footnote`). The one that gets lost most easily is **what exactly was measured**: which pass (forward only,
+  or forward and backward), which part of the model or pipeline (attention alone, or the whole model), per step or
+  end to end. Then benchmark, split, metric direction, comparison set, training or tuning condition, hardware and
+  input size, "up to", "on average".
 - **Last sentence: the pointer to the full video.** It cites no claim, has no number, and says "full video".
 - `allow_numbers` lists keys of the job's `allow_numbers` that this short shows or says (arXiv id, license version,
-  product names such as H100).
+  product names such as H100). A name with a digit in it (T4, A100, GPT-2) that stands word for word in the quote or
+  text of a claim the short cites needs no entry: it is that claim's wording.
+- **The plan is a starting point.** The script may cite claims the plan did not list; only `payoff_claims` must be
+  the plan's. The skeleton copies the hook and payoff sentences from the plan once; after that `script.json` is the
+  source, and `plan.json` is updated to match when they change.
+- Scene `label` stays `""` in a short: its chip would land on the tag.
 - Two shorts of one job may not share a payoff claim (or one derived from it) or a payoff number, and may not open
   on the same figure.
 
@@ -196,18 +206,67 @@ short may show the paper's own result images, and should when the real model out
 | Template | Use |
 |---|---|
 | `figureCompare({ top, bottom, tag, aside, note, credit, heading })` | Two paper images on the whole frame, one above the captions and one below (this scene moves the captions to `seam`, between the images). Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
-| `payoffCard({ value, unit, label, qualifier, rows, race })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times) |
-| `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame) |
+| `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence |
+| `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame; `heading` is optional, so it can be a hook) |
 | `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions |
 | `shortEndCard({ title, cta, lines })` | The pointer to the full video and the credits of the long video's end card |
 
-Helpers for a scene written by hand (`{ draw(ctx, S) { ... } }`): `ambient` (animated full-frame backdrop),
-`loadFigures`, `place` (an image by focus point and zoom), `columns`, `pill` (text on a dark plate), `block`, `lines`,
-`fit`, `tagChip`, `ZONE`, `FRAME`, `SEAM`. A scene object may set `captionTop` to move its captions inside SAFE. Start a hand-written scene with `ambient(...)` or a picture that covers the
-frame.
-
 Numbers are never animated as counting digits: every string drawn is checked against the claims. A template throws
 when its content does not fit; shorten the text instead of shrinking it.
+
+### A scene written by hand
+
+A paper whose license grants no figure reuse (the arXiv default) has no figure to open on, and most "how it works"
+scenes fit no template: write the scene. A scene is an object with `draw(ctx, S)`, called once per frame.
+
+```js
+import { ambient, tagChip, pill, ZONE } from '/engine/templates_vertical.js';
+import { C, W, H, eo, seg, rrect, arrow, rng } from '/engine/core.js';
+
+const DOTS = (() => { const r = rng(7); return Array.from({ length: 90 }, () => [r(), r(), r()]); })();   // fixed: every render is the same
+export const how = () => ({
+  draw(ctx, S) {
+    ambient(ctx, S.t, C.cyan, .6);                                   // 1. a backdrop that fills the frame
+    const settle = eo(S.P(0, .1, .8));                               // 2. the picture: to the frame edges, moving from frame 0
+    for (const [u, v, w] of DOTS) {
+      const x = W * u + (W / 2 - W * u) * settle * .7 + Math.sin(S.t * 2 + w * 6) * 12 * (1 - settle), y = H * v;
+      rrect(ctx, x - 14, y - 14, 28, 28, 6, w > .5 ? C.cyan : C.orange, null, 0, .35 + .5 * w);
+    }
+    arrow(ctx, W / 2, 380, W / 2, H - 120, C.white, 8, eo(S.P(0, .5, 1)), .9, 26);
+    tagChip(ctx, 'Paper · arXiv id');                                // 3. text: inside ZONE, 36 px or more
+    pill(ctx, 'scattered at first', ZONE.x + 6, ZONE.y + 76, { size: 40, weight: 800, color: C.orange, alpha: 1 - settle });
+    pill(ctx, 'lined up by the method', ZONE.x + 6, ZONE.y + 76, { size: 40, weight: 800, color: C.cyan, alpha: eo(S.P(0, .6, .8)) });
+    pill(ctx, 'illustration', ZONE.x + 6, ZONE.y + ZONE.h - 58, { size: 36, weight: 600, alpha: eo(seg(S.t, .2, .7)) });
+  }
+});
+```
+
+`S` is the scene clock: `S.t` seconds into the scene, `S.dur` its length, `S.P(k, a = 0, b = 1)` the progress 0..1
+through the part a..b of sentence k's time (0 before, 1 after). Tie every reveal to the sentence that says it.
+
+| Helper | What it does |
+|---|---|
+| `ambient(ctx, t, color, alpha)` | Animated backdrop over the whole frame. First call of a scene with no figure or chart behind it |
+| `tagChip(ctx, tag, alpha)` | The paper's name at the top left of ZONE. A hand-written scene calls it itself; returns the chip's width |
+| `pill(ctx, text, x, y, { size, weight, color, bg, alpha, align })` | Text on a dark plate, readable over a picture. (x, y) is the plate's **top** left (top right with `align: 'right'`); the plate is `1.42 * size` tall; returns its width |
+| `block(ctx, text, x, y, maxW, { size, weight, lh, align, color, alpha, shadow })` | Wrapped text; y is the **top** of the first line; returns the y under the last line |
+| `lines(ctx, text, maxW, size, weight)`, `fit(ctx, text, maxW, max, min, weight, maxLines)` | The wrapped lines; the largest size at which the text fits |
+| `columns(ctx, S, rows, { top, color, grow })` | Columns standing on the bottom edge, labels docked in ZONE |
+| `loadFigures()`, `place(ctx, img, rect, { focus, at, zoom, alpha })` | Paper figures (above): load the cited ones; draw one so that it covers `rect` |
+| `ZONE`, `FRAME`, `SEAM` | The text zone `{ x, y, w, h, cx }`, the whole frame, the default seam of `figureCompare` |
+| from `core.js`: `txt(ctx, s, x, y, { size, color, align, weight, alpha, shadow })` | One line of text; y is the **baseline** |
+| from `core.js`: `rrect(ctx, x, y, w, h, r, fill, stroke, lw, alpha)`, `panel(ctx, x, y, w, h, alpha, border)`, `arrow(ctx, x1, y1, x2, y2, color, lw, prog, alpha, head)` | Shapes: rounded box, dark card, arrow drawn up to `prog` |
+| from `core.js`: `eo`, `ease`, `seg(t, a, b)`, `clamp`, `lerp`, `rng(seed)` | Easing, a 0..1 ramp between two times, a seeded random source (never `Math.random`: renders must repeat) |
+
+- **Pictures centre on the frame (x = 540); text aligns to ZONE** (left edge 48, centre 468). Fill the width: a
+  picture 400 px wide in a 1080 px frame reads as a diagram, not as a picture.
+- The captions are drawn by the player with their own plate, in the caption band; a scene object may set
+  `captionTop` to move them inside SAFE.
+- The part of the picture that carries the point stays inside SAFE; what runs into the bottom strip is the rest of
+  it (the floor, the source, the tail of a column), which nobody has to read.
+- The templates in `engine/templates.js` are for 16:9 and do not work here; the primitives of `core.js` do.
+- Any picture drawn for the short that stands for how a model or an algorithm behaves, or for its data, says
+  `illustration`. One whose sizes encode the paper's numbers says so instead (`widths to scale`).
 
 ## The MP4
 

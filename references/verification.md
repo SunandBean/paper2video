@@ -88,8 +88,9 @@ the scene that shows a figure also shows its source, license, change and selecti
 area (`build/onscreen.json` `violations`); the frame is filled above and below the safe area (`fill`).
 
 **S2. Qualifiers kept** (the main job of this verifier). For every claim in the brief, list the conditions the paper
-attaches (benchmark, split, metric direction, comparison set, training or tuning condition, number of seeds,
-simulation vs. real, hardware and input size, "up to", "on average") and check that the short keeps each one that
+attaches (what exactly was measured: which pass, which part of the model or pipeline, per step or end to end; then
+benchmark, split, metric direction, comparison set, training or tuning condition, number of seeds, simulation vs.
+real, hardware and input size, "up to", "on average") and check that the short keeps each one that
 changes how the number reads. A condition may be spoken or shown (payoff card qualifier, figure footnote), but it
 must be on screen in the same scene as the number. Verdict per claim: `ok` / `missing-qualifier` / `misleading` /
 `wrong`. The full video's sentence is the reference: a condition it kept and the short dropped needs a reason.
@@ -114,8 +115,9 @@ band. The part of a figure that carries the point is not hidden behind the capti
 sentence: check that no chunk reads as a different claim on its own.
 
 **S6. End card and licensing.** The last sentence points to the full video and claims nothing. The end card carries
-what the long video's end card carries (authors, arXiv id, license, "not affiliated", narration voice), plus the
-credit of any paper figure the short showed. `build/CREDITS.md` (the lines for a description) names the paper, the
+authors, arXiv id, license, "not affiliated" and the narration voice (check them against `paper/meta.json` and the
+License section of `BRIEF.md`), plus the credit of any paper figure the short showed, and it is on screen long
+enough to read (about 5 s). `build/CREDITS.md` (the lines for a description) names the paper, the
 figures shown and every third party whose work is in them, and lists what is not cleared; each credit is true of the
 images shown, not a statement about a whole figure. Layer 5 applies.
 
@@ -149,10 +151,22 @@ verifier: <model/agent>, date
 inputs: <12 hex characters from build/VERIFY_brief.md>
 layer S1: FAIL 0 WARN 0
 | claim or figure | check | verdict | qualifiers the paper attaches | kept in the short? | fix |
-...
+| c12 (reward.0) | S2 | ok | ... | ... | none |          one row per claim, and per figure for S7
+| all sentences | S3 nothing new | ... |
+| hook.0, first frame | S4 hook | ... |
+| payoff | S4 payoff | ... |
+| screen | S5 | ... |
+| end card, CREDITS.md | S6 | ... |
+## For the user          open third-party items and anything else the user has to decide
 overall: PASS | FIX-AND-RERUN | BLOCKED (needs user)
 ```
 The `inputs:` line names the exact files that were judged (the short's `script.json` and `scenes*.js`, the job's
 `claims.json`, and `figures.json` with the cited image files when the short shows paper figures). `p2v short` renders
 only when it matches the files on disk and the last `overall:` line is PASS, so any edit after verification sends
-the short back here. Loop as above: at most 3 rounds, then BLOCKED.
+the short back here.
+
+Rounds. The first round is a fresh context. After FIX-AND-RERUN the writer fixes, builds again and sends the short
+back to **the same verifier**, which knows what it asked for: it re-reads the regenerated brief and appends a
+`## Round N` section with the new `inputs:` line and an `overall:` line. VERIFY.md is never overwritten, so the
+rounds stay on record; the last `overall:` line is the verdict. At most 3 rounds for one set of findings, then
+BLOCKED. A change the user asks for after a PASS starts a new count.

@@ -250,7 +250,9 @@ export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1 }) 
 // stay on screen with the number; rows: 2-4 columns { label, value, text, color } (the hero's own row included);
 // race: true grows all columns at one speed, so a smaller value visibly stops first (good for times);
 // sentence: the sentence that brings the columns in. The number itself is on screen from the scene's first frame.
-export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', rows = [], race = false, sentence = 0, color = C.green }) {
+// limit: { text, at, color } the condition or limit that goes with the number, shown from sentence `at` (default 1) on
+// in a panel under the qualifier (at most two lines of 36 px).
+export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', rows = [], race = false, sentence = 0, limit = null, color = C.green }) {
   need(String(value ?? '').trim() && String(label ?? '').trim(), 'payoffCard needs value and label');
   need(rows.length >= 2 && rows.length <= 4, 'payoffCard needs 2-4 rows (the comparison the number belongs to)');
   rows.forEach((r, i) => need(String(r.label ?? '').trim() && Number.isFinite(r.value) && r.value >= 0, `payoffCard row ${i} needs a label and a value >= 0`));
@@ -277,6 +279,13 @@ export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', 
         block(ctx, qualifier, ZONE.x + 36, y + 14, ZONE.w - 72, { size: qs, color: '#cfd8e3', alpha: a2 });
         y += ph + 12;
       }
+      if (limit && String(limit.text ?? '').trim()) {
+        const n = lines(ctx, limit.text, ZONE.w - 72, 36, 700).length, ph = n * 36 * 1.22 + 24, la = eo(S.P(limit.at ?? 1, 0, .25)), lc = limit.color || C.orange;
+        need(n <= 2, 'payoffCard: the limit needs more than 2 lines (shorten it)');
+        panel(ctx, ZONE.x + 4, y, ZONE.w - 8, ph, la, lc); rrect(ctx, ZONE.x + 4, y, 8, ph, 4, lc, null, 0, la);
+        block(ctx, limit.text, ZONE.x + 36, y + 12, ZONE.w - 72, { size: 36, weight: 700, color: lc, alpha: la });
+        y += ph + 12;   // the room is kept from the first frame, so the columns do not jump when the limit comes in
+      }
       const p = S.P(sentence, .04, race ? .7 : .5), max = Math.max(...rows.map(r => r.value)) || 1;
       columns(ctx, S, rows, { top: y, color, grow: i => (race ? clamp(p * max / (rows[i].value || max)) : eo(seg(p, i * .5 / rows.length, .5 + i * .5 / rows.length))) });
     }
@@ -289,13 +298,14 @@ export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', 
 //   'steps'   steps: [{ text, sub, color, at }]           2-4 cards top to bottom with arrows (a small flow diagram);
 //             arrows: false makes them a plain stack of fact cards.
 //   'custom'  draw(ctx, S, { zone, frame })               the short draws its own picture on the whole frame; text
-//             must stay inside `zone` and use 36 px or more.
+//             must stay inside `zone` and use 36 px or more. `heading` is optional here: a hook picture that is
+//             on screen from frame 0 usually has none (zone.top is where the room under tag and heading starts).
 // `at` = the narration sentence (index in the scene) that brings a column or step in; without it they follow one
 // another across `sentence`. footnote: the conditions that go with the figure, under the heading for the whole scene.
 // stage: (ctx, S) => {} paints the backdrop instead of the default one (it must fill the frame).
 export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = C.green, arrows = true, stage = null }) {
-  need(String(heading ?? '').trim(), 'keyFigure needs a heading');
   need(['columns', 'steps', 'custom'].includes(kind), `keyFigure kind "${kind}" is not columns, steps or custom`);
+  need(kind === 'custom' || String(heading ?? '').trim(), 'keyFigure needs a heading');
   if (kind === 'columns') {
     need(rows.length >= 2 && rows.length <= 4, 'keyFigure columns needs 2-4 rows');
     rows.forEach((r, i) => need(String(r.label ?? '').trim() && Number.isFinite(r.value) && r.value >= 0, `keyFigure row ${i} needs a label and a value >= 0`));
@@ -306,11 +316,11 @@ export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], dr
   return {
     draw(ctx, S) {
       if (stage) stage(ctx, S); else ambient(ctx, S.t, color);
-      if (kind === 'custom') draw(ctx, S, { zone: ZONE, frame: FRAME });
+      const a0 = eo(seg(S.t, .1, .6)), top = ZONE.y + (tag ? 84 : 8), hs = heading ? fit(ctx, heading, ZONE.w - 16, 60, 46, 800, 2) : 0;
+      const under = heading ? top + lines(ctx, heading, ZONE.w - 16, hs, 800).length * hs * 1.22 + 10 : top;
+      if (kind === 'custom') draw(ctx, S, { zone: { ...ZONE, top: under }, frame: FRAME });
       tagChip(ctx, tag);
-      const a0 = eo(seg(S.t, .1, .6)), top = ZONE.y + (tag ? 84 : 8);
-      const hs = fit(ctx, heading, ZONE.w - 16, 60, 46, 800, 2);
-      let y = block(ctx, heading, ZONE.x + 8, top, ZONE.w - 16, { size: hs, weight: 800, alpha: a0, shadow: true }) + 10;
+      let y = heading ? block(ctx, heading, ZONE.x + 8, top, ZONE.w - 16, { size: hs, weight: 800, alpha: a0, shadow: true }) + 10 : top;
       if (footnote) {
         const fs = fit(ctx, footnote, ZONE.w - 16, 40, 36, 600, 2), n = lines(ctx, footnote, ZONE.w - 16, fs, 600).length;
         need(n <= 3, 'keyFigure: the footnote needs more than 3 lines (shorten it)');

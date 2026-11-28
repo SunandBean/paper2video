@@ -58,7 +58,7 @@ from check_claims import nums, spoken_numbers, norm, claim_numbers, check, repor
 SLUG = r'[a-z0-9][a-z0-9-]{0,39}'
 MIN_SENTENCES, MAX_SENTENCES, MAX_SHORTS = 6, 9, 3
 MIN_SECONDS, MAX_SECONDS = 45.0, 60.0
-WORDS_PER_SECOND = 2.67   # Kokoro at speed 1.0, measured over the narration of 115 finished jobs (160 words a minute)
+WORDS_PER_SECOND = 2.95   # Kokoro at speed 1.0 on short scripts: four shorts estimated at 2.67 (the long videos' rate) came out 5-12% shorter
 MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on the picture, it does not explain
 MIN_FILL = 0.5            # smallest share of non-background pixels allowed above and below the safe area
 # Openers that could sit in front of any paper. A hook has to be about this paper.
@@ -398,6 +398,14 @@ def short_rows(job, slug):
         if key in (doc.get('allow_numbers') or {}): allow[key] = doc['allow_numbers'][key]
         else: rows.append(('FAIL', 'allow', f'allow_numbers "{key}" is not in {job}/claims.json'))
     for n, why in fallow.items(): allow.setdefault(n, why)
+    # A name with a digit in it (T4, A100, GPT-2) that the short uses and that stands word for word in the source of a
+    # claim it cites is that claim's own wording, not a new number.
+    said = ' '.join(f'{sub} {tts}' for _, sub, tts in sent) + ' ' + js
+    for c in claims:
+        for tok in set(re.findall(r'\b[A-Za-z]+-?\d+(?:\.\d+)?\b', f'{c.get("quote", "")} {c.get("text", "")} {c.get("row", "")}')):
+            if c['used_in'] and re.search(rf'(?<![A-Za-z0-9]){re.escape(tok)}(?![A-Za-z0-9])', said):
+                # the written name is no number for the check, but its spoken form is ("T four", "A one hundred")
+                for n in re.findall(r'\d+(?:\.\d+)?', tok): allow.setdefault(n, f'name "{tok}" in the source of {c["id"]}')
     for v in on.get('violations') or []:
         rows.append(('FAIL', 'safe area', f'"{v.get("text", "")[:50]}" ({v.get("scene")}) is drawn {v.get("over")} px outside the safe area'))
     rows += fill_rows(on)
@@ -407,7 +415,21 @@ def short_rows(job, slug):
         if c.get('kind') in ('derived', 'opinion') and lab and c['used_in'] and on.get('items') and norm(lab) not in shown:
             rows.append(('REVIEW', c['id'], f'{c["kind"]} claim: its label "{lab}" is not on screen word for word; the verifier checks that it is marked'))
     est = estimate_seconds(script)
-    rows.append(('INFO', 'length', f'{len(sent)} sentences, about {est:.0f} s before TTS (the build measures the real length: {MIN_SECONDS:.0f}-{MAX_SECONDS:.0f} s)'))
+    rows.append(('INFO', 'length', f'{len(sent)} sentences; a rough estimate is {est:.0f} s. Only the measured length counts ({MIN_SECONDS:.0f}-{MAX_SECONDS:.0f} s): run the build, then trim or add'))
+    # one PASS row per rule of this file that held, so VERIFY_auto.md shows what was checked (verification.md, S1)
+    bad = {r[1] for r in rows if r[0] == 'FAIL'}
+    def held(tag, text, also=()):
+        if tag not in bad and not bad & set(also): rows.append(('PASS', tag, text))
+    held('gate', f'{job}/VERIFY.md ends in overall: PASS')
+    held('format', '1080x1920 at 30 fps')
+    held('length', f'{len(sent)} sentences ({MIN_SENTENCES}-{MAX_SENTENCES})')
+    if sent:
+        held(keys[0], f'first sentence: {len(sent[0][1].split())} words (at most {MAX_HOOK_WORDS}), cites a claim or figure, no stock opener')
+        held('citations', 'every sentence but the last cites a claim or a figure; every cited id exists', also=keys[1:-1])
+        held(keys[-1], 'last sentence: points to the full video, no claim, no number', also=('end card',))
+    if payoff in keys: held(payoff, f'payoff sentence: its numbers come from payoff_claims {payoff_claims}; no other short of the job shares them or the opening figure', also=('payoff', 'plan', 'count'))
+    if 'violations' in on: held('safe area', 'no text outside the safe area')
+    if isinstance(on.get('fill'), dict): held('full bleed', f'frame filled above and below the safe area (lowest: top {on["fill"].get("top", {}).get("min")}, bottom {on["fill"].get("bottom", {}).get("min")}; minimum {MIN_FILL})')
     return rows, {'paper': doc.get('paper', ''), 'claims': claims, 'allow_numbers': allow}, script, S, P
 
 def check_ref(ref, strict=False):
@@ -482,7 +504,7 @@ def cmd_brief(job):
     print('    "visual": "what the first two seconds show", "figures": ["figure ids the hook shows, if any"],')
     print('    "payoff": "The sentence that states the number.", "payoff_claims": ["c12"], "claims": ["c12", "c14"],')
     print('    "est_seconds": 52, "why": "one line" } ] }\n')
-    print(f'est_seconds = narration words / {WORDS_PER_SECOND} + about 6 s of pauses.\n')
+    print(f'est_seconds = narration words / {WORDS_PER_SECOND} + about 6 s of pauses (a rough guide; the build measures the real length).\n')
     taken = []
     S = os.path.join(P, 'shorts')
     for d in sorted(os.listdir(S)) if os.path.isdir(S) else []:
@@ -562,9 +584,11 @@ def cmd_verify_brief(ref, digest):
            'You are the verifier of a short. You did not write it. Follow the "Shorts" section of references/verification.md.',
            'Read only these files:', f'- {P}/paper/paper.txt and {P}/paper/meta.json', f'- {P}/claims.json and {P}/script.json (the verified full video)']
     if cited_figs: out += [f'- {P}/paper/paper.pdf (only the pages named under "Paper figures") and {P}/figures.json', '- the figure files listed under "Paper figures"']
-    out += [f'- {S}/script.json and {S}/scenes.js', f'- {S}/build/VERIFY_auto.md, {S}/build/onscreen.json,', f'  {S}/build/preview_*.jpg and {S}/build/preview_safe_*.jpg (look at every sheet)',
-            f'- {root}/references/verification.md', '', f'Write {S}/VERIFY.md and change nothing else. It must contain this line exactly, so the build knows which files you checked:', '',
-            f'    inputs: {digest}', '', 'and end with `overall: PASS`, `overall: FIX-AND-RERUN` or `overall: BLOCKED (needs user)`.', '',
+    out += [f'- {P}/BRIEF.md (the License section: what the job recorded about the paper\'s license and its figures)',
+            f'- {S}/script.json and {S}/scenes.js', f'- {S}/build/VERIFY_auto.md, {S}/build/onscreen.json, {S}/build/CREDITS.md,', f'  {S}/build/preview_*.jpg and {S}/build/preview_safe_*.jpg (look at every sheet)',
+            f'- {root}/references/verification.md', '', f'Write {S}/VERIFY.md and change nothing else. If the file already holds an earlier round, keep it and append a',
+            '"## Round N" section. Your section must contain this line exactly, so the build knows which files you checked:', '',
+            f'    inputs: {digest}', '', 'and end with `overall: PASS`, `overall: FIX-AND-RERUN` or `overall: BLOCKED (needs user)` (the last `overall:` line of the file counts).', '',
             '## The short, sentence by sentence', '', '| sentence | claims | figures | subtitle |', '|---|---|---|---|']
     for k, sub, _ in sent: out.append(f'| {k} | {", ".join(cmap.get(k, [])) or "none"} | {", ".join(fmap.get(k, [])) or "none"} | {cell(sub)} |')
     payoff = short.get('payoff')
@@ -607,8 +631,9 @@ def cmd_verify_brief(ref, digest):
     else: out.append('- no fill measurement in build/onscreen.json: judge from the sheets.')
     out += ['', '## What the shortening kept, claim by claim', '',
             'For each claim: the paper\'s own words, how the verified full video said it, and how the short says it.',
-            'Check every condition the paper attaches (benchmark, split, metric direction, comparison set, training condition,',
-            'hardware, "up to", "on average") against the short\'s wording and its on-screen text.', '']
+            'Check every condition the paper attaches (what exactly was measured: which pass, which part of the model, which step',
+            'of the pipeline; benchmark, split, metric direction, comparison set, training condition, hardware, "up to",',
+            '"on average") against the short\'s wording and its on-screen text.', '']
     for c in C['claims']:
         full = by_parent.get(c['id'], c)
         src = (f'quote: "{full.get("quote", "")}"' if c.get('kind') == 'quote' else f'{full.get("table")}, row "{full.get("row")}", values {full.get("values")}' if c.get('kind') == 'table'

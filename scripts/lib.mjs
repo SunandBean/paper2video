@@ -178,7 +178,8 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0, { pub
   const step = Math.max(1, Math.floor(want / 16));
   // Landscape: 4 x 4 tiles of 480 px. Portrait: 8 x 2 tiles of 360 px (close to a phone's width in points, so text that
   // reads in the sheet at 100% reads on a phone), plus contact_safe.jpg with the safe area drawn on every tile.
-  const contact = path.join(b, 'contact.jpg'), pick = `select='not(mod(n+${Math.floor(step / 2)}\\,${step}))'`;
+  // A portrait sheet starts at frame 0: that is the frame a feed shows, so it has to be on the sheet the user sees last.
+  const contact = path.join(b, 'contact.jpg'), pick = `select='not(mod(n+${portrait ? 0 : Math.floor(step / 2)}\\,${step}))'`;
   const sheet = (vf, dest) => run(ffmpeg, ['-y', '-loglevel', 'error', '-i', output, '-vf', vf, '-fps_mode', 'vfr', '-frames:v', '1', dest]);
   let contactSafe = null;
   if (portrait) {
