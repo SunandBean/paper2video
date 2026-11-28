@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Images embedded in a job's paper.pdf, for reusing a paper figure in a short (pypdf only; no image library).
 
-    ./p2v figures <job>                        list every embedded image: page, PDF object number, size, filter
+    ./p2v figures <job>                        list every embedded image: page, PDF object number, size, filter, and
+                                               where the page draws it (x, y from the top-left corner and size, in
+                                               points), top to bottom and left to right: that tells the panels of a
+                                               figure apart before anything is written
     ./p2v figures <job> --page N [--object K[,K..]]
                                                write the images of page N (or only objects K) to
                                                <job>/paper/figures/pNN_obj<object>.jpg|png and print the paths
@@ -40,6 +43,46 @@ def page_images(reader, page):
             elif sub == '/Form': walk(o.get('/Resources'))
     walk(reader.pages[page - 1].get('/Resources'))
     return out
+
+def page_boxes(reader, page):
+    """{object number: (x, y, w, h)} in points, y measured down from the top of the page: where the page draws each
+    image (the first time it draws it). Read from the content stream (q, Q, cm, Do), also inside Form XObjects.
+    An image the walk cannot place is simply missing from the result."""
+    from pypdf.generic import ContentStream
+    pg = reader.pages[page - 1]; box = pg.mediabox; left, top = float(box.left), float(box.top); out = {}
+    mul = lambda m, n: (m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3],
+                        m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5])
+    def run(stream, res, ctm, depth):
+        xo = res.get('/XObject') if res is not None else None
+        xo = xo.get_object() if xo is not None else {}
+        stack = []
+        for operands, op in ContentStream(stream, reader).operations:
+            if op == b'q': stack.append(ctm)
+            elif op == b'Q': ctm = stack.pop() if stack else ctm
+            elif op == b'cm' and len(operands) == 6: ctm = mul(tuple(float(x) for x in operands), ctm)
+            elif op == b'Do' and operands and operands[0] in xo:
+                ref = xo.raw_get(operands[0]); num = getattr(ref, 'idnum', None); o = ref.get_object(); sub = o.get('/Subtype')
+                if sub == '/Image' and num is not None and num not in out:
+                    xs = [ctm[0] * u + ctm[2] * v + ctm[4] for u in (0, 1) for v in (0, 1)]; ys = [ctm[1] * u + ctm[3] * v + ctm[5] for u in (0, 1) for v in (0, 1)]
+                    out[num] = (min(xs) - left, top - max(ys), max(xs) - min(xs), max(ys) - min(ys))
+                elif sub == '/Form' and depth < 8:
+                    m = o.get('/Matrix'); run(o, o.get('/Resources'), mul(tuple(float(x) for x in m), ctm) if m is not None else ctm, depth + 1)
+    try:
+        contents = pg.get_contents()
+        if contents is not None: run(contents, pg.get('/Resources'), (1, 0, 0, 1, 0, 0), 0)
+    except Exception:   # noqa: BLE001  an unusual content stream: the listing then goes without positions
+        pass
+    return out
+
+def reading_order(found, at):
+    """[(object number, image)] by rows from the top of the page, then left to right. An image whose top lies within
+    half its height of the first image of a row belongs to that row; images without a position come last."""
+    placed = sorted((f for f in found if f[0] in at), key=lambda f: at[f[0]][1]); rows = []
+    for f in placed:
+        x, y, w, h = at[f[0]]
+        if rows and y - rows[-1][0] <= max(3.0, h / 2): rows[-1][1].append(f)
+        else: rows.append((y, [f]))
+    return [f for _, r in rows for f in sorted(r, key=lambda f: at[f[0]][0])] + [f for f in found if f[0] not in at]
 
 def _filter(o):
     f = o.get('/Filter')
@@ -128,10 +171,13 @@ def main():
     if page is None:
         total = 0
         for p in range(1, n + 1):
-            for num, o in page_images(reader, p):
+            found = page_images(reader, p); at = page_boxes(reader, p) if found else {}
+            for num, o in reading_order(found, at):
                 _, ext = encode(o); total += 1
-                print(f'page {p:3d}  object {num:6d}  {describe(o)}' + ('' if ext in ('jpg', 'png') else f'  ({ext})'))
-        print(f'{total} images on {n} pages. Extract a page with: p2v figures {job} --page N')
+                where = '  at x {:.0f} y {:.0f}, {:.0f}x{:.0f} pt'.format(*at[num]) if num in at else ''
+                print(f'page {p:3d}  object {num:6d}  {describe(o)}{where}' + ('' if ext in ('jpg', 'png') else f'  ({ext})'))
+        print(f'{total} images on {n} pages, in reading order per page (x, y from the top-left corner of the page).\n'
+              f'Extract a page with: p2v figures {job} --page N   or single images with: p2v figures {job} --page N --object K[,K..]')
         return 0
     if not 1 <= page <= n: sys.exit(f'p2v figures: page {page} is outside 1-{n}')
     out = os.path.join(J, 'paper', 'figures'); wrote = 0

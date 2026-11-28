@@ -138,11 +138,16 @@ the panel. For each figure:
 - **No look-alikes.** Nothing the short drew itself looks like a model output or a robot rollout. Original pictures
   that stand for model behaviour carry the word `illustration` on screen.
 - **License.** `meta.json` allows reuse; nothing comes from a project page or a video.
+- **From the first frame.** When the figure opens the short, the first tile of `contact.jpg` (frame 0) already shows
+  its label, the selection note and the credit.
 - **Third-party content.** The brief shows each figure's `third_party` record. Look at the image: is anything in it
   not the authors' own work (a simulator scene, a dataset image, another model's output, a product, a logo) that the
   record does not name? Does `status` follow from `terms` (`cleared` only when every part has terms that allow it)?
   An `open` item is not a failure: repeat it under "for the user" in VERIFY.md so it reaches the final report.
   BLOCKED if the recorded terms clearly forbid the use, FIX-AND-RERUN if the record misses something in the picture.
+  The verifier judges that record against the pictures and for consistency; it does not open the `sources` again,
+  and `build/CREDITS.md` says so to the user, with the terms and the links to read before publishing. So `terms`
+  must quote the license sentence it rests on, and `sources` the page that sentence stands on.
 
 Output: `jobs/<id>/shorts/<slug>/VERIFY.md`
 ```
@@ -164,6 +169,15 @@ The `inputs:` line names the exact files that were judged (the short's `script.j
 `claims.json`, and `figures.json` with the cited image files when the short shows paper figures). `p2v short` renders
 only when it matches the files on disk and the last `overall:` line is PASS, so any edit after verification sends
 the short back here.
+
+How to hand it over. Spawn the verifier with this and nothing more (no summary of the short, no hints about what
+to look at; ideally a different model than the writer):
+
+```
+You are the verifier of a vertical short. You did not write it. Follow <jobs>/<id>/shorts/<slug>/build/VERIFY_brief.md
+exactly: read only the files it lists, and write only <jobs>/<id>/shorts/<slug>/VERIFY.md in the format it gives.
+Reply with the overall line and, for anything that is not ok, the fix you require.
+```
 
 Rounds. The first round is a fresh context. After FIX-AND-RERUN the writer fixes, builds again and sends the short
 back to **the same verifier**, which knows what it asked for: it re-reads the regenerated brief and appends a

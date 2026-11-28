@@ -30,11 +30,12 @@ window.onscreenText = () => [...SEEN].map(([text, scene]) => ({ text, scene }));
 // Checked on every call (text can move), with the canvas transform and fillText's maxWidth applied. One record per
 // string and scene keeps the largest overshoot in pixels. Shapes are not checked here: the verifier looks at the
 // safe-zone sheets (window.sheet with { safe: true }) for those.
-const UNSAFE = new Map(), BYSCENE = new Map(); let SMALLEST = null;
+const UNSAFE = new Map(), BYSCENE = new Map(), FIRST = new Set(); let SMALLEST = null, AT0 = false;
 function auditText(c, key, s, x, y, maxW) {
   if (c.canvas !== out) return;
   if (!BYSCENE.has(CUR)) BYSCENE.set(CUR, new Set());
   BYSCENE.get(CUR).add(key);   // every string of every scene: a paper figure needs its note and credit in each scene that shows it
+  if (AT0 && c.globalAlpha >= .9) FIRST.add(key);   // what frame 0 says in full: a feed shows that frame as the still
   const m = c.measureText(s), k = maxW !== undefined && m.width > maxW ? maxW / m.width : 1, t = c.getTransform();
   const l = m.actualBoundingBoxLeft * k, r = m.actualBoundingBoxRight * k, up = m.actualBoundingBoxAscent, dn = m.actualBoundingBoxDescent;
   const P = [[x - l, y - up], [x + r, y - up], [x - l, y + dn], [x + r, y + dn]].map(([px, py]) => [t.a * px + t.c * py + t.e, t.b * px + t.d * py + t.f]);
@@ -47,7 +48,9 @@ function auditText(c, key, s, x, y, maxW) {
 }
 // Portrait jobs only: a short fills the frame. Backgrounds, figures and animation run edge to edge; only text is held
 // inside SAFE. measureFill() looks at the frame just drawn and records, for the strip above SAFE and the strip below it,
-// the share of the picture that is not the flat background colour; the smallest share seen and its time are kept.
+// the share of the picture that is not the flat background colour or lies under a picture drawn with place() of
+// engine/templates_vertical.js (a dark part of a real image is not an empty frame); the smallest share seen and its
+// time are kept.
 // scripts/check_short.py fails a short whose strips come out empty. Frames inside a cut's fade are skipped.
 const FILL = { samples: 0, top: { min: 1, at: 0 }, bottom: { min: 1, at: 0 } }, FILL_W = 54, FILL_H = 96;
 let fillCanvas = null;
@@ -57,12 +60,13 @@ function measureFill(T) {
   if (!fillCanvas) { fillCanvas = document.createElement('canvas'); fillCanvas.width = FILL_W; fillCanvas.height = FILL_H; }
   const g = fillCanvas.getContext('2d', { willReadFrequently: true }); g.drawImage(out, 0, 0, FILL_W, FILL_H);
   const d = g.getImageData(0, 0, FILL_W, FILL_H).data, bg = [parseInt(C.bg.slice(1, 3), 16), parseInt(C.bg.slice(3, 5), 16), parseInt(C.bg.slice(5, 7), 16)];
-  const share = (y0, y1) => { let n = 0, all = 0; for (let y = Math.ceil(y0 * FILL_H / H); y < Math.floor(y1 * FILL_H / H); y++) for (let x = 0; x < FILL_W; x++) { const i = (y * FILL_W + x) * 4; all++; if (Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2])) > 20) n++; } return all ? n / all : 1; };
+  const cover = globalThis.__p2vCover || [];   // the rects that place() covered with a picture in this frame
+  const share = (y0, y1) => { let n = 0, all = 0; for (let y = Math.ceil(y0 * FILL_H / H); y < Math.floor(y1 * FILL_H / H); y++) for (let x = 0; x < FILL_W; x++) { const i = (y * FILL_W + x) * 4, fx = (x + .5) * W / FILL_W, fy = (y + .5) * H / FILL_H; all++; if (Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2])) > 20 || cover.some(r => fx >= r.x && fx < r.x + r.w && fy >= r.y && fy < r.y + r.h)) n++; } return all ? n / all : 1; };
   FILL.samples++;
   for (const [k, v] of [['top', share(0, SAFE.y)], ['bottom', share(SAFE.y + SAFE.h, H)]]) if (v < FILL[k].min) FILL[k] = { min: Math.round(v * 1000) / 1000, at: Math.round(T * 100) / 100 };
 }
 // null for a landscape job, so its onscreen.json keeps exactly the keys it always had.
-window.textAudit = () => (PORTRAIT ? { violations: [...UNSAFE.values()], smallest: SMALLEST, scene_text: Object.fromEntries([...BYSCENE].map(([k, v]) => [k, [...v]])), fill: FILL } : null);
+window.textAudit = () => (PORTRAIT ? { violations: [...UNSAFE.values()], smallest: SMALLEST, scene_text: Object.fromEntries([...BYSCENE].map(([k, v]) => [k, [...v]])), first_frame: [...FIRST], fill: FILL } : null);
 
 const out = document.getElementById('out'); out.width = W; out.height = H;
 // index.html styles the canvas for 16:9; any other format sets its own shape (display only, capture uses the canvas pixels).
@@ -165,6 +169,7 @@ window.captionTimes = () => [0, ...TIMING.flatMap(s => s.sents.flatMap(x => capt
 export function renderAt(T) {
   let i = TIMING.findIndex(s => T >= s.start && T < s.start + s.dur); if (i < 0) i = TIMING.length - 1;
   const sc = TIMING[i], t = T - sc.start, obj = built[sc.id]; CUR = sc.id;
+  if (PORTRAIT) { AT0 = T === 0; globalThis.__p2vCover = []; }
   const S = {
     t, dur: sc.dur, sents: sc.sents,
     // progress (0..1) through sentence k's window (sentence start -> next sentence start or scene end)

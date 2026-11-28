@@ -223,6 +223,9 @@ def image_urls(js):
     js = re.sub(r'(?m)(^|\s)//[^\n]*', r'\1', js)
     return sorted({m.group(2) for m in IMAGE_LITERAL.finditer(js)})
 
+# License names a short has to show (the paper's, the narration voice's): the version in them is not a number of the paper.
+LICENSE_NAME = re.compile(r'\b(?:Apache-2\.0|CC0 1\.0|CC BY(?:-(?:SA|NC|ND))* [1-4]\.0|MPL-2\.0|(?:A|L)?GPL-[23]\.0)(?![\w.])')
+
 def on_screen_needs(fig, license_name):
     """What the scene that shows a figure must also show: its source, the license, the change, and the selection note."""
     return [f'paper {fig.get("figure", "")}', license_name, str(fig.get('changes') or 'cropped')] + ([] if fig.get('selected') is False else ['selected example'])
@@ -309,17 +312,27 @@ def figure_rows(P, job, S, script, on):
             for i in sorted({i for k in keys if scene(k) == sid for i in fmap.get(k, []) if i in known}):
                 miss = [x for x in on_screen_needs(known[i], str(meta.get('license', ''))) if not x.strip() or norm(x) not in text]
                 if miss: rows.append(('FAIL', f'fig {i}', f'scene "{sid}" shows this figure without {miss} on screen (its source, the license, the change, and that the example was selected)'))
+    # a figure that opens the short: frame 0 is the still a feed shows, so it already carries the source and the license
+    first = on.get('first_frame')
+    if isinstance(first, list) and keys and fmap.get(keys[0]):
+        text = norm(' '.join(str(x) for x in first))
+        for i in sorted(i for i in fmap[keys[0]] if i in known):
+            miss = [x for x in on_screen_needs(known[i], str(meta.get('license', ''))) if x.strip() and norm(x) not in text]
+            if miss: rows.append(('FAIL', f'fig {i}', f'the first frame shows this figure without {miss}: a feed shows frame 0 as the still, so the note and the credit are drawn at full strength from the start (no fade-in)'))
+            else: rows.append(('PASS', f'fig {i}', 'the first frame carries its source, license, change and selection note'))
     return rows, allow
 
-def fill_rows(on):
+def fill_rows(on, ref=''):
     """The full-bleed audit of the last preview or render: no empty band above or below the safe area."""
     rows, fill = [], on.get('fill')
     if not isinstance(fill, dict): return rows
+    when = f' Measured by the {on.get("mode", "preview")} of {str(on.get("at", ""))[:16].replace("T", " ")} UTC; `p2v preview {ref}` measures again.' if ref else ''
     for region, where in (('top', 'above the safe area (y < 288)'), ('bottom', 'below the safe area (y > 1440)')):
         r = fill.get(region) or {}
         if isinstance(r.get('min'), (int, float)) and r['min'] < MIN_FILL:
             rows.append(('FAIL', 'full bleed', f'the frame {where} is only {r["min"] * 100:.0f}% filled at {r.get("at", "?")} s (minimum {MIN_FILL * 100:.0f}%): '
-                         'backgrounds, figures and animation must fill the frame; only text stays in the safe area'))
+                         'the rest is the flat background colour with no picture on it. Backgrounds, figures and animation must fill the frame '
+                         '(a paper image drawn with place() counts in full, however dark); only text stays in the safe area.' + when))
     return rows
 
 
@@ -398,6 +411,8 @@ def short_rows(job, slug):
         if key in (doc.get('allow_numbers') or {}): allow[key] = doc['allow_numbers'][key]
         else: rows.append(('FAIL', 'allow', f'allow_numbers "{key}" is not in {job}/claims.json'))
     for n, why in fallow.items(): allow.setdefault(n, why)
+    for name in sorted(set(LICENSE_NAME.findall(js))):
+        for n in nums(name): allow.setdefault(n, f'license name "{name}" in scenes.js')
     # A name with a digit in it (T4, A100, GPT-2) that the short uses and that stands word for word in the source of a
     # claim it cites is that claim's own wording, not a new number.
     said = ' '.join(f'{sub} {tts}' for _, sub, tts in sent) + ' ' + js
@@ -408,7 +423,7 @@ def short_rows(job, slug):
                 for n in re.findall(r'\d+(?:\.\d+)?', tok): allow.setdefault(n, f'name "{tok}" in the source of {c["id"]}')
     for v in on.get('violations') or []:
         rows.append(('FAIL', 'safe area', f'"{v.get("text", "")[:50]}" ({v.get("scene")}) is drawn {v.get("over")} px outside the safe area'))
-    rows += fill_rows(on)
+    rows += fill_rows(on, f'{job}/shorts/{slug}')
     shown = norm(' '.join(it.get('text', '') for it in on.get('items', [])))
     for c in claims:
         lab = c.get('on_screen_label')
@@ -464,8 +479,8 @@ def plan_rows(job):
             if i not in by_id: rows.append(('FAIL', tag, f'claim {i} is not in {job}/claims.json'))
         for i in pc:
             if i not in ids: rows.append(('FAIL', tag, f'payoff claim {i} is not in the angle\'s claims'))
-        for i in afigs:
-            if i not in figs: rows.append(('FAIL', tag, f'figure {i} is not in {job}/figures.json'))
+        for i in afigs:   # an angle may name a figure before it is registered: only the angle that gets built needs the entry
+            if i not in figs: rows.append(('INFO', tag, f'figure {i} is not in {job}/figures.json yet: register it (with its third-party record) before building this angle'))
         if afigs and not reuse_checked: rows += reuse_rows(P, job, tag); reuse_checked = True
         if not str(a.get('visual', '')).strip(): rows.append(('FAIL', tag, '"visual" is empty: say what the first two seconds show (a paper figure with real results, or an original animation)'))
         rows += hook_rows(hook, hook, [i for i in ids if i in by_id], afigs, by_id, tag, allowed) + hook_style(hook, job, tag)
@@ -558,6 +573,13 @@ def credits_text(ref):
         opens = [o for o in dict.fromkeys(str(tp.get('open', '')).strip() for tp in tps if tp.get('status') == 'open') if o]
     out += ['', '## For the user (not part of the description)', '']
     out += ['Third-party content that is not cleared. Decide before this short is published:'] + [f'- {o}' for o in opens] if opens else ['Nothing is open: every paper figure shown is cleared or has no third-party content.' if cited else 'This short shows no paper figure.']
+    read = [tp for tp in (tps if cited else []) if tp.get('status') in ('cleared', 'open')]
+    if read:
+        out += ['', 'Third-party terms as the writer of the short recorded them in figures.json (the verifier checks that record against',
+                'the pictures and for consistency; it does not open the sources again). Open them yourself before publishing:']
+        for tp in read:
+            line = f'- checked {tp.get("checked", "?")}: {str(tp.get("terms", "")).strip()} ({", ".join(str(u) for u in tp.get("sources") or [])})'
+            if line not in out: out.append(line)
     B = os.path.join(P, 'shorts', slug, 'build'); os.makedirs(B, exist_ok=True)
     path = os.path.join(B, 'CREDITS.md')
     with open(path, 'w', encoding='utf-8') as f: f.write('\n'.join(out) + '\n')

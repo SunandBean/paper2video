@@ -199,7 +199,8 @@ SPEED_SENTS = [('hook', 'How long does one image take?', ['c3']), ('body', 'It r
 
 JPEG = b'\xff\xd8\xff\xe0 not a real picture, only bytes \xff\xd9'
 def tiny_pdf():
-    """A one-page PDF by hand: a JPEG image (object 5) inside a Form XObject, and a 2x2 gray Flate image (object 7) on the page."""
+    """A one-page PDF by hand: a JPEG image (object 5) inside a Form XObject, drawn 20x10 pt at (30, 40), and a 2x2 gray
+    Flate image (object 7) drawn 5x5 pt above it, at (1, 90). The page is 100x100 pt."""
     import zlib
     gray = zlib.compress(bytes([0, 64, 128, 255]))
     stream = lambda d, body: b'<< ' + d + b' /Length ' + str(len(body)).encode() + b' >>\nstream\n' + body + b'\nendstream'
@@ -207,7 +208,7 @@ def tiny_pdf():
             b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /Fm1 4 0 R /Im2 7 0 R >> >> /Contents 6 0 R >>',
             stream(b'/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /XObject << /Im1 5 0 R >> >>', b'q /Im1 Do Q'),
             stream(b'/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode', JPEG),
-            stream(b'', b'q /Fm1 Do Q'),
+            stream(b'', b'q 20 0 0 10 30 40 cm /Fm1 Do Q q 5 0 0 5 1 90 cm /Im2 Do Q'),
             stream(b'/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode', gray)]
     out, offs = b'%PDF-1.4\n', []
     for i, o in enumerate(objs): offs.append(len(out)); out += f'{i + 1} 0 obj\n'.encode() + o + b'\nendobj\n'
@@ -279,6 +280,13 @@ class Shorts(unittest.TestCase):
         code, out = self.short()
         self.assertEqual(code, 1); self.assertIn('num 77.7', out)
         self.assertEqual(self.short(strict=False)[0], 0, 'a WARN only fails with --strict')
+
+    def test_license_names_on_the_end_card_are_not_numbers(self):
+        end = "export const end = () => shortEndCard({ lines: ['%s'] });\n"
+        make_short(self.base, 'p1', 'accuracy', js=end % 'Narration: Kokoro af_heart (Apache-2.0)')
+        self.assertEqual(self.short()[0], 0, self.short()[1])   # the line templates/short/scenes.js ships with
+        make_short(self.base, 'p1', 'accuracy', js=end % 'Narration: Kokoro af_heart, version 2.0')
+        self.assertIn('num 2 ', self.short()[1])                # a bare 2.0 is still a number nobody vouches for
 
     def test_number_needs_its_own_sentence_claim(self):
         sents = [list(s) for s in SHORT_SENTS]; sents[3][2] = ['c4']; sents[4][2] = ['c4', 'c3']   # 15.4 is said in body.2, c3 is cited only in body.3
@@ -405,6 +413,9 @@ class Shorts(unittest.TestCase):
         make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'bottom': {'min': 0.07, 'at': 3.1}}})
         code, out = self.short()
         self.assertEqual(code, 1); self.assertIn('the frame below the safe area (y > 1440) is only 7% filled at 3.1 s (minimum 50%)', out)
+        self.assertIn('a paper image drawn with place() counts in full', out)
+        make_short(self.base, 'p1', 'accuracy', onscreen={'mode': 'preview', 'at': '2026-11-28T05:43:40.000Z', 'items': [], 'fill': {**fill, 'bottom': {'min': 0.07, 'at': 3.1}}})
+        self.assertIn('Measured by the preview of 2026-11-28 05:43 UTC; `p2v preview p1/shorts/accuracy` measures again.', self.short()[1])
         make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'top': {'min': 0.2, 'at': 0}}})
         self.assertIn('the frame above the safe area (y < 288) is only 20% filled at 0 s', self.short()[1])
 
@@ -429,6 +440,19 @@ class Shorts(unittest.TestCase):
         add_figures(self.base, 'p1', figs=[{**FIG, 'selected': False, 'changes': 'adapted'}])
         self.fig_short(onscreen={'items': [], 'scene_text': {'hook': ['paper Fig. 11, CC BY 4.0, adapted']}})
         self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])
+
+    def test_a_figure_that_opens_the_short_is_credited_in_the_first_frame(self):
+        add_figures(self.base, 'p1')
+        on = {'items': [{'text': t, 'scene': 'hook'} for t in FIG_TEXT], 'scene_text': {'hook': FIG_TEXT}}
+        self.fig_short(onscreen={**on, 'first_frame': ['Paper tag']})      # note and credit fade in later
+        code, out = self.short(strict=HAVE_PYPDF)
+        self.assertEqual(code, 1); self.assertIn("the first frame shows this figure without ['paper Fig. 11', 'CC BY 4.0', 'cropped', 'selected example']", out)
+        self.fig_short(onscreen={**on, 'first_frame': ['Paper tag'] + FIG_TEXT})
+        self.assertEqual(self.short(strict=HAVE_PYPDF)[0], 0, self.short()[1])
+        with open(os.path.join(self.base, 'p1', 'shorts', 'accuracy', 'build', 'VERIFY_auto.md')) as f: self.assertIn('the first frame carries its source, license, change and selection note', f.read())
+        sents = [list(s) for s in SHORT_SENTS]
+        self.fig_short(sents=sents, figures={'body.0': ['f1']}, onscreen={'items': [], 'scene_text': {'body': FIG_TEXT}, 'first_frame': []})
+        self.assertNotIn('the first frame shows', self.short()[1])          # a figure later in the short: the scene rule is enough
 
     def test_paper_figure_rules(self):
         self.fig_short()                                           # no figures.json at all
@@ -492,6 +516,10 @@ class Shorts(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn('object      5  2x2 DCTDecode', out); self.assertIn('object      7  2x2 FlateDecode', out); self.assertIn('2 images on 1 pages', out)
         self.assertFalse(os.path.exists(os.path.join(self.base, 'p1', 'paper', 'figures')), 'listing writes nothing')
+        # where the page draws each image (y from the top), listed in reading order: object 7 sits above object 5
+        self.assertIn('object      7  2x2 FlateDecode  at x 1 y 5, 5x5 pt', out); self.assertIn('object      5  2x2 DCTDecode  at x 30 y 50, 20x10 pt', out)
+        self.assertLess(out.index('object      7'), out.index('object      5'))
+        self.assertIn('--page N --object K', out)
         code, out = self.run_py('figures.py', 'p1', '--page', '1')
         self.assertEqual(code, 0, out)
         F = os.path.join(self.base, 'p1', 'paper', 'figures')
@@ -535,6 +563,9 @@ class Shorts(unittest.TestCase):
                      'the payoff sentence has no number', "payoff claim c5 is not in the angle's claims"):
             self.assertIn(want, out)
         add_figures(self.base, 'p1')
+        write_plan(self.base, 'p1', [{**ANGLES[0], 'figures': ['f9']}, ANGLES[1]])   # a figure may be planned before it is registered
+        code, out = self.run_py('check_short.py', '--plan', 'p1')
+        self.assertEqual(code, 0, out); self.assertIn('INFO   accuracy   figure f9 is not in p1/figures.json yet: register it', out)
         write_plan(self.base, 'p1', [{**ANGLES[0], 'figures': ['f1']}, {**ANGLES[1], 'figures': ['f1']}])
         code, out = self.run_py('check_short.py', '--plan', 'p1')
         self.assertEqual(code, 1); self.assertIn("hook overlaps with speed: both open on figure ['f1']", out)

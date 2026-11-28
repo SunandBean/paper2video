@@ -26,11 +26,11 @@ did not already source. A short is also a job with the id `<id>/shorts/<slug>`: 
 | # | Step | Command / output |
 |---|---|---|
 | 1 | Brief | `p2v short <id> --plan` with no plan yet prints the job's claims, its registered figures, the payoffs other shorts already took and the schema (exit 4). It refuses a job whose `VERIFY.md` does not end in `overall: PASS` |
-| 2 | Plan | Write `shorts/plan.json`: 2-3 angles, each `{ slug, hook, visual, payoff, payoff_claims, claims, figures, est_seconds, why }` |
+| 2 | Plan | Write `shorts/plan.json`: 2-3 angles, each `{ slug, hook, visual, payoff, payoff_claims, claims, figures, est_seconds, why }`. For an angle that opens on a paper figure, look at the candidates first (`p2v figures <id>` lists them and writes nothing) and give the figure the id it will be registered under; the plan check only notes that it is not registered yet |
 | 3 | Show the plan | `p2v short <id> --plan` again checks it and prints the angles. Show them to the user; build the one they pick (one by default) |
 | 4 | Skeleton | `p2v short <id> <slug>` creates `script.json` and `scenes.js` from `templates/short/` (exit 4) |
-| 5 | Write | The script and the scenes (rules below). For a paper figure: `p2v figures <id>`, then `figures.json` |
-| 6 | Build | `p2v short <id> <slug>`: check, narration, length 45-60 s, preview, check again. It stops with exit 5 and writes `build/VERIFY_brief.md` and `build/CREDITS.md` (what a description has to credit, and what is not cleared) |
+| 5 | Write | The script and the scenes (rules below). For a paper figure of the angle being built: extract it (`p2v figures <id> --page N --object K`), register it in `figures.json` and do its third-party check (rules 1, 2 and 8 below). Angles that are not built need none of this |
+| 6 | Build | `p2v short <id> <slug>`: check, narration, length 45-60 s, preview, check again. Every run measures the frames again (it never reuses the last preview's numbers). It stops with exit 5 and writes `build/VERIFY_brief.md` and `build/CREDITS.md` (what a description has to credit, and what is not cleared) |
 | 7 | Look | Every `build/preview_*.jpg` and `preview_safe_*.jpg`: nothing overlaps, text reads, text inside the yellow box, the frame full outside it |
 | 8 | Verify | A fresh-context verifier follows `build/VERIFY_brief.md` and the Shorts section of `references/verification.md`, and writes `VERIFY.md`. Fix, build again, and send it back to the same verifier, which appends a round to `VERIFY.md`; at most 3 rounds |
 | 9 | Render | `p2v short <id> <slug>` once more: renders, checks the MP4 (1080x1920, 30 fps, h264 + aac, 45-60 s), checks the text and the fill of the frames, then links the video into the videos folder and refreshes `build/CREDITS.md`. Look at `contact.jpg` and `contact_safe.jpg` (their first tile is frame 0, the frame a feed shows): no large empty area |
@@ -70,7 +70,8 @@ verification sends the short back to the verifier.
   No stock openers ("did you know", "this changes everything"). It cites a claim or a figure. It needs no number.
 - **The number is the payoff.** One later sentence, named by `short.payoff`, states the headline number with what it
   measures; `payoff_claims` are the claims behind it. Say it against the baseline the paper itself compares with,
-  not only against the weakest row of a table.
+  not only against the weakest row of a table. Every number in that sentence must come from a payoff claim: the
+  baseline's value and a condition with a number ("sixteen-second videos") too, so list their claims as well.
 - **Every sentence but the last cites at least one claim or figure** in `short.claims` / `short.figures`
   (`<scene id>.<index>` → ids). A number above 10 must come from a claim cited for that same sentence.
 - **No new numbers and no new claims.** Do not compute a ratio or a difference unless the job has a `derived` claim
@@ -82,7 +83,9 @@ verification sends the short back to the verifier.
 - **Last sentence: the pointer to the full video.** It cites no claim, has no number, and says "full video".
 - `allow_numbers` lists keys of the job's `allow_numbers` that this short shows or says (arXiv id, license version,
   product names such as H100). A name with a digit in it (T4, A100, GPT-2) that stands word for word in the quote or
-  text of a claim the short cites needs no entry: it is that claim's wording.
+  text of a claim the short cites needs no entry: it is that claim's wording. A short cannot allow a number of its
+  own: a count that is only layout ("tile 1 of 15") is worded without the number ("first tile"). The license names
+  the end card shows (`Apache-2.0`, `CC BY 4.0`) are not numbers for the check.
 - **The plan is a starting point.** The script may cite claims the plan did not list; only `payoff_claims` must be
   the plan's. The skeleton copies the hook and payoff sentences from the plan once; after that `script.json` is the
   source, and `plan.json` is updated to match when they change.
@@ -132,8 +135,11 @@ width in points: text that reads in the sheet at 100% reads on a phone.
 
 Two things are measured, written to `build/onscreen.json` by preview and render, and failed by the check:
 - `violations`: every string drawn outside SAFE.
-- `fill`: the share of the strip above SAFE and of the strip below it that is not flat background, at its lowest
-  over the sampled frames. Under 50% fails.
+- `fill`: the share of the strip above SAFE and of the strip below it that holds a picture, at its lowest over the
+  sampled frames. Under 50% fails. A pixel counts when it differs from the flat background colour, or when it lies
+  under an image drawn with `place()` (so also under `figureCompare`): a dark lawn in a real photo is a picture,
+  not an empty frame. If a strip fails, something there is the bare background: extend the backdrop
+  (`ambient`), let the columns or cards run to the edge, or cover it with the figure.
 
 Shapes are not checked for meaning: look at `preview_safe_*.jpg` and `contact_safe.jpg` (yellow = SAFE, red = covered
 by UI, cyan = the 4:5 crop).
@@ -143,10 +149,14 @@ by UI, cyan = the 4:5 crop).
 When the paper's license allows it (`paper/meta.json` `figure_reuse` starts with "allowed": CC BY, CC BY-SA, CC0), a
 short may show the paper's own result images, and should when the real model output is the point. Rules:
 
-1. **Take the image from the PDF, unchanged.** `p2v figures <id>` lists the image objects of `paper.pdf` by page;
-   `p2v figures <id> --page N` writes them to `paper/figures/pNN_obj<object>.<ext>` with their bytes untouched
-   (the highest resolution there is). Crop, zoom and motion happen on screen. Figures the PDF draws as vector
-   graphics cannot be taken this way.
+1. **Take the image from the PDF, unchanged.** `p2v figures <id>` lists the image objects of `paper.pdf` by page,
+   in reading order, each with the place the page draws it (`at x 77 y 76, 89x89 pt`, measured from the top-left
+   corner of the page): in a grid of panels, equal `y` is a row and `x` gives the column, so the object of "row 1,
+   column 5" can be read off the list with the PDF page open. `p2v figures <id> --page N --object K[,K..]` writes
+   those objects to `paper/figures/pNN_obj<object>.<ext>` with their bytes untouched (the highest resolution there
+   is); without `--object` it writes every image of the page. Look at each file. Extracted files that no short
+   cites are harmless (the `inputs:` hash covers only the cited ones) and may be deleted. Crop, zoom and motion
+   happen on screen. Figures the PDF draws as vector graphics cannot be taken this way.
 2. **Register it** in `jobs/<id>/figures.json`:
    ```json
    { "paper": "2610.35607", "credit": "K. Kim, arXiv 2610.35607",
@@ -161,10 +171,19 @@ short may show the paper's own result images, and should when the real model out
    (it returns only the figures the script cites).
 4. **Say where it is from, in the same scene:** `selected example (paper Fig. N)` (papers choose the examples they
    print; say so, small), the credit and license (`K. Kim, arXiv 2610.35607 · CC BY 4.0`) and the change
-   (`cropped`). `figureCompare` takes them as `note` and `credit`; the end card repeats the credit.
+   (`cropped`). `figureCompare` takes them as `note` and `credit`; the end card repeats the credit. The check looks
+   for four strings among the text of that scene: `paper <figure>` (`paper Fig. 12`), the license name as
+   `paper/meta.json` has it (`CC BY 4.0`), the words of the entry's `changes`, and `selected example` (unless the
+   entry says `"selected": false`). Keep `changes` to what was done to the picture's content (`cropped`, `two
+   panels of 15`): it has to fit the note, one line of about 45 characters. Scaling an image up to fill the frame
+   is display, not a change to name. **When the figure opens the short, all four are in frame 0** at full strength,
+   because a feed shows that frame as the still: no fade-in on the label, the note or the credit (`figureCompare`
+   draws them that way; the check reads the text of frame 0).
 5. **Say only what the panel shows.** Labels are the paper's ("Base", "Ours", "fail", "success"). If a label is
    ambiguous, do not resolve it beyond what the paper states. A visible difference may be shown; a cause the paper
-   does not give may not be claimed for it.
+   does not give may not be claimed for it. A grid of panels without printed labels, whose caption gives only a
+   range ("from 2 to 16 seconds, every 1 second"), does not label single panels: say the range, not a value per
+   panel, unless the paper states the order.
 6. **Never draw a model output.** A picture made for the short must not look like a result. Pictures that stand for
    how a model behaves carry the word `illustration` on screen.
 7. **Only the paper.** Project pages, videos and repositories have their own terms, usually none stated: do not use
@@ -213,6 +232,44 @@ short may show the paper's own result images, and should when the real model out
 
 Numbers are never animated as counting digits: every string drawn is checked against the claims. A template throws
 when its content does not fit; shorten the text instead of shrinking it.
+
+`figureCompare` with every option (only `frames`, `label`, `note` and `credit` are required):
+
+```js
+const FIG = await loadFigures();                         // { id: canvas } of the figures the script cites
+export const hook = () => figureCompare({
+  tag: 'NWM · arXiv 2412.03572',                         // the paper's chip, top left of SAFE
+  aside: 'simulation',                                   // a small chip at the right end of the tag row
+  labelInTagRow: false,                                  // true: the upper label sits in the tag row, leaving the upper image more room
+  top: {
+    frames: [FIG['base-mid'], FIG['base-final']],        // one image, or two that cross-fade (before, after)
+    swap: S => S.P(1, .1, .4),                           // 0..1: how far the second frame has replaced the first (default: early in sentence 1)
+    label: 'Base policy',                                // the paper's own label, on this image
+    verdict: { text: 'fail', color: C.red, at: 1, from: .3 },   // a second chip from sentence 1 on, 30% into it
+    focus: [.5, .62],                                    // the point of the IMAGE that matters: fractions of its width and height (0,0 = top left)
+    at: [540, 700],                                      // where that point lands on the FRAME, in pixels (default: the middle of this side's room)
+    zoom: 1.1,                                           // multiplies the common zoom for this side
+    ring: { at: [.5, .62], rx: .12, ry: .08, from: 1, delay: .2 }   // dashed outline, in fractions of the image, from sentence 1 on
+  },
+  bottom: { frames: [FIG['ours-final']], label: 'Ours', verdict: { text: 'success', color: C.green, at: 1 } },
+  zoom: 1.18,                                            // image width in frame widths (1 = the image is as wide as the frame)
+  push: .05,                                             // slow push-in over the scene: +5%
+  seam: SEAM,                                            // y of the middle of the caption band between the two images
+  heading: '', headingAt: 0,                             // an optional line under the upper label, from sentence `headingAt` on
+  note: 'selected examples (paper Fig. 1) · cropped',    // one line, about 45 characters
+  credit: 'K. Kim, arXiv 2610.35607 · CC BY 4.0'         // one line
+});
+```
+
+An image always covers its half of the frame: `focus`, `at` and `zoom` choose which part is seen, and a position
+that would leave a gap is moved back to the edge. To show a darker or lower part of an image, move `focus` down
+(`[.5, .8]`) instead of choosing another panel.
+
+`tallCards` cards: `{ title, text, color, at, draw }`. `title` is required; `text` is the line under it; `at` is the
+sentence that brings the card in; `draw(ctx, S, box, a)` paints the card's picture in `box = { x, y, w, h }` (the
+part under the captions, down to the bottom edge; `a` is the card's opacity) and draws no text.
+`keyFigure` with `steps` puts 2-4 cards in the upper half of ZONE and leaves the rest to the backdrop: use it for a
+short scene, and `tallCards` or a `custom` drawing when the scene runs longer than about 10 s.
 
 ### A scene written by hand
 

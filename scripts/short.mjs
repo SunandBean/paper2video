@@ -122,10 +122,9 @@ function build(job, slug, pass) {
   if (!fs.existsSync(path.join(S, 'script.json'))) return scaffold(job, J, slug, angle);
 
   step(`1/9 check ${ref}`);
-  // An on-screen text list from before the last edit would only produce a "stale" warning; the preview below rewrites it.
-  const onscreen = path.join(B, 'onscreen.json');
-  const newest = Math.max(...fs.readdirSync(S).filter(f => f.endsWith('.js') || f === 'script.json').map(f => fs.statSync(path.join(S, f)).mtimeMs));
-  if (fs.existsSync(onscreen) && fs.statSync(onscreen).mtimeMs < newest) fs.rmSync(onscreen);
+  // What the last preview measured (text positions, fill, on-screen numbers) says nothing about the files as they are
+  // now: a figure, an image or a scene may have changed since. Step 1 checks the files; step 4 measures again.
+  fs.rmSync(path.join(B, 'onscreen.json'), { force: true });
   if (py('check_short.py', [ref, '--strict'])) return 1;
 
   step('2/9 narration');

@@ -140,6 +140,7 @@ export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y 
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     if (x > r.x || y > r.y || x + w < r.x + r.w || y + h < r.y + r.h) { const s = soft(img), k = Math.max(r.w / s.width, r.h / s.height); ctx.drawImage(s, r.x + (r.w - s.width * k) / 2, r.y + (r.h - s.height * k) / 2, s.width * k, s.height * k); }
     ctx.drawImage(img, x, y, w, h); ctx.restore();
+    if (alpha >= .99) (globalThis.__p2vCover ||= []).push({ x: r.x, y: r.y, w: r.w, h: r.h });   // engine/main.js: this rect holds a picture, however dark
   }
   return { x, y, w, h };
 }
@@ -179,7 +180,7 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
   };
   // the label of a side, and its verdict once that sentence starts
   const label = (ctx, S, p, y, x = SAFE.x + 6) => {
-    const a = eo(seg(S.t, .05, .45)), w = pill(ctx, p.label, x, y, { size: 40, weight: 800, alpha: a });
+    const w = pill(ctx, p.label, x, y, { size: 40, weight: 800 });   // no fade-in: frame 0 already says what the picture is
     const full = x + width(ctx, p.label, 40, 800) + 36 + (p.verdict ? 12 + width(ctx, p.verdict.text, 40, 800) + 36 : 0);
     need(full <= SAFE.x + SAFE.w, `figureCompare: the label "${p.label}" does not fit its row (shorten it)`);
     if (p.verdict) { const f = p.verdict.from ?? 0, va = eo(S.P(p.verdict.at ?? 1, f, f + .15)); pill(ctx, p.verdict.text, x + w + 12, y, { size: 40, weight: 800, color: '#0b0f14', bg: p.verdict.color || color, alpha: va }); }
@@ -192,7 +193,7 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
       side(ctx, S, bottom, { x: 0, y: seam, w: W, h: H - seam }, [W / 2, (yBottom + row + yNote) / 2], z);
       rrect(ctx, 0, seam - 4, W, 8, 0, C.bg, null, 0, 1);
       const tw = tagChip(ctx, tag);
-      if (aside) pill(ctx, aside, SAFE.x + SAFE.w - 6, SAFE.y + 6, { size: 36, weight: 600, color: '#dfe6ee', align: 'right', alpha: eo(seg(S.t, .15, .6)) });
+      if (aside) pill(ctx, aside, SAFE.x + SAFE.w - 6, SAFE.y + 6, { size: 36, weight: 600, color: '#dfe6ee', align: 'right' });
       if (inRow) label(ctx, S, top, SAFE.y + 8, SAFE.x + 4 + tw + 12); else label(ctx, S, top, yTop);
       if (heading) {
         const ha = eo(S.P(headingAt, 0, .2)), hs = fit(ctx, heading, SAFE.w - 60, 42, 36, 700, 2), ls = lines(ctx, heading, SAFE.w - 60, hs, 700);
@@ -202,8 +203,10 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
       }
       label(ctx, S, bottom, yBottom);
       // the small print sits at the bottom of the safe area, on the lower image
-      const a = eo(seg(S.t, .15, .6));
-      [note, credit].forEach((s, i) => { need(lines(ctx, s, SAFE.w - 44, 36, 600).length === 1, `figureCompare: "${s}" does not fit on one line (shorten it)`); pill(ctx, s, SAFE.x + 6, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee', alpha: a }); });
+      [note, credit].forEach((s, i) => {
+        need(lines(ctx, s, SAFE.w - 44, 36, 600).length === 1, `figureCompare: "${s}" is ${Math.round(width(ctx, s, 36, 600))} px wide; one line holds ${SAFE.w - 44} px, about 45 characters (shorten it)`);
+        pill(ctx, s, SAFE.x + 6, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee' });   // on screen from frame 0, like the labels
+      });
     }
   };
 }
