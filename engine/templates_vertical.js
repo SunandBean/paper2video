@@ -268,25 +268,20 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 // label: what the figure is, in the paper's words; marks: [{ at: [fx, fy], rx, ry, from, delay, color }] dashed rings
 // around a region of the image (fractions of its width and height) from sentence `from` on. note and credit as in
 // figureCompare (one line each, on screen from frame 0); plate: the colour behind the figure (most plots: white).
-// Under the captions the frame shows a close-up of the same figure, around its first mark (or its middle), so the
-// lower frame is not left to the backdrop; a frame's `close: [fx, fy]` aims it elsewhere (at the data, never at a
-// title or a legend). below: an image (another panel of the figure) is shown there whole instead; below: false
-// leaves the strip to the backdrop.
-export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT, below = true }) {
+// The rest of the frame is the short's calm dark backdrop: the figure is the one thing to look at. below: true puts a
+// close-up of the same figure under the captions, around its first mark or a frame's `close: [fx, fy]` (aim it at the
+// data, never at a title or a legend); below: an image shows another panel whole there. Both make the frame busier:
+// use them only when the close-up is itself the point.
+export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT, below = false }) {
   need(frames.length >= 1 && frames.length <= 3 && frames.every(f => f && f.img && String(f.label ?? '').trim()), 'figurePanel needs 1-3 frames { img, label }');
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figurePanel needs note and credit (a paper figure is shown with its source, license and changes)');
   const yLabel = SAFE.y + (tag ? 62 : 6), yNote = ZONE.y + ZONE.h - 122, area = { x: ZONE.x, y: yLabel + 68, w: ZONE.w, h: yNote - 14 - (yLabel + 68) };
   return {
     draw(ctx, S) {
       const shown = frames.map((f, i) => (i === 0 ? 1 : eo(S.P(f.at ?? i, 0, .18)))), cur = shown.reduce((m, a, i) => (a > .5 ? i : m), 0);
-      // behind: a blurred, dimmed copy of the current figure over the whole frame, drifting slowly (its colours without
-      // its text: nothing to read outside the plate), with the short's backdrop added as light
-      const bg = soft(frames[cur].img), bk = Math.max(W / bg.width, H / bg.height) * (1.25 + .05 * ease(clamp(S.t / S.dur)));
-      ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(bg, (W - bg.width * bk) / 2 + 30 * Math.sin(S.t * .2), (H - bg.height * bk) / 2, bg.width * bk, bg.height * bk); ctx.restore();
-      rrect(ctx, 0, 0, W, H, 0, 'rgba(8,12,18,.45)', null, 0, 1);
-      (globalThis.__p2vCover ||= []).push(FRAME);   // the frame holds a picture, dark as it is
-      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ambient(ctx, S.t, color, .5); ctx.restore();
+      // behind: the short's usual dark backdrop and nothing else. A plot is busy enough: a blurred copy behind it or a
+      // close-up under the captions competes with the figure and the captions (a user's judgement on the first build).
+      ambient(ctx, S.t, color);
       tagChip(ctx, tag);
       frames.forEach((f, i) => {
         const a = i < frames.length - 1 ? shown[i] * (1 - shown[i + 1]) : shown[i]; if (a <= 0) return;
