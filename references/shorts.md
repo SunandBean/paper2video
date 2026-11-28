@@ -255,6 +255,8 @@ short may show the paper's own result images, and should when the real model out
 | `figureCompare({ top, bottom, tag, aside, note, credit, heading })` | Two paper images on the whole frame, one above the captions and one below (this scene moves the captions to `seam`, between the images). Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
 | `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence |
 | `twoMeasures({ measures, heading, qualifier, limit })` | Two results with different units side by side (a speed-up and a memory saving, an accuracy and a time): each half has its number, label and 2-3 columns on its own axis, with a divider between them. The second half comes in with the scene's second sentence (`at` per measure changes that) |
+| `rowBars({ heading, rows, min, log, lowerBetter, footnote })` | A result table with 2-6 rows as horizontal bars: label and value on one line, the bar under it. The axis note is printed (`axis starts at 50`, `log scale`, the direction); the bars are drawn again under the captions on the same axis |
+| `curveChart({ heading, points, labels, highlight, xLabel, yLabel, logX, footnote })` | A curve of 2-12 points drawn point by point, with the values of chosen points printed; the area under it runs on to the bottom edge. `schematic: true` for a trend the paper only shows as a picture: no values, marked `schematic · not paper data` |
 | `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame; `heading` is optional, so it can be a hook) |
 | `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions |
 | `shortEndCard({ title, cta, lines })` | The pointer to the full video and the credits of the long video's end card |
@@ -385,11 +387,14 @@ same rule as for a job.
 
 ## Not done yet (phase 2)
 
-- Landscape templates still use 1920x1080 pixel coordinates and cannot be used in a portrait job:
-  `titleCard`, `bulletCards`, `barCompare`, `lineChart`, `flow`, `endCard`, `groupBars`, `cardGrid`, `checkTable`,
-  `splitBar`, `ablationLadder`, `hBars`, `sketchCurves`, `dotAxis`, `countFunnel`, `whereStrip`, `seriesStrip`
-  and the 160x90 grid of `laplaceField`. In `engine/main.js` the landscape caption width (1560 px), the label chip
-  position and the 60 px background grid are fixed too, as is the 16:9 rule in `engine/index.html`.
+- The full video's templates (`engine/templates.js`) are laid out for 1920x1080 with text sizes for a monitor, so
+  a short does not call them; it uses the portrait template that does the same job:
+  `hBars` → `rowBars`; `barCompare`, `groupBars`, `splitBar` → `payoffCard`, `keyFigure` columns, `twoMeasures`;
+  `lineChart`, `sketchCurves` → `curveChart`; `flow`, `ablationLadder`, `countFunnel` → `keyFigure` steps;
+  `cardGrid`, `bulletCards` → `tallCards` or steps with `arrows: false`; `endCard` → `shortEndCard`.
+  `titleCard` and `whereStrip` have no place in a short (it opens on a picture and has no chapters). Still
+  without a portrait version: `checkTable`, `dotAxis`, `seriesStrip`, `laplaceField`: draw them as a `custom`
+  scene. The 16:9 parts of `engine/main.js` (caption width, label chip, background grid) stay landscape-only.
 - Reusing a job's 2D custom scenes in portrait (3D scenes: `reuse3D`).
 - Embedded images other than JPEG and 8-bit Flate RGB or gray (JPEG 2000, CMYK, indexed colour) are not written
   as they are stored: take the region with `--rect` instead. Where the PDF draws an image upside down, `flip` is

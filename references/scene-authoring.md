@@ -66,7 +66,7 @@ export const rig = () => {               // custom 3D scene
 ## Portrait scenes (shorts)
 A short (`jobs/<id>/shorts/<slug>/`) has `"format": { "w": 1080, "h": 1920, "fps": 30 }` in its script.json, and `W`, `H`
 and `FPS` from `core.js` follow it. Its scenes use `engine/templates_vertical.js` (`figureCompare`, `payoffCard`,
-`twoMeasures`, `keyFigure`, `tallCards`, `shortEndCard`, `reuse3D` for a 3D scene of the full video, and helpers such as `ambient`, `loadFigures`, `place`, `columns`, `pill`).
+`twoMeasures`, `rowBars`, `curveChart`, `keyFigure`, `tallCards`, `shortEndCard`, `reuse3D` for a 3D scene of the full video, and helpers such as `ambient`, `loadFigures`, `place`, `columns`, `pill`).
 A short is full bleed: pictures, charts and animation fill the whole frame, and only text, numbers and captions stay
 inside `SAFE` (840x1152 at 48, 288), the part of the frame platform UI never covers. `core.js` also exports `PORTRAIT`,
 `SAFE`, `FEED` (the 4:5 feed crop) and `CAPTION_BAND`. The templates in `templates.js` are laid out in 1920x1080 pixels

@@ -414,6 +414,97 @@ export function twoMeasures({ measures = [], heading = '', qualifier = '', tag =
   };
 }
 
+// Horizontal bars for a table of results with more rows than columns can hold (the full video's hBars, laid out for
+// a phone): each row has its label and value on one line and its bar under it, across ZONE. rows: 2-6 of
+// { label, value, text, hi, at }; `text` is the value as shown (default String(value)), `hi` marks the paper's own
+// row, `at` the sentence that brings the row in (default: one after another across `sentence`). The axis is honest:
+// min > 0 prints "axis starts at <min>", log: true prints "log scale", and the direction is always printed
+// (lowerBetter); note replaces that line. footnote: the conditions. Under the captions the bars are drawn again as
+// wide shapes on the same axis, from the left edge of the frame.
+export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBetter = false, note, footnote = '', tag = '', sentence = 0, color = C.green }) {
+  need(String(heading ?? '').trim(), 'rowBars needs a heading');
+  need(rows.length >= 2 && rows.length <= 6, 'rowBars needs 2-6 rows');
+  rows.forEach((r, i) => need(String(r.label ?? '').trim() && Number.isFinite(r.value), `rowBars row ${i} needs a label and a numeric value`));
+  const hi = max ?? Math.max(...rows.map(r => r.value));
+  need(hi > min && rows.every(r => r.value >= min) && (!log || min > 0), 'rowBars needs max > min and values >= min (log: min > 0)');
+  const f = v => clamp(log ? (Math.log10(v) - Math.log10(min)) / (Math.log10(hi) - Math.log10(min)) : (v - min) / (hi - min));
+  const axis = note ?? [log ? 'log scale' : '', min && !log ? `axis starts at ${min}` : '', lowerBetter ? 'lower is better' : 'higher is better'].filter(Boolean).join(' · ');
+  const n = rows.length;
+  return {
+    draw(ctx, S) {
+      ambient(ctx, S.t, color);
+      tagChip(ctx, tag);
+      const top = ZONE.y + (tag ? 84 : 8), hs = fit(ctx, heading, ZONE.w - 16, 56, 44, 800, 2), x = ZONE.x + 8, w = ZONE.w - 16;
+      need(lines(ctx, heading, w, hs, 800).length <= 2, 'rowBars: the heading needs more than 2 lines (shorten it)');
+      let y = block(ctx, heading, x, top, w, { size: hs, weight: 800, shadow: true }) + 8;
+      for (const s of [axis, footnote]) if (s) { need(lines(ctx, s, w, 36, 600).length <= 2, `rowBars: "${s}" needs more than 2 lines (shorten it)`); y = block(ctx, s, x, y, w, { size: 36, color: '#cfd8e3', shadow: true }) + 6; }
+      const room = ZONE.y + ZONE.h - 10 - y, unit = Math.min(190, room / n), bh = Math.min(60, unit - 66);
+      need(unit >= 92, 'rowBars: the rows do not fit (drop a row or shorten the heading and notes)');
+      const y2 = SAFE.y + SAFE.h + 26, u2 = (H - y2 - 20) / n;
+      rows.forEach((r, i) => {
+        const p = Number.isInteger(r.at) ? S.P(r.at) : seg(S.P(sentence), i * .6 / n, .4 + i * .6 / n), a = eo(seg(p, 0, .3)), g = eo(seg(p, .1, 1));
+        const ry = y + i * unit, val = r.text ?? String(r.value), col = r.hi ? (r.color || color) : '#6b7686', vw = width(ctx, val, 44, 800);
+        need(width(ctx, r.label, 40, r.hi ? 800 : 700) + 24 + vw <= w, `rowBars: "${r.label}" and "${val}" do not fit on one line (shorten the label)`);
+        txt(ctx, r.label, x, ry + 40, { size: 40, weight: r.hi ? 800 : 700, color: r.hi ? C.white : '#dfe6ee', alpha: a, shadow: true });
+        txt(ctx, val, x + w, ry + 42, { size: 44, weight: 800, color: r.hi ? col : C.white, align: 'right', alpha: a * clamp(g * 2 - .6), shadow: true });
+        rrect(ctx, x, ry + 56, w, bh, 10, 'rgba(255,255,255,.09)', null, 0, a);
+        rrect(ctx, x, ry + 56, Math.max(8, w * f(r.value) * g), bh, 10, col, null, 0, a);
+        // the same row under the captions, as a shape on the same axis from the frame's left edge
+        rrect(ctx, 0, y2 + i * u2, Math.max(8, W * f(r.value) * g), u2 - 14, 0, col, null, 0, a * (r.hi ? .62 : .42));
+      });
+    }
+  };
+}
+
+// A curve under a heading (the full video's lineChart, laid out for a phone). points: [[x, y], ...] 2-12 values of
+// the claims cited for the scene; labels: indexes whose y value is printed; highlight: an index drawn with a ring;
+// logX, reverseX, yMin, yMax as in lineChart; xLabel / yLabel: what the axes are (required: a curve without them
+// says nothing); footnote: the conditions. x values are printed for the first and last point and the labelled ones.
+// The area under the curve runs on below the x axis to the bottom edge of the frame as a dim base.
+// schematic: true is for a trend the paper shows only as a picture: no value is printed at all and the chart is
+// marked "schematic · not paper data".
+export function curveChart({ heading, points = [], labels = [], highlight = -1, logX = false, reverseX = false, yMin, yMax, xLabel = '', yLabel = '', footnote = '', tag = '', sentence = 0, color = C.green, schematic = false }) {
+  need(String(heading ?? '').trim() && String(xLabel).trim() && String(yLabel).trim(), 'curveChart needs heading, xLabel and yLabel');
+  need(points.length >= 2 && points.length <= 12 && points.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1])), 'curveChart needs 2-12 points [[x, y], ...]');
+  need(!logX || points.every(p => p[0] > 0), 'curveChart logX needs x > 0');
+  const xs = points.map(p => (logX ? Math.log2(p[0]) : p[0])), x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const lo = yMin ?? Math.min(...points.map(p => p[1])), hi = yMax ?? Math.max(...points.map(p => p[1]));
+  const shown = new Set(schematic ? [] : [0, points.length - 1, ...labels, ...(highlight >= 0 ? [highlight] : [])]);
+  return {
+    draw(ctx, S) {
+      ambient(ctx, S.t, color);
+      tagChip(ctx, tag);
+      const top = ZONE.y + (tag ? 84 : 8), hs = fit(ctx, heading, ZONE.w - 16, 56, 44, 800, 2), x = ZONE.x + 8, w = ZONE.w - 16;
+      need(lines(ctx, heading, w, hs, 800).length <= 2, 'curveChart: the heading needs more than 2 lines (shorten it)');
+      let y = block(ctx, heading, x, top, w, { size: hs, weight: 800, shadow: true }) + 8;
+      const notes = [schematic ? 'schematic · not paper data' : '', footnote, `${yLabel}${logX ? ' · x on a log scale' : ''}`].filter(Boolean);
+      for (const s of notes) { need(lines(ctx, s, w, 36, 600).length <= 2, `curveChart: "${s}" needs more than 2 lines (shorten it)`); y = block(ctx, s, x, y, w, { size: 36, color: '#cfd8e3', shadow: true }) + 6; }
+      const px0 = x + 30, px1 = x + w - 44, py0 = y + 64, py1 = ZONE.y + ZONE.h - 104;   // plot: left, right, top (room for a value label), x axis
+      need(py1 - py0 >= 200, 'curveChart: no room left for the plot (shorten the heading and notes)');
+      const gx = v => { const u = ((logX ? Math.log2(v) : v) - x0) / (x1 - x0 || 1); return px0 + (reverseX ? 1 - u : u) * (px1 - px0); };
+      const gy = v => py1 - (v - lo) / (hi - lo || 1) * (py1 - py0);
+      const p = S.P(sentence), prog = eo(seg(p, .05, .75)) * (points.length - 1), kf = Math.floor(prog), a = 1;
+      const pts = points.slice(0, kf + 1).map(q => [gx(q[0]), gy(q[1])]);
+      if (kf < points.length - 1) { const u = prog - kf, q0 = points[kf], q1 = points[kf + 1]; pts.push([lerp(gx(q0[0]), gx(q1[0]), u), lerp(gy(q0[1]), gy(q1[1]), u)]); }
+      // the area under the curve: down to the x axis, then on to the bottom edge as a dim base
+      if (pts.length > 1) for (const [yb, a0, a1] of [[py1, .34, .16], [H, .14, .05]]) {
+        const gr = ctx.createLinearGradient(0, py0, 0, yb); gr.addColorStop(0, rgba(color, a0)); gr.addColorStop(1, rgba(color, a1));
+        ctx.save(); ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(pts[0][0], yb); pts.forEach(q => ctx.lineTo(q[0], Math.min(q[1], yb))); ctx.lineTo(pts[pts.length - 1][0], yb); ctx.closePath(); ctx.fill(); ctx.restore();
+      }
+      ctx.save(); ctx.globalAlpha = .9; ctx.fillStyle = '#ffffff'; ctx.fillRect(px0 - 14, py1, px1 - px0 + 28, 4); ctx.restore();   // the x axis
+      ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath(); pts.forEach((q, k) => (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.stroke(); ctx.restore();
+      points.forEach(([vx, vy], k) => {
+        const al = clamp(prog - k + 1); if (al <= 0) return;
+        rrect(ctx, gx(vx) - 11, gy(vy) - 11, 22, 22, 11, color, null, 0, al);
+        if (k === highlight) rrect(ctx, gx(vx) - 22, gy(vy) - 22, 44, 44, 22, null, C.yellow, 5, al);
+        if (shown.has(k)) txt(ctx, String(vx), clamp(gx(vx), px0 + 10, px1 - 10), py1 + 46, { size: 36, weight: 600, align: 'center', color: '#cfd8e3', alpha: a, shadow: true });
+        if (!schematic && (labels.includes(k) || k === highlight)) txt(ctx, String(vy), clamp(gx(vx), px0 + 30, px1 - 30), gy(vy) - 26, { size: 44, weight: 800, align: 'center', color: k === highlight ? C.yellow : C.white, alpha: al, shadow: true });
+      });
+      txt(ctx, xLabel, x + w, py1 + 92, { size: 36, weight: 600, align: 'right', color: '#cfd8e3', alpha: a, shadow: true });
+    }
+  };
+}
+
 // One key figure under a heading, on a full-frame backdrop. kind:
 //   'columns' rows: [{ label, value, text, color, at }]  2-4 columns standing on the bottom edge of the frame.
 //             `text` is the value as shown (default: String(value)).
