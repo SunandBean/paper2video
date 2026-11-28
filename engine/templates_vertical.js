@@ -252,11 +252,9 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 // label: what the figure is, in the paper's words; marks: [{ at: [fx, fy], rx, ry, from, delay, color }] dashed rings
 // around a region of the image (fractions of its width and height) from sentence `from` on. note and credit as in
 // figureCompare (one line each, on screen from frame 0); plate: the colour behind the figure (most plots: white).
-// The rest of the frame is the short's calm dark backdrop: the figure is the one thing to look at. below: true puts a
-// close-up of the same figure under the captions, around its first mark or a frame's `close: [fx, fy]` (aim it at the
-// data, never at a title or a legend); below: an image shows another panel whole there. Both make the frame busier:
-// use them only when the close-up is itself the point.
-export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT, below = false }) {
+// The rest of the frame is black: the figure is the one thing to look at. A frame may carry a `chip`
+// ({ text, bg, color, at }): a small coloured key beside its label ("pink = PPO"), from sentence `at` on.
+export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT }) {
   need(frames.length >= 1 && frames.length <= 3 && frames.every(f => f && f.img && String(f.label ?? '').trim()), 'figurePanel needs 1-3 frames { img, label }');
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figurePanel needs note and credit (a paper figure is shown with its source, license and changes)');
   const yLabel = SAFE.y + (tag ? 62 : 6), yNote = ZONE.y + ZONE.h - 122, area = { x: ZONE.x, y: yLabel + 68, w: ZONE.w, h: yNote - 14 - (yLabel + 68) };
@@ -269,8 +267,11 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
       tagChip(ctx, tag);
       frames.forEach((f, i) => {
         const a = i < frames.length - 1 ? shown[i] * (1 - shown[i + 1]) : shown[i]; if (a <= 0) return;
-        need(width(ctx, f.label, 40, 800) + 36 <= ZONE.w, `figurePanel: the label "${f.label}" does not fit its row (shorten it)`);
-        pill(ctx, f.label, ZONE.cx, yLabel, { size: 40, weight: 800, alpha: a, align: 'center' });
+        // the label, and the frame's colour key beside it: the pair is centred as one row
+        const lw = width(ctx, f.label, 40, 800) + 36, ch = f.chip && String(f.chip.text ?? '').trim() ? f.chip : null, cw = ch ? width(ctx, ch.text, 36, 800) + 32.4 : 0, row = lw + (ch ? 14 + cw : 0);
+        need(row <= ZONE.w, `figurePanel: the label "${f.label}"${ch ? ` and its chip "${ch.text}"` : ''} do not fit one row (shorten them)`);
+        pill(ctx, f.label, ZONE.cx - row / 2, yLabel, { size: 40, weight: 800, alpha: a });
+        if (ch) pill(ctx, ch.text, ZONE.cx - row / 2 + lw + 14, yLabel + 3, { size: 36, weight: 800, color: ch.color || '#ffffff', bg: ch.bg || color, alpha: a * (Number.isInteger(ch.at) ? eo(S.P(ch.at, 0, .15)) : 1) });
         const k = Math.min((area.w - 28) / f.img.width, (area.h - 28) / f.img.height), bw = f.img.width * k + 28, bh = f.img.height * k + 28, bx = area.x + (area.w - bw) / 2, by = area.y + (area.h - bh) / 2;
         rrect(ctx, bx, by, bw, bh, 18, plate, null, 0, a);
         const box = place(ctx, f.img, { x: bx + 14, y: by + 14, w: bw - 28, h: bh - 28 }, { fit: 'contain', alpha: a });
@@ -280,19 +281,6 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
           ctx.beginPath(); ctx.ellipse(box.x + m.at[0] * box.w, box.y + m.at[1] * box.h, m.rx * box.w * (1.2 - .2 * ma), m.ry * box.h * (1.2 - .2 * ma), 0, 0, 6.2832); ctx.stroke(); ctx.restore();
         }
       });
-      // under the captions: a close-up of the current figure (or another panel, whole), on the same plate colour
-      if (below) {
-        const r = { x: 0, y: SAFE.y + SAFE.h + 18, w: W, h: H - SAFE.y - SAFE.h - 18 }, f = frames[cur], m = (f.marks || [])[0];
-        rrect(ctx, r.x, r.y, r.w, r.h + 40, 26, plate, null, 0, 1);
-        // The close-up shows lines, dots and bars, not the figure's own text: a plot title cut off at caption size under
-        // the safe area reads as a broken word (a verifier sent a short back for it). So it is centred on `close` of the
-        // frame, or on the first mark, and by default kept to the middle band of the image, away from the title at the
-        // top and the axis label at the bottom.
-        const c = f.close || (m ? [m.at[0], clamp(m.at[1], .32, .68)] : [.5, .5]);
-        if (below === true) place(ctx, f.img, r, { zoom: 1.7 * (1 + .05 * ease(clamp(S.t / S.dur))), focus: c });
-        else place(ctx, below, { x: r.x + 20, y: r.y + 14, w: r.w - 40, h: r.h - 28 }, { fit: 'contain' });
-        rrect(ctx, r.x, r.y, r.w, r.h, 0, 'rgba(8,12,18,.22)', null, 0, 1);   // a little dimmer than the plate above: the figure there is the one to read
-      }
       [note, credit].forEach((s, i) => {
         need(lines(ctx, s, SAFE.w - 44, 36, 600).length === 1, `figurePanel: "${s}" is ${Math.round(width(ctx, s, 36, 600))} px wide; one line holds ${SAFE.w - 44} px, about 45 characters (shorten it)`);
         pill(ctx, s, ZONE.cx, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee', align: 'center' });
@@ -302,14 +290,12 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
 }
 
 // ---------- columns: the frame is the axis ----------
-// Columns stand on a floor line (value 0) at FLOOR and grow upward; under the floor each one continues as a dim base
-// to the bottom edge of the frame. The floor lies inside the centred 4:5 crop of a feed and above most of the
-// platform's rows, so the top of a small column (a fifth of the largest, or less) is still seen: on the bottom edge
-// it would end under the UI. The largest column stops just under its
+// Columns stand on a floor line (value 0) right above the captions and grow upward: the whole chart stays inside the
+// safe area. The largest column stops just under its
 // label. Labels (value as shown, then the name) sit in ZONE: right above a column that reaches up there, otherwise
 // docked at the bottom of ZONE with a dotted stem down to the column. rows: [{ label, value, text, color, max }].
 // top: the y the labels may start at; grow(i): 0..1 how far column i has grown.
-export const FLOOR = Math.round(H * 1595 / 1920);   // 40 px above the lower edge of the 4:5 crop (y 285..1635)
+export const FLOOR = SAFE.y + SAFE.h - CAPTION_BAND - 12;   // right above the caption band: a chart stays inside the safe area
 // x, w: the part of ZONE the group takes (default: all of it), for two groups side by side; line: false leaves the
 // floor line to another group that already drew it.
 export function columns(ctx, S, rows, { top, color = ACCENT, grow = () => 1, x: gx = ZONE.x + 6, w: gw = ZONE.w - 12, line = true }) {
@@ -323,29 +309,12 @@ export function columns(ctx, S, rows, { top, color = ACCENT, grow = () => 1, x: 
   const lh = Math.max(...L.map(l => l.h));
   need(top + lh <= dock, 'columns: no room left for the labels (shorten the text above them)');
   const K = (F - (top + lh + 16)) / max;
-  // A column that ends behind the captions has its top hidden by the caption plate and its label docked above it.
-  // For a value far below the others (15.4 against 54.5) the frame still says so. When a column that ends above the
-  // captions is taller by less than twice that lift, the labels sit side by side and the frame shows equal values (a
-  // verifier read 36 against 55 and 58 that way): refused. The plate of a two-line caption covers about 14 px below
-  // the band's top to 32 px above its bottom.
-  const band = SAFE.y + SAFE.h - CAPTION_BAND, hid = [band + 14, band + CAPTION_BAND - 32], name = r => `"${String(r.label).replace(/\n/g, ' ')}"`;
-  rows.forEach((r, i) => {
-    const yt = F - r.value * K, lift = yt - 14 - dock;
-    if (!(yt > hid[0] && yt < hid[1])) return;
-    for (const o of rows) {
-      const gap = (o.value - r.value) * K;
-      need(!(F - o.value * K <= band && gap < 2 * lift), `columns: ${name(r)} (${L[i].val}) ends behind the captions (its top at y ${Math.round(yt)}; they cover y ${hid[0]}-${hid[1]}), with its label docked ${Math.round(lift)} px above that top, and ${name(o)} is only ${Math.round(gap)} px taller: the two would look alike. Use rowBars (its bars sit above the captions), or shorten the text above the columns until ${name(r)} ends above y ${band}`);
-    }
-  });
-  // the floor line (value 0), across the frame
-  if (line) { ctx.save(); ctx.globalAlpha = .9; ctx.fillStyle = '#ffffff'; ctx.fillRect(0, F - 1, W, 5); ctx.restore(); }
+  need(F - (top + lh + 16) >= 110, 'columns: no room left for the columns above the captions (shorten the text above them, or use rowBars)');
+  // the floor line (value 0), as wide as the safe area
+  if (line) { ctx.save(); ctx.globalAlpha = .9; ctx.fillStyle = '#ffffff'; ctx.fillRect(ZONE.x, F - 1, ZONE.w, 4); ctx.restore(); }
   rows.forEach((r, i) => {
     const g = clamp(grow(i)), x = x0 + i * (cw + gap), cx = x + cw / 2, col = r.color || (i === n - 1 ? color : '#6b7686');
     const yTop = F - r.value * K * g, a = eo(seg(g, 0, .25));
-    // the base under the floor: dim, the same for every column, so it reads as ground and not as part of the value
-    // (a verifier read a base as bright as the column as part of its height: it is kept far dimmer than the column)
-    ctx.save(); ctx.globalAlpha = .9; const bg = ctx.createLinearGradient(0, F, 0, H); bg.addColorStop(0, rgba(col, .16)); bg.addColorStop(1, rgba(col, .05));
-    ctx.fillStyle = bg; ctx.fillRect(x, F + 4, cw, H - F); ctx.restore();
     if (g > 0 && F - yTop > .5) {
       const gr = ctx.createLinearGradient(0, yTop, 0, F); gr.addColorStop(0, col); gr.addColorStop(1, rgba(col, .62));
       ctx.save(); ctx.globalAlpha = .96; ctx.fillStyle = gr; ctx.beginPath(); ctx.roundRect(x, yTop, cw, F - yTop, [Math.min(18, (F - yTop) / 2), Math.min(18, (F - yTop) / 2), 0, 0]); ctx.fill();
@@ -382,7 +351,16 @@ export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', 
       tagChip(ctx, tag);
       const pop = 1 + .07 * (1 - eo(seg(S.t, 0, .5))), a1 = eo(seg(S.t, .15, .7)), a2 = eo(seg(S.t, .45, 1.1));
       let y = ZONE.y + (tag ? 78 : 8);
-      const vs0 = 168, k = Math.min(1, (ZONE.w - 40) / (width(ctx, value, vs0, 800) + (unit ? width(ctx, ' ' + unit, vs0 * .46, 800) : 0))), vs = vs0 * k, us = vs * .46;
+      // The number is as large as the room allows: with a long qualifier and a limit under it, a smaller number leaves
+      // the columns their place above the captions.
+      const below = (() => {   // height of what follows the number: label, qualifier, limit, then about 150 px of column labels
+        let h = 22 + lines(ctx, label, ZONE.w - 40, fit(ctx, label, ZONE.w - 40, 52, 42, 800, 2), 800).length * fit(ctx, label, ZONE.w - 40, 52, 42, 800, 2) * 1.22 + 12;
+        if (qualifier) { const qs = fit(ctx, qualifier, ZONE.w - 72, 38, 36, 600, 3); h += lines(ctx, qualifier, ZONE.w - 72, qs, 600).length * qs * 1.22 + 40; }
+        if (limit && String(limit.text ?? '').trim()) h += lines(ctx, limit.text, ZONE.w - 72, 36, 700).length * 36 * 1.22 + 36;
+        return h + 150;
+      })();
+      const vs0 = [168, 140, 116, 96].find(v => y + v * .78 + below + 110 <= FLOOR) ?? 96;   // 110 px: the least a column needs
+      const k = Math.min(1, (ZONE.w - 40) / (width(ctx, value, vs0, 800) + (unit ? width(ctx, ' ' + unit, vs0 * .46, 800) : 0))), vs = vs0 * k, us = vs * .46;
       const vw = width(ctx, value, vs, 800), uw = unit ? width(ctx, ' ' + unit, us, 800) : 0, base = y + vs * .78;
       ctx.save(); ctx.translate(ZONE.cx, base); ctx.scale(pop, pop);
       txt(ctx, value, -(vw + uw) / 2, 0, { size: vs, weight: 800, color, shadow: true });
@@ -479,8 +457,7 @@ export function twoMeasures({ measures = [], heading = '', qualifier = '', tag =
 // { label, value, text, hi, color, at }; `text` is the value as shown (default String(value)), `hi` marks the paper's own
 // row, `color` gives a row its own colour (two methods under two settings: one colour per method), `at` the sentence that brings the row in (default: one after another across `sentence`). The axis is honest:
 // min > 0 prints "axis starts at <min>", log: true prints "log scale", and the direction is always printed
-// (lowerBetter); note replaces that line. footnote: the conditions. Under the captions the bars are drawn again as
-// wide shapes on the same axis, from the left edge of the frame.
+// (lowerBetter); note replaces that line. footnote: the conditions.
 export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBetter = false, note, footnote = '', tag = '', sentence = 0, color = ACCENT }) {
   need(String(heading ?? '').trim(), 'rowBars needs a heading');
   need(rows.length >= 2 && rows.length <= 6, 'rowBars needs 2-6 rows');
@@ -500,7 +477,6 @@ export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBe
       for (const s of [axis, footnote]) if (s) { need(lines(ctx, s, w, 36, 600).length <= 2, `rowBars: "${s}" needs more than 2 lines (shorten it)`); y = block(ctx, s, ZONE.cx, y, w, { size: 36, color: '#cfd8e3', align: 'center', shadow: true }) + 6; }
       const room = ZONE.y + ZONE.h - 10 - y, unit = Math.min(190, room / n), bh = Math.min(60, unit - 66);
       need(unit >= 92, 'rowBars: the rows do not fit (drop a row or shorten the heading and notes)');
-      const y2 = SAFE.y + SAFE.h + 26, u2 = (H - y2 - 20) / n;
       rows.forEach((r, i) => {
         const p = Number.isInteger(r.at) ? S.P(r.at) : seg(S.P(sentence), i * .6 / n, .4 + i * .6 / n), a = eo(seg(p, 0, .3)), g = eo(seg(p, .1, 1));
         const ry = y + i * unit, val = r.text ?? String(r.value), col = r.color || (r.hi ? color : '#6b7686'), vw = width(ctx, val, 44, 800);
@@ -509,8 +485,6 @@ export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBe
         txt(ctx, val, x + w, ry + 42, { size: 44, weight: 800, color: r.hi || r.color ? col : C.white, align: 'right', alpha: a * clamp(g * 2 - .6), shadow: true });
         rrect(ctx, x, ry + 56, w, bh, 10, 'rgba(255,255,255,.09)', null, 0, a);
         rrect(ctx, x, ry + 56, Math.max(8, w * f(r.value) * g), bh, 10, col, null, 0, a);
-        // the same row under the captions, as a shape on the same axis from the frame's left edge
-        rrect(ctx, 0, y2 + i * u2, Math.max(8, W * f(r.value) * g), u2 - 14, 0, col, null, 0, a * (r.hi ? .62 : .42));
       });
     }
   };
@@ -520,7 +494,6 @@ export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBe
 // the claims cited for the scene; labels: indexes whose y value is printed; highlight: an index drawn with a ring;
 // logX, reverseX, yMin, yMax as in lineChart; xLabel / yLabel: what the axes are (required: a curve without them
 // says nothing); footnote: the conditions. x values are printed for the first and last point and the labelled ones.
-// The area under the curve runs on below the x axis to the bottom edge of the frame as a dim base.
 // schematic: true is for a trend the paper shows only as a picture: no value is printed at all and the chart is
 // marked "schematic · not paper data".
 export function curveChart({ heading, points = [], labels = [], highlight = -1, logX = false, reverseX = false, yMin, yMax, xLabel = '', yLabel = '', footnote = '', tag = '', sentence = 0, color = ACCENT, schematic = false }) {
@@ -547,7 +520,7 @@ export function curveChart({ heading, points = [], labels = [], highlight = -1, 
       const pts = points.slice(0, kf + 1).map(q => [gx(q[0]), gy(q[1])]);
       if (kf < points.length - 1) { const u = prog - kf, q0 = points[kf], q1 = points[kf + 1]; pts.push([lerp(gx(q0[0]), gx(q1[0]), u), lerp(gy(q0[1]), gy(q1[1]), u)]); }
       // the area under the curve: down to the x axis, then on to the bottom edge as a dim base
-      if (pts.length > 1) for (const [yb, a0, a1] of [[py1, .34, .16], [H, .14, .05]]) {
+      if (pts.length > 1) for (const [yb, a0, a1] of [[py1, .34, .16]]) {
         const gr = ctx.createLinearGradient(0, py0, 0, yb); gr.addColorStop(0, rgba(color, a0)); gr.addColorStop(1, rgba(color, a1));
         ctx.save(); ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(pts[0][0], yb); pts.forEach(q => ctx.lineTo(q[0], Math.min(q[1], yb))); ctx.lineTo(pts[pts.length - 1][0], yb); ctx.closePath(); ctx.fill(); ctx.restore();
       }
@@ -569,16 +542,14 @@ export function curveChart({ heading, points = [], labels = [], highlight = -1, 
 //   'columns' rows: [{ label, value, text, color, at }]  2-4 columns standing on the bottom edge of the frame.
 //             `text` is the value as shown (default: String(value)).
 //   'steps'   steps: [{ text, sub, color, at }]           2-4 cards top to bottom with arrows (a small flow diagram);
-//             arrows: false makes them a plain stack of fact cards. Under the captions a rail of one node per step
-//             lights up with the steps; below: (ctx, S, box, shown) => {} paints that strip instead (shapes only;
-//             box = the frame under the captions, shown[i] = 0..1 how far step i is in).
+//             arrows: false makes them a plain stack of fact cards.
 //   'custom'  draw(ctx, S, { zone, frame })               the short draws its own picture on the whole frame; text
 //             must stay inside `zone` and use 36 px or more. `heading` is optional here: a hook picture that is
 //             on screen from frame 0 usually has none (zone.top is where the room under tag and heading starts).
 // `at` = the narration sentence (index in the scene) that brings a column or step in; without it they follow one
 // another across `sentence`. footnote: the conditions that go with the figure, under the heading for the whole scene.
 // stage: (ctx, S) => {} paints the backdrop instead of the default one (it must fill the frame).
-export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = ACCENT, arrows = true, stage = null, below = null }) {
+export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = ACCENT, arrows = true, stage = null }) {
   need(['columns', 'steps', 'custom'].includes(kind), `keyFigure kind "${kind}" is not columns, steps or custom`);
   need(kind === 'custom' || String(heading ?? '').trim(), 'keyFigure needs a heading');
   if (kind === 'columns') {
@@ -627,39 +598,15 @@ export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], dr
           }
           by += ch + gap;
         });
-        // Under the captions the flow goes on as shapes, so a long scene does not leave the lower frame to the backdrop:
-        // `below(ctx, S, box, shown)` paints its own picture there (no text), or the default rail of one node per step
-        // lights up as each step comes in, with a pulse running along the steps shown so far.
-        const box = { x: 0, y: SAFE.y + SAFE.h, w: W, h: H - SAFE.y - SAFE.h }, shown = steps.map((st, i) => reveal(S, i, n, st.at));
-        if (below) below(ctx, S, box, shown);
-        else {
-          const r = Math.min(76, (W - 160) / n / 2 - 34), ny = box.y + 20 + r + 8,   /* inside the 4:5 crop, right under the captions */ nx = i => W / 2 + (i - (n - 1) / 2) * Math.min(300, (W - 2 * r - 120) / Math.max(1, n - 1));
-          ctx.save(); ctx.lineCap = 'round';
-          for (let i = 0; i < n - 1; i++) {   // links: dim from the start, bright once the next step is in
-            ctx.globalAlpha = .25 + .65 * shown[i + 1]; ctx.strokeStyle = '#dfe6ee'; ctx.lineWidth = 8; ctx.setLineDash(arrows ? [] : [4, 20]);
-            ctx.beginPath(); ctx.moveTo(nx(i) + r + 14, ny); ctx.lineTo(nx(i + 1) - r - 14, ny); ctx.stroke();
-          }
-          ctx.setLineDash([]);
-          steps.forEach((st, i) => {
-            const a = shown[i], col = st.color || color, k = 1 + .05 * Math.sin(S.t * 2.2 + i * 1.3);
-            ctx.globalAlpha = .28 + .72 * a; ctx.fillStyle = tint(col, .34 + .3 * a); ctx.strokeStyle = col; ctx.lineWidth = 8;
-            ctx.beginPath(); ctx.roundRect(nx(i) - r * k, ny - r * k, 2 * r * k, 2 * r * k, 30); ctx.fill(); ctx.stroke();
-            ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(nx(i), ny, r * .3, 0, 6.2832); ctx.fill();
-          });
-          const last = shown.reduce((m, a, i) => (a > .5 ? i : m), 0);   // a pulse travels over the steps shown so far
-          if (arrows && last > 0) { const u = (S.t * .45) % 1, px = nx(0) + (nx(last) - nx(0)) * u; ctx.globalAlpha = .9 * Math.sin(u * Math.PI); ctx.fillStyle = C.white; ctx.beginPath(); ctx.arc(px, ny, 15, 0, 6.2832); ctx.fill(); }
-          ctx.restore();
-        }
       }
     }
   };
 }
 
-// Two or three cards side by side that run from under the heading to the bottom edge of the frame. Each card has its
-// text at the top (inside ZONE) and a picture below the caption band: cards: [{ title, text, color, at,
-// draw(ctx, S, box, a) }]. `draw` paints the card's picture in box = { x, y, w, h } (the part of the card under the
-// captions, down to the frame's bottom edge; a = the card's opacity); it must not draw text. footnote: conditions
-// shown under the heading for the whole scene. `at` = the sentence that brings a card in.
+// Two or three cards side by side, from under the heading down to the captions. Each card has its text at the top and
+// a picture under it: cards: [{ title, text, color, at, draw(ctx, S, box, a) }]. `draw` paints the card's picture in
+// box = { x, y, w, h } (the part of the card under its text; a = the card's opacity); it must not draw text.
+// footnote: conditions shown under the heading for the whole scene. `at` = the sentence that brings a card in.
 export function tallCards({ heading, cards = [], footnote = '', tag = '', sentence = 0, color = ACCENT }) {
   need(String(heading ?? '').trim(), 'tallCards needs a heading');
   need(cards.length >= 2 && cards.length <= 3, 'tallCards needs 2-3 cards');
@@ -679,12 +626,13 @@ export function tallCards({ heading, cards = [], footnote = '', tag = '', senten
       cards.forEach((c, i) => {
         const a = Number.isInteger(c.at) ? eo(S.P(c.at, 0, .3)) : eo(seg(S.P(sentence), .04 + i * .5 / n, .24 + i * .5 / n)), col = c.color || color;
         const x = ZONE.x + 6 + i * (cw + gap), top = y + 40 * (1 - a), tw = cw - 44;
-        rrect(ctx, x, top, cw, H - top + 40, 22, 'rgba(10,15,22,.80)', rgba(col, .9), 3, a); rrect(ctx, x, top, cw, 10, 5, col, null, 0, a);
+        const cb = ZONE.y + ZONE.h - 8;   // the cards end above the captions
+        rrect(ctx, x, top, cw, cb - top, 22, 'rgba(18,24,32,.92)', rgba(col, .9), 3, a); rrect(ctx, x, top, cw, 10, 5, col, null, 0, a);
         const ts = fit(ctx, c.title, tw, 54, 40, 800, 2);
         let ty = block(ctx, c.title, x + 22, top + 26, tw, { size: ts, weight: 800, color: col, alpha: a }) + 8;
         if (c.text) ty = block(ctx, c.text, x + 22, ty, tw, { size: 36, weight: 600, color: '#dfe6ee', alpha: a });
         need(ty <= ZONE.y + ZONE.h + 2, `tallCards: the text of card ${i} runs into the captions (shorten it)`);
-        if (c.draw && a > 0) { const by = SAFE.y + SAFE.h + 18; ctx.save(); ctx.beginPath(); ctx.rect(x, by, cw, H - by); ctx.clip(); c.draw(ctx, S, { x, y: by, w: cw, h: H - by }, a); ctx.restore(); }
+        if (c.draw && a > 0 && cb - 14 - (ty + 16) >= 80) { const b = { x: x + 14, y: ty + 16, w: cw - 28, h: cb - 14 - (ty + 16) }; ctx.save(); ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip(); c.draw(ctx, S, b, a); ctx.restore(); }
       });
     }
   };
@@ -693,7 +641,7 @@ export function tallCards({ heading, cards = [], footnote = '', tag = '', senten
 // End card: points to the full video. title: the paper's title; cta: the pointer line ("Full video on this channel");
 // lines: credits kept from the long video's end card (authors, arXiv id, license, "not affiliated with the authors",
 // narration voice, and the credit of any paper figure the short showed). It covers the frame, so it also works
-// stacked after another template in the same scene. The play mark and its rings fill the strip under the captions.
+// stacked after another template in the same scene. A small play mark sits between the title and the credits.
 export function shortEndCard({ title, cta = 'Full video on this channel', lines: credits = [], color = ACCENT, secs = 0 }) {
   need(String(title ?? '').trim() && String(cta ?? '').trim(), 'shortEndCard needs title and cta');
   return {
@@ -703,12 +651,6 @@ export function shortEndCard({ title, cta = 'Full video on this channel', lines:
       ctx.save(); ctx.globalAlpha = ea; ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H); ctx.restore();
       ambient(ctx, S.t, color, ea);
       const a1 = ea * eo(seg(S.t, t0 + .1, t0 + .6)), a2 = ea * eo(seg(S.t, t0 + .35, t0 + .9));
-      // play mark (a shape, not text) under the caption band, with rings that widen out of it
-      const bx = W / 2, by = SAFE.y + SAFE.h + (H - SAFE.y - SAFE.h) * .46, r = 150;
-      ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 6;
-      for (let i = 0; i < 4; i++) { const u = ((S.t * .32 + i / 4) % 1); ctx.globalAlpha = ea * .5 * (1 - u); ctx.beginPath(); ctx.arc(bx, by, r + u * 520, 0, 6.2832); ctx.stroke(); }
-      ctx.globalAlpha = ea; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(bx, by, r, 0, 6.2832); ctx.fill();
-      ctx.fillStyle = C.bg; ctx.beginPath(); ctx.moveTo(bx - 48, by - 74); ctx.lineTo(bx + 84, by); ctx.lineTo(bx - 48, by + 74); ctx.closePath(); ctx.fill(); ctx.restore();
       // the pointer on one line when it fits at 52 px or more, else on two
       const c1 = fit(ctx, cta, ZONE.w - 24, 70, 52, 800, 1), cs = lines(ctx, cta, ZONE.w - 24, c1, 800).length === 1 ? c1 : fit(ctx, cta, ZONE.w - 24, 70, 48, 800, 2);
       let y = block(ctx, cta, ZONE.cx, ZONE.y + 30, ZONE.w - 24, { size: cs, weight: 800, align: 'center', alpha: a1, shadow: true });
@@ -722,6 +664,13 @@ export function shortEndCard({ title, cta = 'Full video on this channel', lines:
       need(fits(ts), 'shortEndCard: title and credits do not fit (shorten the credits)');
       y = block(ctx, title, ZONE.cx, y + 34, ZONE.w - 24, { size: ts, weight: 800, color: '#dfe6ee', align: 'center', alpha: a1, shadow: true });
       const cy = ZONE.y + ZONE.h - ph - 4;
+      // a play mark (a shape, not text) in the room between the title and the credits, when there is any
+      const room = cy - y - 40;
+      if (room >= 180) {
+        const bx = ZONE.cx, by = y + 20 + room / 2, r = Math.min(96, room / 2 - 14);
+        ctx.save(); ctx.globalAlpha = a2; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(bx, by, r, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = C.bg; ctx.beginPath(); ctx.moveTo(bx - r * .32, by - r * .5); ctx.lineTo(bx + r * .56, by); ctx.lineTo(bx - r * .32, by + r * .5); ctx.closePath(); ctx.fill(); ctx.restore();
+      }
       if (cl.length) panel(ctx, ZONE.x + 4, cy, ZONE.w - 8, ph, a2);
       cl.forEach((l, i) => txt(ctx, l, ZONE.cx, cy + 14 + 36 * .82 + i * lh, { size: 36, weight: 500, color: '#cfd8e3', align: 'center', alpha: a2 }));
     }

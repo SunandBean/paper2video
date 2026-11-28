@@ -184,15 +184,10 @@ The top margin is the one Google publishes for vertical video ads. Its bottom ma
 672 px, a third of the screen; on a normal post the title, caption and audio rows take about 300-450 px, so 480 px
 is used. The platforms publish no figure for normal posts, so look at a new layout on a phone before it is posted.
 
-- **Charts use the frame as their axis.** Columns stand on a floor line (value 0) at y 1595, just inside the 4:5
-  crop, and grow upward; under the floor each column continues to the bottom edge as a dim base that carries no
-  value. So the top of a small column (201 against 763) is still seen in a feed and above the platform's rows. Only
-  the labels sit in ZONE, with a dotted stem to a column that ends below it. A column that ends behind the captions
-  (y 1222-1408) has its top hidden and its label docked above it. That still reads for a value far below the others
-  (15.4 against 54.5). When a column that ends above the captions is taller by less than twice that lift (36 against
-  55 and 58), the labels sit side by side and the frame shows equal values: the templates refuse it and say so. Such
-  values go into `rowBars`, whose bars sit above the captions.
-- **Cards run to the bottom edge.** Their text is at the top, inside ZONE; a picture fills the rest.
+- **Charts stay inside the safe area.** Columns stand on a floor line right above the captions and grow upward, with
+  their labels on top. When the text above them leaves too little room, the template says so: shorten the
+  qualifier or use `rowBars`.
+- **Cards end above the captions.** Their text is at the top; a picture drawn by the card sits under it.
 - **Figures cover the frame, and the text spreads over the whole safe area.** `figureCompare` stacks two images with
   the captions between them: the paper's name, then each image with its label on it and its point of interest inside
   SAFE, and the note and credit at the bottom of SAFE. Do not pile every label on the upper image.
@@ -304,14 +299,14 @@ short may show the paper's own result images, and should when the real model out
 
 | Template | Use |
 |---|---|
-| `figurePanel({ frames, tag, note, credit })` | One paper figure shown **whole**, as wide as the safe area, on a plate over the black background. For plots and diagrams, which are read with their axes, legend and title: use this, not `figureCompare`. `frames`: 1-3 of `{ img, label, at, marks }` shown one after another; `marks` are dashed rings around a region. The rest of the frame is black: a plot is busy enough, and anything else next to it competes with it and with the captions. (`below: true` adds a close-up of the figure under the captions, around its first mark or a frame's `close: [fx, fy]`; `below: FIG['other-panel']` shows another panel whole there. Only when the close-up is itself the point, and never aimed at the figure's own text) |
+| `figurePanel({ frames, tag, note, credit })` | One paper figure shown **whole**, as wide as the safe area, on a plate over the black background. For plots and diagrams, which are read with their axes, legend and title: use this, not `figureCompare`. `frames`: 1-3 of `{ img, label, chip, at, marks }` shown one after another; `chip: { text, bg, at }` is a small colour key beside the label ("pink = PPO"); `marks` are dashed rings around a region. Nothing else is drawn: a plot is busy enough |
 | `figureCompare({ top, bottom, tag, aside, note, credit, heading })` | Two paper images on the whole frame, one above the captions and one below (this scene moves the captions to `seam`, between the images). Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
-| `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence. Columns suit values far apart (41.7 against 7.3); for values within about twice each other use `rowBars` |
+| `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on a floor above the captions. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence. Columns suit values far apart (41.7 against 7.3); for values within about twice each other use `rowBars` |
 | `twoMeasures({ measures, heading, qualifier, limit })` | Two results with different units side by side (a speed-up and a memory saving, an accuracy and a time): each half has its number, label and 2-3 columns on its own axis, with a divider between them. The second half comes in with the scene's second sentence (`at` per measure changes that) |
-| `rowBars({ heading, rows, min, log, lowerBetter, footnote })` | A result table with 2-6 rows as horizontal bars: label and value on one line, the bar under it. The axis note is printed (`axis starts at 50`, `log scale`, the direction); the bars are drawn again under the captions on the same axis |
-| `curveChart({ heading, points, labels, highlight, xLabel, yLabel, logX, footnote })` | A curve of 2-12 points drawn point by point, with the values of chosen points printed; the area under it runs on to the bottom edge. `schematic: true` for a trend the paper only shows as a picture: no values, marked `schematic · not paper data` |
+| `rowBars({ heading, rows, min, log, lowerBetter, footnote })` | A result table with 2-6 rows as horizontal bars: label and value on one line, the bar under it. The axis note is printed (`axis starts at 50`, `log scale`, the direction) |
+| `curveChart({ heading, points, labels, highlight, xLabel, yLabel, logX, footnote })` | A curve of 2-12 points drawn point by point, with the values of chosen points printed. `schematic: true` for a trend the paper only shows as a picture: no values, marked `schematic · not paper data` |
 | `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame; `heading` is optional, so it can be a hook) |
-| `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions. |
+| `tallCards({ heading, cards, footnote })` | 2-3 cards side by side, from under the heading down to the captions: text on top, `draw(ctx, S, box, a)` paints the card's picture under its text |
 | `shortEndCard({ title, cta, lines })` | The pointer to the full video and the credits of the long video's end card |
 
 **A 3D scene of the full video** can be shown again instead of being drawn anew: `reuse3D(full.someScene(), { fov,
@@ -404,10 +399,8 @@ keyFigure({ tag, heading: 'Human raters', kind: 'columns', footnote: 'Table 2',
 
 `tallCards` cards: `{ title, text, color, at, draw }`. `title` is required; `text` is the line under it; `at` is the
 sentence that brings the card in; `draw(ctx, S, box, a)` paints the card's picture in `box = { x, y, w, h }` (the
-part under the captions, down to the bottom edge; `a` is the card's opacity) and draws no text.
-`keyFigure` with `steps` stacks 2-4 cards in ZONE; under the captions a rail of one node per step lights up as the
-steps come in. `below: (ctx, S, box, shown) => {}` paints that strip instead (shapes only, no text; `box` is the
-frame under the captions, `shown[i]` is 0..1 for step i).
+part of the card under its text; `a` is the card's opacity) and draws no text.
+`keyFigure` with `steps` stacks 2-4 cards in ZONE, above the captions.
 
 ### A scene written by hand
 
@@ -446,7 +439,7 @@ through the part a..b of sentence k's time (0 before, 1 after). Tie every reveal
 | `pill(ctx, text, x, y, { size, weight, color, bg, alpha, align })` | Text on a dark plate, readable over a picture. (x, y) is the plate's **top** left (top right with `align: 'right'`); the plate is `1.42 * size` tall; returns its width |
 | `block(ctx, text, x, y, maxW, { size, weight, lh, align, color, alpha, shadow })` | Wrapped text; y is the **top** of the first line; returns the y under the last line |
 | `lines(ctx, text, maxW, size, weight)`, `fit(ctx, text, maxW, max, min, weight, maxLines)` | The wrapped lines; the largest size at which the text fits |
-| `columns(ctx, S, rows, { top, color, grow })` | Columns standing on the bottom edge, labels docked in ZONE |
+| `columns(ctx, S, rows, { top, color, grow })` | Columns standing on a floor line above the captions, labels on top |
 | `loadFigures()`, `place(ctx, img, rect, { focus, at, zoom, alpha, fit })` | Paper figures (above): load the cited ones and draw one into `rect`. Default `fit: 'cover'`: the image is `zoom` frame widths wide (1 = 1080 px; it is enlarged further if it would not cover `rect`), clipped to `rect`; `focus: [fx, fy]` is the point of the image (fractions, default its centre) that lands on `at: [x, y]` (frame pixels, default the centre of `rect`). `fit: 'contain'`: the whole image inside `rect`, centred, nothing cut off (`zoom`, `focus`, `at` are ignored). Returns the box `{ x, y, w, h }` the image was drawn in |
 | `ZONE`, `FRAME`, `SEAM` | The text zone `{ x, y, w, h, cx }`, the whole frame, the default seam of `figureCompare` |
 | from `core.js`: `txt(ctx, s, x, y, { size, color, align, weight, alpha, shadow })` | One line of text; y is the **baseline** |

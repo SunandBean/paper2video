@@ -118,7 +118,8 @@ caption size outside the yellow box: there it reads as a broken word of the shor
 Text is readable at phone size and nothing overlaps. On the safe-area sheets (yellow box = safe area, red = covered
 by platform UI, cyan = the 4:5 feed crop) every word and every number is inside the yellow box. The background is plain black:
 nothing is put behind or beside the subject to fill the frame (no tinted or animated backdrop, no second copy of
-a figure). The part of a figure that carries the point is not hidden behind the captions. Captions are chunks of a
+a figure or a chart), and charts, cards and the end card stay inside the yellow box. Only a paper photo shown with
+`figureCompare` or a reused 3D scene covers the whole frame. The part of a figure that carries the point is not hidden behind the captions. Captions are chunks of a
 sentence: check that no chunk reads as a different claim on its own.
 
 **S6. End card and licensing.** The last sentence points to the full video and claims nothing. The end card carries
