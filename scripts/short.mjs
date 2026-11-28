@@ -138,7 +138,7 @@ function build(job, slug, pass) {
   step('3/9 length');
   const sec = timingSeconds(readJson(timingFile) || []);
   if (sec < MIN_SECONDS || sec > MAX_SECONDS) {
-    console.error(`${ref} is ${sec.toFixed(1)} s; a short is ${MIN_SECONDS}-${MAX_SECONDS} s. ${sec < MIN_SECONDS ? 'Add' : 'Cut'} about ${Math.ceil(Math.abs(sec - (sec < MIN_SECONDS ? MIN_SECONDS + 2 : MAX_SECONDS - 2)) * 2.67)} words of narration (keep to claims of the job), then run this again.`);
+    console.error(`${ref} is ${sec.toFixed(1)} s; a short is ${MIN_SECONDS}-${MAX_SECONDS} s. ${sec < MIN_SECONDS ? 'Add' : 'Cut'} about ${Math.ceil(Math.abs(sec - (sec < MIN_SECONDS ? MIN_SECONDS + 3 : MAX_SECONDS - 3)) * 2.9)} words of narration (keep to claims of the job), then run this again.`);
     return 1;
   }
   console.log(`${sec.toFixed(1)} s`);

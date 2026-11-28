@@ -60,7 +60,8 @@ function mergeAudit(audits) {
   const first = [...new Set(a.flatMap(x => x.first_frame || []))];   // only the pass that drew frame 0 has any
   const scale = {};   // per paper figure: the largest enlargement any page drew it at
   for (const x of a) for (const [id, v] of Object.entries(x.figure_scale || {})) if (!scale[id] || v.scale > scale[id].scale) scale[id] = v;
-  return { violations: [...worst.values()], smallest: small, scene_text: text, first_frame: first, figure_scale: scale, ...(fill ? { fill } : {}) };
+  const captions = a.map(x => x.captions).find(c => c && Object.keys(c).length) || {};   // the caption chunks of every sentence, as shown
+  return { violations: [...worst.values()], smallest: small, scene_text: text, first_frame: first, figure_scale: scale, captions, ...(fill ? { fill } : {}) };
 }
 if (!fs.existsSync(path.join(B, 'timing.json'))) { console.error(`missing ${B}/timing.json. Run: ./p2v tts ${job}`); process.exit(2); }
 // Refuse stale inputs: narration/timing must be newer than script.json (tts.py rewrites both).

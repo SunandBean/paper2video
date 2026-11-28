@@ -172,8 +172,15 @@ function soft(img) {
 // it: it is moved just far enough that no edge of the rect is left bare, so `focus` lands as near to `at` as that
 // allows. Only where the image is smaller than the rect does a dim blurred copy fill in.
 // Returns the placement { x, y, w, h } so marks can be put on image points.
-export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y + r.h / 2], zoom = 1, alpha = 1 } = {}) {
-  const w = W * zoom, h = w * img.height / img.width;
+export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y + r.h / 2], zoom = 1, alpha = 1, fit = 'cover' } = {}) {
+  const scaled = w => { if (img.figureId) { const m = (globalThis.__p2vScale ||= {}), k = Math.round(w / img.width * 100) / 100; if (!m[img.figureId] || k > m[img.figureId].scale) m[img.figureId] = { scale: k, stored: img.width, drawn: Math.round(w) }; } };
+  if (fit === 'contain') {   // the whole image inside r, centred, nothing cut off: a plot or a diagram is read whole
+    const k = Math.min(r.w / img.width, r.h / img.height), w = img.width * k, h = img.height * k, x = r.x + (r.w - w) / 2, y = r.y + (r.h - h) / 2;
+    if (alpha > 0) { ctx.save(); ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, x, y, w, h); ctx.restore(); scaled(w); }
+    return { x, y, w, h };
+  }
+  let w = W * zoom, h = w * img.height / img.width;
+  const grow = Math.max(1, r.w / w, r.h / h); w *= grow; h *= grow;   // a wide image in a tall rect is enlarged until it covers it
   let x = at[0] - focus[0] * w, y = at[1] - focus[1] * h;
   if (w >= r.w) x = clamp(x, r.x + r.w - w, r.x);
   if (h >= r.h) y = clamp(y, r.y + r.h - h, r.y);
@@ -183,8 +190,7 @@ export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y 
     if (x > r.x || y > r.y || x + w < r.x + r.w || y + h < r.y + r.h) { const s = soft(img), k = Math.max(r.w / s.width, r.h / s.height); ctx.drawImage(s, r.x + (r.w - s.width * k) / 2, r.y + (r.h - s.height * k) / 2, s.width * k, s.height * k); }
     ctx.drawImage(img, x, y, w, h); ctx.restore();
     if (alpha >= .99) (globalThis.__p2vCover ||= []).push({ x: r.x, y: r.y, w: r.w, h: r.h });   // engine/main.js: this rect holds a picture, however dark
-    // how far the image is enlarged (drawn width over stored width): a small panel blown up looks soft on a phone
-    if (img.figureId) { const m = (globalThis.__p2vScale ||= {}), k = Math.round(w / img.width * 100) / 100; if (!m[img.figureId] || k > m[img.figureId].scale) m[img.figureId] = { scale: k, stored: img.width, drawn: Math.round(w) }; }
+    scaled(w);   // how far the image is enlarged (drawn width over stored width): a small panel blown up looks soft on a phone
   }
   return { x, y, w, h };
 }
@@ -250,6 +256,50 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
       [note, credit].forEach((s, i) => {
         need(lines(ctx, s, SAFE.w - 44, 36, 600).length === 1, `figureCompare: "${s}" is ${Math.round(width(ctx, s, 36, 600))} px wide; one line holds ${SAFE.w - 44} px, about 45 characters (shorten it)`);
         pill(ctx, s, SAFE.x + 6, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee' });   // on screen from frame 0, like the labels
+      });
+    }
+  };
+}
+
+// One paper figure shown whole: a plot or a diagram is read as a whole (axes, legend, title), so it is not cropped to
+// cover the frame the way figureCompare crops photos. The figure sits on a plate inside ZONE, as wide as the safe
+// area, and the same figure, enlarged and dimmed, fills the frame behind it. frames: 1-3 of { img, label, at, marks }
+// shown one after another in the same place (`at` = the sentence that brings a frame in; default: its index);
+// label: what the figure is, in the paper's words; marks: [{ at: [fx, fy], rx, ry, from, delay, color }] dashed rings
+// around a region of the image (fractions of its width and height) from sentence `from` on. note and credit as in
+// figureCompare (one line each, on screen from frame 0); plate: the colour behind the figure (most plots: white).
+export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = C.cyan }) {
+  need(frames.length >= 1 && frames.length <= 3 && frames.every(f => f && f.img && String(f.label ?? '').trim()), 'figurePanel needs 1-3 frames { img, label }');
+  need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figurePanel needs note and credit (a paper figure is shown with its source, license and changes)');
+  const yLabel = SAFE.y + (tag ? 62 : 6), yNote = ZONE.y + ZONE.h - 122, area = { x: ZONE.x, y: yLabel + 68, w: ZONE.w, h: yNote - 14 - (yLabel + 68) };
+  return {
+    draw(ctx, S) {
+      const shown = frames.map((f, i) => (i === 0 ? 1 : eo(S.P(f.at ?? i, 0, .18)))), cur = shown.reduce((m, a, i) => (a > .5 ? i : m), 0);
+      // behind: a blurred, dimmed copy of the current figure over the whole frame, drifting slowly (its colours without
+      // its text: nothing to read outside the plate), with the short's backdrop added as light
+      const bg = soft(frames[cur].img), bk = Math.max(W / bg.width, H / bg.height) * (1.25 + .05 * ease(clamp(S.t / S.dur)));
+      ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bg, (W - bg.width * bk) / 2 + 30 * Math.sin(S.t * .2), (H - bg.height * bk) / 2, bg.width * bk, bg.height * bk); ctx.restore();
+      rrect(ctx, 0, 0, W, H, 0, 'rgba(8,12,18,.45)', null, 0, 1);
+      (globalThis.__p2vCover ||= []).push(FRAME);   // the frame holds a picture, dark as it is
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ambient(ctx, S.t, color, .5); ctx.restore();
+      tagChip(ctx, tag);
+      frames.forEach((f, i) => {
+        const a = i < frames.length - 1 ? shown[i] * (1 - shown[i + 1]) : shown[i]; if (a <= 0) return;
+        need(width(ctx, f.label, 40, 800) + 36 <= ZONE.w, `figurePanel: the label "${f.label}" does not fit its row (shorten it)`);
+        pill(ctx, f.label, SAFE.x + 6, yLabel, { size: 40, weight: 800, alpha: a });
+        const k = Math.min((area.w - 28) / f.img.width, (area.h - 28) / f.img.height), bw = f.img.width * k + 28, bh = f.img.height * k + 28, bx = area.x + (area.w - bw) / 2, by = area.y + (area.h - bh) / 2;
+        rrect(ctx, bx, by, bw, bh, 18, plate, null, 0, a);
+        const box = place(ctx, f.img, { x: bx + 14, y: by + 14, w: bw - 28, h: bh - 28 }, { fit: 'contain', alpha: a });
+        for (const m of f.marks || []) {
+          const d = m.delay ?? 0, ma = a * eo(S.P(m.from ?? 0, d, d + .2)); if (ma <= 0) continue;
+          ctx.save(); ctx.globalAlpha = ma; ctx.strokeStyle = m.color || '#111111'; ctx.lineWidth = 7; ctx.setLineDash([22, 14]); ctx.lineDashOffset = -S.t * 40;
+          ctx.beginPath(); ctx.ellipse(box.x + m.at[0] * box.w, box.y + m.at[1] * box.h, m.rx * box.w * (1.2 - .2 * ma), m.ry * box.h * (1.2 - .2 * ma), 0, 0, 6.2832); ctx.stroke(); ctx.restore();
+        }
+      });
+      [note, credit].forEach((s, i) => {
+        need(lines(ctx, s, SAFE.w - 44, 36, 600).length === 1, `figurePanel: "${s}" is ${Math.round(width(ctx, s, 36, 600))} px wide; one line holds ${SAFE.w - 44} px, about 45 characters (shorten it)`);
+        pill(ctx, s, SAFE.x + 6, yNote + i * 56, { size: 36, weight: 600, color: '#dfe6ee' });
       });
     }
   };
@@ -416,8 +466,8 @@ export function twoMeasures({ measures = [], heading = '', qualifier = '', tag =
 
 // Horizontal bars for a table of results with more rows than columns can hold (the full video's hBars, laid out for
 // a phone): each row has its label and value on one line and its bar under it, across ZONE. rows: 2-6 of
-// { label, value, text, hi, at }; `text` is the value as shown (default String(value)), `hi` marks the paper's own
-// row, `at` the sentence that brings the row in (default: one after another across `sentence`). The axis is honest:
+// { label, value, text, hi, color, at }; `text` is the value as shown (default String(value)), `hi` marks the paper's own
+// row, `color` gives a row its own colour (two methods under two settings: one colour per method), `at` the sentence that brings the row in (default: one after another across `sentence`). The axis is honest:
 // min > 0 prints "axis starts at <min>", log: true prints "log scale", and the direction is always printed
 // (lowerBetter); note replaces that line. footnote: the conditions. Under the captions the bars are drawn again as
 // wide shapes on the same axis, from the left edge of the frame.
@@ -443,10 +493,10 @@ export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBe
       const y2 = SAFE.y + SAFE.h + 26, u2 = (H - y2 - 20) / n;
       rows.forEach((r, i) => {
         const p = Number.isInteger(r.at) ? S.P(r.at) : seg(S.P(sentence), i * .6 / n, .4 + i * .6 / n), a = eo(seg(p, 0, .3)), g = eo(seg(p, .1, 1));
-        const ry = y + i * unit, val = r.text ?? String(r.value), col = r.hi ? (r.color || color) : '#6b7686', vw = width(ctx, val, 44, 800);
+        const ry = y + i * unit, val = r.text ?? String(r.value), col = r.color || (r.hi ? color : '#6b7686'), vw = width(ctx, val, 44, 800);
         need(width(ctx, r.label, 40, r.hi ? 800 : 700) + 24 + vw <= w, `rowBars: "${r.label}" and "${val}" do not fit on one line (shorten the label)`);
         txt(ctx, r.label, x, ry + 40, { size: 40, weight: r.hi ? 800 : 700, color: r.hi ? C.white : '#dfe6ee', alpha: a, shadow: true });
-        txt(ctx, val, x + w, ry + 42, { size: 44, weight: 800, color: r.hi ? col : C.white, align: 'right', alpha: a * clamp(g * 2 - .6), shadow: true });
+        txt(ctx, val, x + w, ry + 42, { size: 44, weight: 800, color: r.hi || r.color ? col : C.white, align: 'right', alpha: a * clamp(g * 2 - .6), shadow: true });
         rrect(ctx, x, ry + 56, w, bh, 10, 'rgba(255,255,255,.09)', null, 0, a);
         rrect(ctx, x, ry + 56, Math.max(8, w * f(r.value) * g), bh, 10, col, null, 0, a);
         // the same row under the captions, as a shape on the same axis from the frame's left edge

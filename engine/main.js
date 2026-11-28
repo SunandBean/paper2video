@@ -76,7 +76,8 @@ function measureFill(T) {
   for (const [k, v] of [['top', share(0, SAFE.y)], ['bottom', share(SAFE.y + SAFE.h, H)]]) if (v < FILL[k].min) FILL[k] = { min: Math.round(v * 1000) / 1000, at: Math.round(T * 100) / 100 };
 }
 // null for a landscape job, so its onscreen.json keeps exactly the keys it always had.
-window.textAudit = () => (PORTRAIT ? { violations: [...UNSAFE.values()], smallest: SMALLEST, scene_text: Object.fromEntries([...BYSCENE].map(([k, v]) => [k, [...v]])), first_frame: [...FIRST], fill: FILL, figure_scale: globalThis.__p2vScale || {} } : null);
+window.textAudit = () => (PORTRAIT ? { violations: [...UNSAFE.values()], smallest: SMALLEST, scene_text: Object.fromEntries([...BYSCENE].map(([k, v]) => [k, [...v]])), first_frame: [...FIRST], fill: FILL, figure_scale: globalThis.__p2vScale || {},
+  captions: Object.fromEntries(TIMING.flatMap(s => s.sents.map((x, k) => [`${s.id}.${k}`, chunkBounds(x).map(c => c.lines.join(' '))]))) } : null);
 
 const out = document.getElementById('out'); out.width = W; out.height = H;
 // index.html styles the canvas for 16:9; any other format sets its own shape (display only, capture uses the canvas pixels).
@@ -137,6 +138,13 @@ function captionChunks(sub) {
   for (const w of words) { total += weight(w) + 1; cum.push(total); }
   // Fewest chunks that each fit in two lines, cut into parts of about equal length. A cut right after punctuation wins
   // over a slightly better balanced one, and words (so numbers like 59.2) are never split.
+  // The writer can force a break with " | " in the subtitle (it is not shown): each part is then cut on its own.
+  if (sub.includes('|')) {
+    const texts = sub.split('|').map(p => p.trim()).filter(Boolean).flatMap(p => captionChunks(p).map(c => c.lines.join(' ')));
+    const sum = texts.reduce((a, s) => a + weight(s), 0) || 1; let acc = 0;
+    const out = texts.map(s => { const a = acc / sum; acc += weight(s); return { lines: fit(s), a, b: acc / sum }; });
+    CHUNKS.set(sub, out); return out;
+  }
   let texts = [sub];
   for (let k = Math.ceil(fit(sub).length / CAP.lines); k > 1; k++) {
     if (k > words.length) { const ls = fit(sub); texts = []; for (let i = 0; i < ls.length; i += CAP.lines) texts.push(ls.slice(i, i + CAP.lines).join(' ')); break; }

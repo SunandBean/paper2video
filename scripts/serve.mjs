@@ -50,7 +50,7 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
           const d = JSON.parse(body.toString('utf8'));
           fs.mkdirSync(B, { recursive: true });
           fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: d.mode, at: new Date().toISOString(), items: d.items, ...(d.violations ? { violations: d.violations, smallest: d.smallest ?? null } : {}),
-            ...(d.scene_text ? { scene_text: d.scene_text } : {}), ...(d.first_frame ? { first_frame: d.first_frame } : {}), ...(d.figure_scale ? { figure_scale: d.figure_scale } : {}), ...(d.fill ? { fill: d.fill } : {}) }, null, 1));
+            ...(d.scene_text ? { scene_text: d.scene_text } : {}), ...(d.first_frame ? { first_frame: d.first_frame } : {}), ...(d.figure_scale ? { figure_scale: d.figure_scale } : {}), ...(d.captions ? { captions: d.captions } : {}), ...(d.fill ? { fill: d.fill } : {}) }, null, 1));
         } else if (kind === 'fail') {
           status[job] = { ...(status[job] || {}), state: 'error', error: body.toString('utf8').slice(0, 4000) };
           console.error(`[error] ${job}: ${status[job].error}`);

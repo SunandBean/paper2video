@@ -31,7 +31,7 @@ did not already source. A short is also a job with the id `<id>/shorts/<slug>`: 
 | 4 | Skeleton | `p2v short <id> <slug>` creates `script.json` and `scenes.js` from `templates/short/` (exit 4) |
 | 5 | Write | The script and the scenes (rules below). For a paper figure of the angle being built: extract it (`p2v figures <id> --page N --object K`), register it in `figures.json` and do its third-party check (rules 1, 2 and 8 below). Angles that are not built need none of this |
 | 6 | Build | `p2v short <id> <slug>`: check, narration, length 45-60 s, preview, check again. Every run measures the frames again (it never reuses the last preview's numbers). It stops with exit 5 and writes `build/VERIFY_brief.md` and `build/CREDITS.md` (what a description has to credit, and what is not cleared) |
-| 7 | Look | Every `build/preview_*.jpg` and `preview_safe_*.jpg`: nothing overlaps, text reads, text inside the yellow box, the frame full outside it |
+| 7 | Look | Every `build/preview_*.jpg` and `preview_safe_*.jpg`: nothing overlaps, text reads, text inside the yellow box, the frame full outside it. For one exact moment at full size (does a mark touch a label?): `p2v frames <id>/shorts/<slug> --at 16.8 --exact` (works before the render) |
 | 8 | Verify | A fresh-context verifier follows `build/VERIFY_brief.md` and the Shorts section of `references/verification.md`, and writes `VERIFY.md`. Fix, build again, and send it back to the same verifier, which appends a round to `VERIFY.md`; at most 3 rounds |
 | 9 | Render | `p2v short <id> <slug>` once more: renders, checks the MP4 (1080x1920, 30 fps, h264 + aac, 45-60 s), checks the text and the fill of the frames, then links the video into the videos folder and refreshes `build/CREDITS.md`. Look at `contact.jpg` and `contact_safe.jpg` (their first tile is frame 0, the frame a feed shows): no large empty area |
 
@@ -67,7 +67,8 @@ paper figure with third-party content comes out `open`, for the user to settle.
 ```
 
 - **6-9 sentences, 45-60 s.** Narration runs at about 3 words a second plus about 6 s of pauses, so 115-155 words
-  is the range to start from. That is a rough guide (spelled-out numbers read slower): write the script, run the
+  is the range to start from. That is a rough guide (spelled-out numbers and letters such as "D P O" read slower,
+  and five shorts came out within 6% of the estimate): aim the estimate at 50-56 s, write the script, run the
   build, which measures the real length after TTS in a few seconds, then trim or add. Do not cut sentences to an
   estimate. The last scene holds 2.5 s after its sentence, so the end card stays about 5 s; `"end_hold": 4` in
   `short` (1.5 to 5 seconds) changes that hold when the credits need longer to read or the length needs trimming.
@@ -92,6 +93,11 @@ paper figure with third-party content comes out `open`, for the user to settle.
   measures; `payoff_claims` are the claims behind it. Say it against the baseline the paper itself compares with,
   not only against the weakest row of a table. Every number in that sentence must come from a payoff claim: the
   baseline's value and a condition with a number ("sixteen-second videos") too, so list their claims as well.
+- **Captions.** A subtitle that needs more than two lines of 64 px is shown in parts, cut where they come out
+  about equal, preferably after punctuation. The build lists the parts of every such sentence in
+  `build/VERIFY_brief.md` ("Caption chunks") and in `onscreen.json` (`captions`). A part must not read as a
+  different claim on its own ("DPO drops the separate reward"): reword, or force the break with ` | ` in the
+  subtitle (`"DPO drops | the separate reward model"`); the mark is not shown.
 - **Every sentence but the last cites at least one claim or figure** in `short.claims` / `short.figures`
   (`<scene id>.<index>` → ids). A number above 10 must come from a claim cited for that same sentence.
 - **No new numbers and no new claims.** Do not compute a ratio or a difference unless the job has a `derived` claim
@@ -186,8 +192,9 @@ short may show the paper's own result images, and should when the real model out
    cites are harmless (the `inputs:` hash covers only the cited ones) and may be deleted. Crop, zoom and motion
    happen on screen.
    **A figure the PDF draws as vector graphics** (a plot, a diagram) has no image object: take the region of the
-   page instead. `p2v figures <id> --page N --render` writes the page at 1 pixel per point
-   (`paper/figures/pNN_page72.png`); read the figure's corner and size off it, then
+   page instead. `p2v figures <id> --page N --render` writes the page with a grid every 50 points,
+   labelled in points (`paper/figures/pNN_page.png`, a working file to delete afterwards); read the figure's left
+   edge, top edge, width and height off it, then
    `p2v figures <id> --page N --rect X,Y,W,H` renders that region at 300 dpi to `pNN_rect_X_Y_W_H.png`. Leave the
    caption and the neighbouring text outside the rect. This needs `pdftoppm` (poppler). The entry in
    `figures.json` then has `"rect": [X, Y, W, H]`, `"dpi": 300` and `"poppler": "<version>"` instead of `"object"`;
@@ -262,13 +269,14 @@ short may show the paper's own result images, and should when the real model out
 
 | Template | Use |
 |---|---|
+| `figurePanel({ frames, tag, note, credit })` | One paper figure shown **whole**, as wide as the safe area, on a plate; the same figure, enlarged and dimmed, fills the frame behind it. For plots and diagrams, which are read with their axes, legend and title: use this, not `figureCompare`. `frames`: 1-3 of `{ img, label, at, marks }` shown one after another; `marks` are dashed rings around a region |
 | `figureCompare({ top, bottom, tag, aside, note, credit, heading })` | Two paper images on the whole frame, one above the captions and one below (this scene moves the captions to `seam`, between the images). Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
 | `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence |
 | `twoMeasures({ measures, heading, qualifier, limit })` | Two results with different units side by side (a speed-up and a memory saving, an accuracy and a time): each half has its number, label and 2-3 columns on its own axis, with a divider between them. The second half comes in with the scene's second sentence (`at` per measure changes that) |
 | `rowBars({ heading, rows, min, log, lowerBetter, footnote })` | A result table with 2-6 rows as horizontal bars: label and value on one line, the bar under it. The axis note is printed (`axis starts at 50`, `log scale`, the direction); the bars are drawn again under the captions on the same axis |
 | `curveChart({ heading, points, labels, highlight, xLabel, yLabel, logX, footnote })` | A curve of 2-12 points drawn point by point, with the values of chosen points printed; the area under it runs on to the bottom edge. `schematic: true` for a trend the paper only shows as a picture: no values, marked `schematic · not paper data` |
 | `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame; `heading` is optional, so it can be a hook) |
-| `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions |
+| `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions. The card itself is a dark panel and counts as empty for the fill check: `draw` has to fill most of its box |
 | `shortEndCard({ title, cta, lines })` | The pointer to the full video and the credits of the long video's end card |
 
 **A 3D scene of the full video** can be shown again instead of being drawn anew: `reuse3D(full.someScene(), { fov,
@@ -324,7 +332,41 @@ export const hook = () => figureCompare({
 
 An image always covers its half of the frame: `focus`, `at` and `zoom` choose which part is seen, and a position
 that would leave a gap is moved back to the edge. To show a darker or lower part of an image, move `focus` down
-(`[.5, .8]`) instead of choosing another panel.
+(`[.5, .8]`) instead of choosing another panel. That cropping suits photos and renders. **A plot or a diagram is
+shown whole**, with `figurePanel`:
+
+```js
+export const hook = () => figurePanel({
+  tag: 'DPO · arXiv 2305.18290',
+  frames: [
+    { img: FIG['tldr-temp'], label: 'Summaries: win rate',          // the first frame is there from frame 0
+      marks: [{ at: [.78, .62], rx: .14, ry: .2, from: 1 }] },       // a dashed ring: centre and radii in fractions of the image, from sentence 1 on
+    { img: FIG['imdb-frontier'], label: 'Sentiment: reward vs KL', at: 2 }   // replaces the first one with sentence 2
+  ],
+  note: 'paper Fig. 2 · panels separated',                           // "selected": false in figures.json: a whole plot is not a selected example
+  credit: 'R. Rafailov et al., arXiv 2305.18290 · CC BY 4.0'
+});
+```
+
+The chart templates, each with every row shape it takes (all of them also take `tag`, the paper's chip, and
+`sentence`, the sentence that starts the reveal):
+
+```js
+payoffCard({ tag, value: '15.4', unit: 's', label: 'per image, this method', qualifier: 'Table 3 · one H100',
+  rows: [{ label: 'Baseline', value: 54.5, text: '54.5 s' }, { label: 'Ours', value: 15.4, text: '15.4 s', color: C.cyan }],   // 2-4; the last row takes the scene colour
+  race: true, limit: { text: 'needs a trained value head', at: 1 } });
+twoMeasures({ tag, heading: 'Faster and smaller', qualifier: 'GPT-2 medium, A100',
+  measures: [{ value: '7.3', unit: 'ms', label: 'runtime, lower is better', rows: [{ label: 'Standard', value: 41.7 }, { label: 'Ours', value: 7.3 }] },
+             { value: '4.4', unit: 'GB', label: 'memory traffic', rows: [{ label: 'Standard', value: 40.3 }, { label: 'Ours', value: 4.4 }], at: 1 }] });
+rowBars({ tag, heading: 'Win rate on news articles', min: 0, lowerBetter: false, footnote: 'Table 1 · GPT-4 judge',
+  rows: [{ label: 'DPO · temp 0', value: 0.36, hi: true }, { label: 'PPO · temp 0', value: 0.26, color: C.pink },   // 2-6; hi = the paper's own row; color = a row's own colour
+         { label: 'DPO · temp 0.25', value: 0.31, hi: true, at: 1 }, { label: 'PPO · temp 0.25', value: 0.23, color: C.pink, at: 1 }] });
+curveChart({ tag, heading: 'Accuracy by training steps', xLabel: 'steps (thousands)', yLabel: 'top-1 accuracy, %',
+  points: [[1, 41.5], [2, 52.3], [4, 57.4], [8, 59.2], [16, 60.9]],   // 2-12 [x, y] pairs, every value from a cited claim
+  logX: true, labels: [0], highlight: 4 });                           // print y at index 0; ring and print index 4
+keyFigure({ tag, heading: 'Human raters', kind: 'columns', footnote: 'Table 2',
+  rows: [{ label: 'GPT-4 (S)', value: 47 }, { label: 'GPT-4 (C)', value: 54 }, { label: 'Human', value: 58, at: 1 }] });   // 2-4 columns
+```
 
 `tallCards` cards: `{ title, text, color, at, draw }`. `title` is required; `text` is the line under it; `at` is the
 sentence that brings the card in; `draw(ctx, S, box, a)` paints the card's picture in `box = { x, y, w, h }` (the
@@ -371,7 +413,7 @@ through the part a..b of sentence k's time (0 before, 1 after). Tie every reveal
 | `block(ctx, text, x, y, maxW, { size, weight, lh, align, color, alpha, shadow })` | Wrapped text; y is the **top** of the first line; returns the y under the last line |
 | `lines(ctx, text, maxW, size, weight)`, `fit(ctx, text, maxW, max, min, weight, maxLines)` | The wrapped lines; the largest size at which the text fits |
 | `columns(ctx, S, rows, { top, color, grow })` | Columns standing on the bottom edge, labels docked in ZONE |
-| `loadFigures()`, `place(ctx, img, rect, { focus, at, zoom, alpha })` | Paper figures (above): load the cited ones; draw one so that it covers `rect` |
+| `loadFigures()`, `place(ctx, img, rect, { focus, at, zoom, alpha, fit })` | Paper figures (above): load the cited ones and draw one into `rect`. Default `fit: 'cover'`: the image is `zoom` frame widths wide (1 = 1080 px; it is enlarged further if it would not cover `rect`), clipped to `rect`; `focus: [fx, fy]` is the point of the image (fractions, default its centre) that lands on `at: [x, y]` (frame pixels, default the centre of `rect`). `fit: 'contain'`: the whole image inside `rect`, centred, nothing cut off (`zoom`, `focus`, `at` are ignored). Returns the box `{ x, y, w, h }` the image was drawn in |
 | `ZONE`, `FRAME`, `SEAM` | The text zone `{ x, y, w, h, cx }`, the whole frame, the default seam of `figureCompare` |
 | from `core.js`: `txt(ctx, s, x, y, { size, color, align, weight, alpha, shadow })` | One line of text; y is the **baseline** |
 | from `core.js`: `rrect(ctx, x, y, w, h, r, fill, stroke, lw, alpha)`, `panel(ctx, x, y, w, h, alpha, border)`, `arrow(ctx, x1, y1, x2, y2, color, lw, prog, alpha, head)` | Shapes: rounded box, dark card, arrow drawn up to `prog` |

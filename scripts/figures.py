@@ -9,8 +9,8 @@
                                                write the images of page N (or only objects K) to
                                                <job>/paper/figures/pNN_obj<object>.jpg|png and print the paths
 
-    ./p2v figures <job> --page N --render      write the whole page at 72 dpi (1 pixel = 1 point) to
-                                               <job>/paper/figures/pNN_page72.png, to read a region's position off it
+    ./p2v figures <job> --page N --render      write the whole page with a grid every 50 points (2 pixels per point) to
+                                               <job>/paper/figures/pNN_page.png, to read a region's position off it
     ./p2v figures <job> --page N --rect X,Y,W,H [--dpi D]
                                                a figure the PDF draws as vector graphics (a plot, a diagram): render
                                                that region of page N (points, from the top-left corner; D = 300 dpi by
@@ -180,6 +180,44 @@ def rect_bytes(pdf, page, rect, dpi=300):
         if r.returncode or not os.path.isfile(out): return None, f'pdftoppm failed: {(r.stderr or "").strip()[:200]}'
         with open(out, 'rb') as f: return f.read(), ver
 
+DIGITS = {'0': '111101101101111', '1': '010110010010111', '2': '111001111100111', '3': '111001111001111', '4': '101101111001001',
+          '5': '111100111001111', '6': '111100111101111', '7': '111001001001001', '8': '111101111101111', '9': '111101111001111'}
+def page_grid(pdf, page, step=50, scale=2):
+    """(PNG bytes, reason): the whole page at `scale` pixels per point with a grid every `step` points, each line
+    labelled with its coordinate in points at the top and left edges: a region's X,Y,W,H can be read off it."""
+    exe, _ = poppler()
+    if not exe: return None, 'pdftoppm (poppler) is not installed'
+    with tempfile.TemporaryDirectory() as tmp:
+        try: r = subprocess.run([exe, '-f', str(page), '-l', str(page), '-r', str(72 * scale), '-singlefile', pdf, os.path.join(tmp, 'p')], capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.SubprocessError) as e: return None, f'pdftoppm failed: {e}'
+        out = os.path.join(tmp, 'p.ppm')
+        if r.returncode or not os.path.isfile(out): return None, f'pdftoppm failed: {(r.stderr or "").strip()[:200]}'
+        with open(out, 'rb') as f: raw = f.read()
+    m = re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s', raw)
+    if not m: return None, 'pdftoppm did not write a P6 image'
+    w, h = int(m.group(1)), int(m.group(2)); px = bytearray(raw[m.end():m.end() + w * h * 3])
+    def dot(x, y, c):
+        if 0 <= x < w and 0 <= y < h: px[(y * w + x) * 3:(y * w + x) * 3 + 3] = c
+    def label(n, x, y):   # the number n in a 3x5 pixel font, three times enlarged, on a white box
+        s = str(n); bw = len(s) * 12 + 3
+        for yy in range(y - 2, y + 18):
+            for xx in range(x - 2, x + bw): dot(xx, yy, b'\xff\xff\xff')
+        for k, ch in enumerate(s):
+            for i, bit in enumerate(DIGITS[ch]):
+                if bit == '1':
+                    for dy in range(3):
+                        for dx in range(3): dot(x + k * 12 + (i % 3) * 3 + dx, y + (i // 3) * 3 + dy, b'\xd0\x00\x70')
+    line = b'\xff\x40\xa0'
+    for gx in range(step, w // scale + 1, step):
+        for y in range(h):
+            if y % 4 < 2: dot(gx * scale, y, line)
+    for gy in range(step, h // scale + 1, step):
+        for x in range(w):
+            if x % 4 < 2: dot(x, gy * scale, line)
+    for gx in range(step, w // scale + 1, step): label(gx, gx * scale + 4, 4)
+    for gy in range(step, h // scale + 1, step): label(gy, 4, gy * scale + 4)
+    return png(w, h, 3, bytes(px)), ''
+
 def rect_name(page, rect):
     return f'p{page:02d}_rect_' + '_'.join(str(int(round(float(v)))) for v in rect) + '.png'
 
@@ -221,22 +259,32 @@ def main():
                 where = '  at x {:.0f} y {:.0f}, {:.0f}x{:.0f} pt'.format(*at[num]) if num in at else ''
                 print(f'page {p:3d}  object {num:6d}  {describe(o)}{where}' + ('' if ext in ('jpg', 'png') else f'  ({ext})'))
         print(f'{total} images on {n} pages, in reading order per page (x, y from the top-left corner of the page).\n'
+              f'Plots and diagrams drawn as vector graphics are not images and are not listed: p2v figures {job} --page N --render, then --rect X,Y,W,H\n'
               f'Extract a page with: p2v figures {job} --page N   or single images with: p2v figures {job} --page N --object K[,K..]')
         return 0
     if not 1 <= page <= n: sys.exit(f'p2v figures: page {page} is outside 1-{n}')
     out = os.path.join(J, 'paper', 'figures'); wrote = 0
     if whole or rect is not None:
         box = reader.pages[page - 1].mediabox; pw, ph = float(box.width), float(box.height)
-        if whole: rect, dpi = [0, 0, pw, ph], 72
-        elif rect[0] < 0 or rect[1] < 0 or rect[0] + rect[2] > pw + .5 or rect[1] + rect[3] > ph + .5: sys.exit(f'p2v figures: rect {rect} is outside page {page} ({pw:.0f}x{ph:.0f} pt)')
+        if whole:
+            data, why = page_grid(pdf, page)
+            if data is None: sys.exit(f'p2v figures: {why} (macOS: brew install poppler; Debian/Ubuntu: apt install poppler-utils)')
+            os.makedirs(out, exist_ok=True)
+            f = os.path.join(out, f'p{page:02d}_page.png')
+            with open(f, 'wb') as fh: fh.write(data)
+            print(f)
+            print(f'page {page} is {pw:.0f}x{ph:.0f} pt. The picture has 2 pixels per point and a grid every 50 pt, labelled in points from the top-left corner:\n'
+                  f'read the figure\'s left edge X, top edge Y, width W and height H off it (leave the caption out), then\n  p2v figures {job} --page {page} --rect X,Y,W,H\n'
+                  'and look at the result: move the rect until nothing of the figure is cut off and nothing else is in it. The page picture is only a working file; delete it afterwards.')
+            return 0
+        if rect[0] < 0 or rect[1] < 0 or rect[0] + rect[2] > pw + .5 or rect[1] + rect[3] > ph + .5: sys.exit(f'p2v figures: rect {rect} is outside page {page} ({pw:.0f}x{ph:.0f} pt)')
         data, ver = rect_bytes(pdf, page, rect, dpi)
         if data is None: sys.exit(f'p2v figures: {ver} (macOS: brew install poppler; Debian/Ubuntu: apt install poppler-utils)')
         os.makedirs(out, exist_ok=True)
-        f = os.path.join(out, f'p{page:02d}_page72.png' if whole else rect_name(page, rect))
+        f = os.path.join(out, rect_name(page, rect))
         with open(f, 'wb') as fh: fh.write(data)
         print(f)
-        if whole: print(f'page {page} is {pw:.0f}x{ph:.0f} pt and this picture has 1 pixel per point: read the figure\'s corner and size off it, then\n  p2v figures {job} --page {page} --rect X,Y,W,H')
-        else: print(f'Look at it, then register it in {os.path.join(J, "figures.json")} with "page": {page}, "rect": {json.dumps([round(v, 1) for v in rect])}, "dpi": {dpi} '
+        print(f'Look at it, then register it in {os.path.join(J, "figures.json")} with "page": {page}, "rect": {json.dumps([round(v, 1) for v in rect])}, "dpi": {dpi} '
                     f'(no "object"), and "poppler": "{ver}" (the version that rendered it).')
         return 0
     found = page_images(reader, page)

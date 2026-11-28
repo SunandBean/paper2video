@@ -615,7 +615,19 @@ class Shorts(unittest.TestCase):
         self.assertIn("figures.json entry needs ['rect']", run({**entry, 'rect': ''})[1] + run({k: v for k, v in entry.items() if k != 'rect'})[1] or '')
         self.assertNotEqual(self.run_py('figures.py', 'p1', '--page', '1', '--rect', '50,50,100,100')[0], 0)   # outside the page
         code, out = self.run_py('figures.py', 'p1', '--page', '1', '--render')
-        self.assertEqual(code, 0, out); self.assertTrue(os.path.isfile(os.path.join(self.base, 'p1', 'paper', 'figures', 'p01_page72.png')))
+        self.assertEqual(code, 0, out); self.assertTrue(os.path.isfile(os.path.join(self.base, 'p1', 'paper', 'figures', 'p01_page.png'))); self.assertIn('a grid every 50 pt', out)
+
+    def test_credits_caption_marks_and_letters(self):
+        import check_short
+        add_figures(self.base, 'p1', figs=[{**FIG, 'selected': False, 'changes': 'panels separated'}])
+        self.fig_short(js="export const end = 'shortEndCard';\nconst img = 'p01_obj5.jpg';\n")
+        code, out = self.run_py('check_short.py', '--credits', 'p1/shorts/accuracy')
+        with open(out.strip(), encoding='utf-8') as f: credits = f.read()
+        self.assertIn('Paper figures shown: Fig. 11 (panels separated), from the paper under CC BY 4.0.', credits)   # a whole plot is not a "selected example"
+        script = {'scenes': [{'id': 'a', 's': [['DPO drops | the separate reward model.', 'D P O drops the separate reward model.']]}]}
+        self.assertEqual(check_short.sentences(script)[0][1], 'DPO drops the separate reward model.')   # the forced caption break is not part of the sentence
+        plain = {'scenes': [{'id': 'a', 's': [['', 'Deepo drops the separate reward model.']]}]}
+        self.assertAlmostEqual(check_short.estimate_seconds(script) - check_short.estimate_seconds(plain), (2 + 3 * check_short.LETTER_WEIGHT) / check_short.WORDS_PER_SECOND)
 
     def test_two_shorts_do_not_open_on_the_same_figure(self):
         add_figures(self.base, 'p1')

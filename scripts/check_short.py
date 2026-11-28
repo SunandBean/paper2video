@@ -62,7 +62,8 @@ MIN_SECONDS, MAX_SECONDS = 45.0, 60.0
 KO_CHARS_PER_SECOND = 6.4 # Supertonic Korean at speed 1.0: characters without spaces, measured on the Korean fixtures (a small sample)
 # What the last sentence must contain, by language: the pointer to the full video. Other languages are left to the verifier.
 POINTER = {'en': ('full video',), 'ko': ('전체 영상', '풀영상', '풀 영상', '본편')}
-WORDS_PER_SECOND = 2.95   # Kokoro at speed 1.0 on short scripts: four shorts estimated at 2.67 (the long videos' rate) came out 5-12% shorter
+LETTER_WEIGHT = 0.5       # a letter read on its own ("D P O", "G P T four") takes about half a word longer than a word
+WORDS_PER_SECOND = 2.98   # Kokoro at speed 1.0 on short scripts: four shorts estimated at 2.67 (the long videos' rate) came out 5-12% shorter
 MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on the picture, it does not explain
 MIN_HOOK_DETAIL = 0.2     # share of frame 0 with clear local contrast: hook pictures measured 0.27-0.61, a backdrop with a few labels 0.08-0.12
 MAX_FIRST_WORDS = 30      # words drawn in frame 0: more than this and the still of a feed is a page of text, not a picture
@@ -91,7 +92,8 @@ def verify_overall(path):
 
 def sentences(script):
     """[(key, subtitle, tts text)] in script order; key = '<scene id>.<index>'."""
-    return [(f"{s['id']}.{k}", pair[0], pair[1]) for s in script.get('scenes', []) for k, pair in enumerate(s.get('s', []))]
+    # " | " in a subtitle forces a caption break in a portrait job (engine/main.js); it is not part of the sentence
+    return [(f"{s['id']}.{k}", re.sub(r'\s*\|\s*', ' ', pair[0]).strip(), pair[1]) for s in script.get('scenes', []) for k, pair in enumerate(s.get('s', []))]
 
 def said_numbers(sub, tts):
     return set(nums(sub)) | set(nums(tts)) | set(spoken_numbers(tts))
@@ -112,7 +114,8 @@ def estimate_seconds(script):
     """Length of a portrait short before the TTS has run: words at the measured rate plus the silences tts.py adds."""
     sc = script.get('scenes', [])
     words = sum(len(pair[1].split()) for s in sc for pair in s.get('s', []))
-    speech = words / WORDS_PER_SECOND
+    letters = sum(len(re.findall(r'(?<![A-Za-z])[A-Z](?![A-Za-z])', pair[1])) for s in sc for pair in s.get('s', []))
+    speech = (words + LETTER_WEIGHT * letters) / WORDS_PER_SECOND
     if (script.get('lang') or 'en').lower() == 'ko':   # Korean is counted in characters: its words are too uneven in length
         speech = sum(len(re.sub(r'\s', '', pair[1])) for s in sc for pair in s.get('s', [])) / KO_CHARS_PER_SECOND
     gaps = sum(max(0, len(s.get('s', [])) - 1) for s in sc) * 0.35
@@ -461,7 +464,8 @@ def short_rows(job, slug):
         rows.append(('FAIL', 'safe area', f'"{v.get("text", "")[:50]}" ({v.get("scene")}) is drawn {v.get("over")} px outside the safe area'))
     rows += fill_rows(on, f'{job}/shorts/{slug}')
     d0 = (on.get('fill') or {}).get('detail0') if isinstance(on.get('fill'), dict) else None
-    if isinstance(d0, (int, float)) and d0 < MIN_HOOK_DETAIL:
+    opens_on_figure = bool(sent and fmap.get(keys[0]))   # a paper figure in frame 0 is the picture; a plot on a calm plate measures low
+    if isinstance(d0, (int, float)) and d0 < MIN_HOOK_DETAIL and not opens_on_figure:
         rows.append(('REVIEW', 'hook', f'frame 0 has little to look at: {d0 * 100:.0f}% of it shows any detail (hook pictures measure {MIN_HOOK_DETAIL * 100:.0f}% or more; a backdrop with a few labels about 10%). '
                      'The hook picture is on screen from the first frame; the verifier judges the first tile of the sheet'))
     if isinstance(on.get('first_frame'), list):
@@ -473,7 +477,7 @@ def short_rows(job, slug):
         if c.get('kind') in ('derived', 'opinion') and lab and c['used_in'] and on.get('items') and norm(lab) not in shown:
             rows.append(('REVIEW', c['id'], f'{c["kind"]} claim: its label "{lab}" is not on screen word for word; the verifier checks that it is marked'))
     est = estimate_seconds(script)
-    rows.append(('INFO', 'length', f'{len(sent)} sentences; a rough estimate is {est:.0f} s. Only the measured length counts ({MIN_SECONDS:.0f}-{MAX_SECONDS:.0f} s): run the build, then trim or add'))
+    rows.append(('INFO', 'length', f'{len(sent)} sentences; a rough estimate is {est:.0f} s (five shorts came out within 6% of it). Only the measured length counts ({MIN_SECONDS:.0f}-{MAX_SECONDS:.0f} s): aim the estimate at 50-56 s, run the build, then trim or add'))
     # one PASS row per rule of this file that held, so VERIFY_auto.md shows what was checked (verification.md, S1)
     bad = {r[1] for r in rows if r[0] == 'FAIL'}
     def held(tag, text, also=()):
@@ -586,6 +590,7 @@ def cmd_brief(job):
     else:
         for i, f in figs.items(): print(f'- {i}: {f.get("figure")}, page {f.get("page")}, {f.get("file")}: {str(f.get("shows", ""))[:120]}')
         print(('No figure is registered yet. ' if not figs else '') + f'`p2v figures {job}` lists the images stored in paper.pdf and `p2v figures {job} --page N` takes them out;')
+        print(f'a plot or diagram the PDF draws as vector graphics is not in that list: `p2v figures {job} --page N --render`, then `--rect X,Y,W,H`;')
         print(f'register the ones a short shows in {job}/figures.json (schema in references/shorts.md). Show model outputs only as')
         print('the paper prints them, with "selected example (paper Fig. N)", the source, the license and the change on screen.')
     return 0
@@ -609,7 +614,8 @@ def credits_text(ref):
     if cited:
         labels = ', '.join(dict.fromkeys(str(f.get('figure', '')) for f in cited))
         changes = ', '.join(dict.fromkeys(str(f.get('changes') or 'cropped') for f in cited))
-        out += ['', f'Paper figures shown: {labels} ({changes}; selected examples), from the paper under {meta.get("license", "its license")}.']
+        picked = '' if all(f.get('selected') is False for f in cited) else '; selected examples'   # a whole plot or table is not a selection
+        out += ['', f'Paper figures shown: {labels} ({changes}{picked}), from the paper under {meta.get("license", "its license")}.']
         tps = [f['third_party'] for f in cited if isinstance(f.get('third_party'), dict)]
         for c in dict.fromkeys(str(tp.get('credit', '')).strip() for tp in tps if tp.get('status') in ('cleared', 'open')):
             if c: out.append(c)
@@ -665,6 +671,10 @@ def cmd_verify_brief(ref, digest):
                 f'- length: {total:.1f} s (a short is {MIN_SECONDS:.0f}-{MAX_SECONDS:.0f} s)',
                 '- scenes: ' + ', '.join(f'{t.get("id")} {t.get("start", 0):.1f}-{t.get("start", 0) + t.get("dur", 0):.1f} s' for t in timing),
                 f'- the last scene ("{last.get("id")}", the end card) is on screen for {last.get("dur", 0):.1f} s, {last.get("dur", 0) - said:.1f} s of it after its last word']
+    caps = on.get('captions') if isinstance(on.get('captions'), dict) else {}
+    if caps:
+        out += ['', '## Caption chunks (a sentence longer than two lines is shown in parts; S5: no part reads as a different claim on its own)', '']
+        out += [f'- {k}: ' + '  /  '.join(str(c) for c in caps.get(k, [])) for k, _, _ in sent if len(caps.get(k, [])) > 1] or ['- every sentence fits in one caption']
     out += ['', '## The hook', '',
             'The first two seconds are a picture (a paper figure with real results, or an original animation) under a short first',
             'sentence; the number comes later, as the payoff. Check the first frame on the first preview sheet against this.',
@@ -675,7 +685,8 @@ def cmd_verify_brief(ref, digest):
     if cited_figs:
         out += ['## Paper figures', '',
                 f'The paper\'s license is {meta.get("license", "unknown")} (figure reuse: {meta.get("figure_reuse", "not recorded")}). Each file below is the image as',
-                'paper.pdf stores it; the mechanical check compared the bytes. For each figure, open paper.pdf at the page given, find',
+                'paper.pdf stores it (the mechanical check compared the bytes) or, where a region "rect" is given, that region of the page',
+                'as poppler renders it (the check rendered it again and compared). For each figure, open paper.pdf at the page given, find',
                 'the panel, and compare it with the file and with what the preview sheets show: the same image, only cropped, scaled or',
                 'moved; nothing drawn over it that reads as part of the result; labels, marks and every statement about it match what the',
                 'paper prints for that panel.', '']
