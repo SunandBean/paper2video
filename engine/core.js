@@ -11,6 +11,15 @@ async function loadScript() {
   return (await r.json()) || {};
 }
 const SCRIPT0 = await loadScript(), FORMAT = normalizeFormat(SCRIPT0.format);
+// Which platform this render is for: "shorts" (YouTube, the default) or "reels" (?variant=reels). Only the end card
+// of a short differs: on YouTube a Short can link to the full video, on Instagram it cannot.
+export const VARIANT = typeof location !== 'undefined' && new URLSearchParams(location.search).get('variant') === 'reels' ? 'reels' : 'shorts';
+// The channel's own mark: <work folder>/brand/brand.json { name, handle, logo, position } (served as /brand/*).
+async function loadBrand() {
+  if (!JOB_ID || !(FORMAT.h > FORMAT.w)) return null;
+  try { const r = await fetch('/brand/brand.json', { cache: 'no-store' }); const b = r.ok ? await r.json() : null; return b && (b.name || b.logo || b.handle) ? b : null; } catch { return null; }
+}
+export const BRAND = await loadBrand();
 export const W = FORMAT.w, H = FORMAT.h, FPS = FORMAT.fps;
 // Portrait jobs (shorts): SAFE is the area platform UI never covers, FEED the centred 4:5 crop. Landscape: the whole frame.
 export const PORTRAIT = H > W, SAFE = safeRect(FORMAT), FEED = feedCropRect(FORMAT);

@@ -24,4 +24,4 @@ export const rows = () => rowBars({ heading: 'Row bars for a longer table', tag:
   rows: [{ label: 'Method A', value: 55.1 }, { label: 'Method B', value: 57.4 }, { label: 'Baseline', value: 59.2 }, { label: 'New method', value: 60.9, hi: true }] });
 export const curve = () => curveChart({ heading: 'A curve, drawn point by point', tag: 'paper2video', xLabel: 'steps', yLabel: 'example score', footnote: 'Smoke test numbers, not from a paper.',
   points: [[1, 41.5], [2, 52.3], [4, 57.4], [8, 59.2], [16, 60.9]], logX: true, labels: [0], highlight: 4 });
-export const end = () => shortEndCard({ title: 'paper2video smoke test', cta: 'Full video on this channel', lines: ['no paper · silent TTS', 'portrait 1080 x 1920'] });
+export const end = () => shortEndCard({ title: 'paper2video smoke test', lines: ['no paper · silent TTS', 'portrait 1080 x 1920'] });

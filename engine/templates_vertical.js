@@ -15,7 +15,7 @@
 // Text sizes follow phone legibility: a 1080 px frame is shown about 390-430 pt wide, so 36 px (13-14 pt) is the floor
 // for notes and credits and 40 px and up is used for everything else.
 // Numbers are never animated as counting digits: every string drawn is checked against claims.json.
-import { W, H, C, ACCENT, FONT, SAFE, CAPTION_BAND, clamp, lerp, ease, eo, seg, rng, txt, rrect, panel, chip } from '/engine/core.js';
+import { W, H, C, ACCENT, VARIANT, BRAND, FONT, SAFE, CAPTION_BAND, clamp, lerp, ease, eo, seg, rng, txt, rrect, panel, chip } from '/engine/core.js';
 
 export const ZONE = { x: SAFE.x, y: SAFE.y, w: SAFE.w, h: SAFE.h - CAPTION_BAND, cx: SAFE.x + SAFE.w / 2 };
 export const FRAME = { x: 0, y: 0, w: W, h: H };
@@ -687,8 +687,13 @@ export function tallCards({ heading, cards = [], footnote = '', tag = '', senten
 // lines: credits kept from the long video's end card (authors, arXiv id, license, "not affiliated with the authors",
 // narration voice, and the credit of any paper figure the short showed). It covers the frame, so it also works
 // stacked after another template in the same scene. A small play mark sits between the title and the credits.
-export function shortEndCard({ title, cta = 'Full video on this channel', lines: credits = [], color = ACCENT, secs = 0 }) {
+// The pointer line depends on where the short is posted. On YouTube a Short links to the full video (the "related
+// video" the uploader sets; the player shows it under the channel's handle), so the card says to tap it. Instagram
+// has no such link, so the Reels render names the channel to look for. cta: the line for YouTube; ctaReels: the line
+// for Reels (default: "Full video on YouTube" and the channel's handle from brand.json). `p2v short` renders both.
+export function shortEndCard({ title, cta = 'Full video: tap the link below', ctaReels = null, lines: credits = [], color = ACCENT, secs = 0 }) {
   need(String(title ?? '').trim() && String(cta ?? '').trim(), 'shortEndCard needs title and cta');
+  if (VARIANT === 'reels') cta = String(ctaReels ?? '').trim() || ('Full video on YouTube' + (BRAND && BRAND.handle ? ` · ${BRAND.handle}` : ''));
   return {
     draw(ctx, S) {
       const t0 = secs > 0 ? Math.max(0, S.dur - secs) : 0, ea = secs > 0 ? eo(seg(S.t, t0, t0 + .5)) : 1;

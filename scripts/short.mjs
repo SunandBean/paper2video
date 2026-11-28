@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { isMain, jobsDir, resolveFfmpeg, parseRef, shortRef, SLUG_RE, mp4Path, mediaInfo, publish, shortRev } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const USAGE = 'usage: p2v short <job> --plan\n       p2v short <job> <slug> [--keep-frames] [--workers N] [--gpu MODE] [--gpu-device D] [--quality Q]';
+const USAGE = 'usage: p2v short <job> --plan\n       p2v short <job> <slug> [--no-reels] [--keep-frames] [--workers N] [--gpu MODE] [--gpu-device D] [--quality Q]';
 export const MIN_SECONDS = 45, MAX_SECONDS = 60, MAX_SHORTS = 3;
 const PY = process.env.P2V_PY || 'python3';
 const py = (script, args, opt = {}) => spawnSync(PY, [path.join(ROOT, 'scripts', script), ...args], { stdio: 'inherit', ...opt }).status ?? 1;
@@ -175,6 +175,17 @@ function build(job, slug, pass) {
 
   const video = publish(ROOT, ref, mp4);
   console.log(`\n[done] ${ref} -> ${video}`);
+  // The same short for Instagram Reels: only the end card differs (no link to tap there, so it names the channel).
+  // A second render into its own files; the checks above stand, because nothing else changes.
+  let reels = null;
+  if (!pass.includes('--no-reels')) {
+    step('+ the Reels render (the end card names the channel instead of pointing to a link)');
+    const env = { ...process.env, P2V_VARIANT: 'reels' };
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'render.mjs'), ref, '--no-publish', ...pass.filter(a => a !== '--no-reels')], { stdio: 'inherit', env });
+    if (r.status === 0) { process.env.P2V_VARIANT = 'reels'; const out = mp4Path(jobsDir(ROOT), ref); reels = fs.existsSync(out) ? publish(ROOT, ref, out) : null; delete process.env.P2V_VARIANT; }
+    if (!reels) console.error('the Reels render failed; the YouTube render above is complete');
+    else console.log(`[done] ${ref} (reels) -> ${reels}`);
+  }
   // third-party content of the paper figures that nobody has cleared yet: the user's call before anything is published
   const cited = new Set(Object.values((readJson(path.join(S, 'script.json'))?.short?.figures) || {}).flat());
   const open = [...new Set(((readJson(path.join(J, 'figures.json')) || {}).figures || []).filter(f => cited.has(f.id) && f.third_party?.status === 'open').map(f => f.third_party.open))];
@@ -184,7 +195,7 @@ function build(job, slug, pass) {
   const at = Number(readJson(path.join(S, 'script.json'))?.short?.cover) || 0, cover = path.join(B, 'cover.jpg');
   const shot = spawnSync(resolveFfmpeg(ROOT), ['-y', '-loglevel', 'error', '-ss', String(at), '-i', mp4, '-frames:v', '1', '-q:v', '2', cover]);
   if (shot.status !== 0 || !fs.existsSync(cover)) console.error(`no cover frame written (${String(shot.stderr || '').trim().slice(0, 200)})`);
-  console.log(JSON.stringify({ state: 'done', video, output: mp4, rev: shortRev(S) || 1, seconds: info.seconds, size: `${info.width}x${info.height}`, fps: info.fps, video_codec: info.vcodec, audio_codec: info.acodec,
+  console.log(JSON.stringify({ state: 'done', video, video_reels: reels, output: mp4, rev: shortRev(S) || 1, seconds: info.seconds, size: `${info.width}x${info.height}`, fps: info.fps, video_codec: info.vcodec, audio_codec: info.acodec,
     contact: path.join(B, 'contact.jpg'), contact_safe: path.join(B, 'contact_safe.jpg'), cover: fs.existsSync(cover) ? cover : null, cover_at: at, credits: path.join(B, 'CREDITS.md'), verify: path.join(S, 'VERIFY.md') }, null, 1));
   return 0;
 }

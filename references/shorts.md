@@ -52,11 +52,24 @@ still either way.
 paper figure with third-party content comes out `open`, for the user to settle. It may create and edit files only
 under the jobs folder: a problem in the skill itself stops it and is reported, not patched.
 
+**Two files, one per platform.** A short is posted on YouTube Shorts and on Instagram Reels, and only YouTube lets
+it link to the full video (the uploader sets a "related video"; the player shows it under the channel's handle).
+So `p2v short` renders the short twice, with the end card as the only difference:
+
+| file | end card says |
+|---|---|
+| `<video name>_short-<slug>.mp4` (YouTube) | `Full video: tap the link below` (`cta`) |
+| `<video name>_short-<slug>_reels.mp4` (Instagram) | `Full video on YouTube · <handle>` (`ctaReels`; the handle comes from `brand.json`) |
+
+The narration is the same in both, so the last sentence stays neutral ("The full video ..."): it must not say
+"tap the link". When uploading to YouTube, set the related video to the full video, or the card points at nothing.
+`--no-reels` skips the second render.
+
 **The channel's mark.** A short can carry the channel's logo and name like a watermark. Put them in the work
 folder, outside the repository (`brand/` is in `.gitignore`):
 
 ```
-<work folder>/brand/brand.json    { "name": "Channel name", "logo": "logo.png", "position": "top" }
+<work folder>/brand/brand.json    { "name": "Channel name", "handle": "@handle", "logo": "logo.png", "position": "top" }
 <work folder>/brand/logo.png      square; drawn as a 60 px circle
 ```
 
@@ -321,7 +334,7 @@ short may show the paper's own result images, and should when the real model out
 | `curveChart({ heading, points, labels, highlight, xLabel, yLabel, logX, footnote })` | A curve of 2-12 points drawn point by point, with the values of chosen points printed. `schematic: true` for a trend the paper only shows as a picture: no values, marked `schematic · not paper data` |
 | `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame; `heading` is optional, so it can be a hook) |
 | `tallCards({ heading, cards, footnote })` | 2-3 cards side by side, from under the heading down to the captions: text on top, `draw(ctx, S, box, a)` paints the card's picture under its text |
-| `shortEndCard({ title, cta, lines })` | The pointer to the full video and the credits of the long video's end card |
+| `shortEndCard({ title, cta, ctaReels, lines })` | The pointer to the full video and the credits of the long video's end card. Leave `cta` and `ctaReels` out for the default lines (YouTube: tap the link below; Reels: the channel's handle); a short in another language gives its own |
 
 **A 3D scene of the full video** can be shown again instead of being drawn anew: `reuse3D(full.someScene(), { fov,
 width, at, overlay })` keeps the scene and its animation, reframes the camera for 9:16 every frame and drops the

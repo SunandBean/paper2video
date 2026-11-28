@@ -45,7 +45,10 @@ export function shortRev(shortDir) {
 const revSuffix = (jobs, r) => { const rev = r && r.slug && jobs ? shortRev(path.join(jobs, r.ref)) : 0; return rev ? `-r${rev}` : ''; };
 // File name stem of a job's MP4 in its build folder: "<id>", or "<id>_<slug>" for a short ("<id>_<slug>-r<rev>" for a
 // revised one, which needs the jobs folder to read the short's script.json).
-export function outBase(ref, jobs = null) { const r = parseRef(ref); return r && r.slug ? `${r.id}_${r.slug}${revSuffix(jobs, r)}` : String(ref); }
+// P2V_VARIANT (set by `p2v short` for its second render): the same short with the end card of another platform
+// ("reels"); its files carry the variant's name and never replace the first render's.
+export const variantSuffix = () => (/^[a-z]{2,12}$/.test(process.env.P2V_VARIANT || '') ? `_${process.env.P2V_VARIANT}` : '');
+export function outBase(ref, jobs = null) { const r = parseRef(ref); return r && r.slug ? `${r.id}_${r.slug}${revSuffix(jobs, r)}${variantSuffix()}` : String(ref); }
 export const mp4Path = (jobs, ref) => path.join(jobs, ref, 'build', `${outBase(ref, jobs)}.mp4`);
 // Every job folder under `jobs`, each followed by its shorts: ["2610.30340", "2610.30340/shorts/half-the-memory", ...].
 export function listRefs(jobs) {
@@ -186,12 +189,12 @@ export function mux(root, job, ffmpeg = resolveFfmpeg(root), expected = 0, { pub
   // Landscape: 4 x 4 tiles of 480 px. Portrait: 8 x 2 tiles of 360 px (close to a phone's width in points, so text that
   // reads in the sheet at 100% reads on a phone), plus contact_safe.jpg with the safe area drawn on every tile.
   // A portrait sheet starts at frame 0: that is the frame a feed shows, so it has to be on the sheet the user sees last.
-  const contact = path.join(b, 'contact.jpg'), pick = `select='not(mod(n+${portrait ? 0 : Math.floor(step / 2)}\\,${step}))'`;
+  const contact = path.join(b, `contact${variantSuffix()}.jpg`), pick = `select='not(mod(n+${portrait ? 0 : Math.floor(step / 2)}\\,${step}))'`;
   const sheet = (vf, dest) => run(ffmpeg, ['-y', '-loglevel', 'error', '-i', output, '-vf', vf, '-fps_mode', 'vfr', '-frames:v', '1', dest]);
   let contactSafe = null;
   if (portrait) {
     sheet(`${pick},scale=360:-1,tile=8x2`, contact);
-    contactSafe = path.join(b, 'contact_safe.jpg');
+    contactSafe = path.join(b, `contact_safe${variantSuffix()}.jpg`);
     sheet(`${pick},${safeOverlay(fmt)},scale=360:-1,tile=8x2`, contactSafe);
   } else sheet(`${pick},scale=480:-1,tile=4x4`, contact);
   const shortcut = link ? publish(root, job, output) : null;
@@ -226,7 +229,7 @@ export function safeOverlay(fmt) {
 // Hard link when possible (no extra disk), copy otherwise. Re-renders overwrite the same name.
 export function videoName(root, job) {
   const r = parseRef(job);
-  if (r && r.slug) return videoName(root, r.id).replace(/\.mp4$/, '') + `_short-${r.slug}${revSuffix(jobsDir(root), r)}.mp4`;
+  if (r && r.slug) return videoName(root, r.id).replace(/\.mp4$/, '') + `_short-${r.slug}${revSuffix(jobsDir(root), r)}${variantSuffix()}.mp4`;
   const J = path.join(jobsDir(root), job);
   const read = f => { try { return JSON.parse(fs.readFileSync(path.join(J, f), 'utf8')); } catch { return {}; } };
   const meta = read('paper/meta.json'), script = read('script.json');

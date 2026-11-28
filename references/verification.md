@@ -122,7 +122,8 @@ a figure or a chart), and charts, cards and the end card stay inside the yellow 
 `figureCompare` or a reused 3D scene covers the whole frame. The part of a figure that carries the point is not hidden behind the captions. Captions are chunks of a
 sentence: check that no chunk reads as a different claim on its own.
 
-**S6. End card and licensing.** The last sentence points to the full video and claims nothing. The end card carries
+**S6. End card and licensing.** The last sentence points to the full video and claims nothing, and it does not
+say "tap the link" (the Reels render has no link; the sheets show the YouTube render). The end card carries
 authors, arXiv id, license, "not affiliated" and the narration voice (check them against `paper/meta.json` and the
 License section of `BRIEF.md`; that section describes the full video, so "figures not used" there is no finding:
 what a short shows of the paper's figures is recorded in `figures.json`), plus the credit of any paper figure the short showed, and it is on screen long

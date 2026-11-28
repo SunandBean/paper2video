@@ -25,4 +25,4 @@ export const how = () => keyFigure({ heading: 'How it works', kind: 'steps', tag
 export const reward = () => payoffCard({ value: '0', unit: '', label: 'what the number measures', qualifier: "the paper's conditions for it: benchmark, split, hardware", tag: 'Paper name',
   rows: [{ label: 'Baseline', value: 1 }, { label: 'This paper', value: 2 }],
   limit: { text: 'the condition or limit that goes with it', at: 1 } });
-export const end = () => shortEndCard({ title: 'Paper title', cta: 'Full video on this channel', lines: ['Authors · arXiv id (year)', 'license · not affiliated with the authors', 'Narration: Kokoro af_heart (Apache-2.0)'] });
+export const end = () => shortEndCard({ title: 'Paper title', lines: ['Authors · arXiv id (year)', 'license · not affiliated with the authors', 'Narration: Kokoro af_heart (Apache-2.0)'] });

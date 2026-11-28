@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
-import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec, jobFormat, JOB_REF_RE } from './lib.mjs';
+import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec, jobFormat, JOB_REF_RE, variantSuffix } from './lib.mjs';
 import { isPortrait } from '../engine/format.mjs';
 import { gpuLaunch, CPU_LAUNCH, isSoftware } from './gpu.mjs';
 
@@ -82,7 +82,8 @@ const finished = new Promise(r => (finish = r));
 let listening;
 const ready = new Promise(r => (listening = r));
 const srv = startServer(port, { onDone: (j, st) => { if (j === job) finish(st); }, onListen: listening });
-const url = `http://127.0.0.1:${await ready}/engine/index.html?job=${encodeURIComponent(job)}`;
+// a variant render (P2V_VARIANT) tells the player which end card to draw; the player then keeps its text audit to itself
+const url = `http://127.0.0.1:${await ready}/engine/index.html?job=${encodeURIComponent(job)}` + (variantSuffix() ? `&variant=${variantSuffix().slice(1)}` : '');
 
 if (!preview && !exactFrames) fs.rmSync(path.join(B, 'frames'), { recursive: true, force: true });
 
@@ -196,7 +197,7 @@ for (const p of pages) for (const it of await p.evaluate(() => window.onscreenTe
   if (!seen.has(it.text) || order[it.scene] < order[seen.get(it.text)]) seen.set(it.text, it.scene);
 const items = [...seen].map(([text, scene]) => ({ text, scene })).sort((x, y) => order[x.scene] - order[y.scene]);
 const audit = mergeAudit(await Promise.all(pages.map(p => p.evaluate(() => window.textAudit()))));
-fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit }, null, 1));
+if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit }, null, 1));   // a variant differs only in its end card: the first render's audit stands
 await browser.close();
 const t1 = Date.now();
 let r;

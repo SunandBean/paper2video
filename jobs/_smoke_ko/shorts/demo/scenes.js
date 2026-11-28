@@ -13,4 +13,4 @@ export const payoff = () => payoffCard({ value: '60.9', unit: '점', label: '예
   rows: [{ label: '기준 모델', value: 59.2 }, { label: '새 방법', value: 60.9 }], limit: { text: '숫자에 붙는 조건이나 한계는 여기에 나와요.', at: 1 } });
 export const steps = () => keyFigure({ heading: '주행 기록에서 라벨까지', kind: 'steps', tag: 'paper2video',
   steps: [{ text: '주행 기록', sub: '카메라 영상', color: C.cyan }, { text: '모델' }, { text: '라벨과 3D 장면', sub: '시뮬레이션에 바로 사용', color: C.orange }] });
-export const end = () => shortEndCard({ title: 'paper2video 한국어 세로 테스트', cta: '전체 영상은 이 채널에서', lines: ['논문 없음 · 세로 1080 x 1920'] });
+export const end = () => shortEndCard({ title: 'paper2video 한국어 세로 테스트', cta: '전체 영상: 아래 링크를 누르세요', ctaReels: '전체 영상은 유튜브에서', lines: ['논문 없음 · 세로 1080 x 1920'] });

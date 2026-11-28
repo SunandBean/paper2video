@@ -2,7 +2,7 @@
 // URL: /engine/index.html?job=<jobId>[&capture=1 | &scan=1][&t=<sec>][&q=0.9]
 // Loads jobs/<job>/build/timing.json (from scripts/tts.py), jobs/<job>/script.json (labels),
 // and jobs/<job>/scenes.js (default export or named exports: sceneId -> factory()).
-import { W, H, FPS, C, renderer, glc, txt, rrect, chip, seg, eo, FONT, PORTRAIT, SAFE, FEED, CAPTION_BAND } from '/engine/core.js';
+import { W, H, FPS, C, renderer, glc, txt, rrect, chip, seg, eo, FONT, PORTRAIT, SAFE, FEED, CAPTION_BAND, VARIANT, BRAND as BRAND_FILE } from '/engine/core.js';
 
 const params = new URLSearchParams(location.search);
 const JOB = params.get('job');
@@ -14,15 +14,10 @@ const mod = await import(`${base}/scenes.js?v=${Date.now()}`);
 // The channel's mark on a short: <work folder>/brand/brand.json { "name": "...", "logo": "logo.png", "position": "top" | "bottom" }
 // with the logo file beside it (served as /brand/*). No file, no mark. Portrait jobs only: the full video is unchanged.
 let BRAND = null;
-if (PORTRAIT) {
-  try {
-    const r = await fetch('/brand/brand.json', { cache: 'no-store' });
-    const b = r.ok ? await r.json() : null;
-    if (b && (b.name || b.logo)) {
-      BRAND = { name: String(b.name || '').trim(), position: b.position === 'bottom' ? 'bottom' : 'top', img: null };
-      if (b.logo) { const im = new Image(); im.src = '/brand/' + String(b.logo); try { await im.decode(); BRAND.img = im; } catch { console.warn('brand logo could not be loaded:', b.logo); } }
-    }
-  } catch { /* no brand folder */ }
+if (PORTRAIT && BRAND_FILE && (BRAND_FILE.name || BRAND_FILE.logo)) {
+  const b = BRAND_FILE;
+  BRAND = { name: String(b.name || '').trim(), position: b.position === 'bottom' ? 'bottom' : 'top', img: null };
+  if (b.logo) { const im = new Image(); im.src = '/brand/' + String(b.logo); try { await im.decode(); BRAND.img = im; } catch { console.warn('brand logo could not be loaded:', b.logo); } }
 }
 const factories = { ...(mod.default || {}), ...mod };
 const LABELS = Object.fromEntries((SCRIPT.scenes || []).map(s => [s.id, s.label || '']));
@@ -303,7 +298,7 @@ window.sheet = (Ts, cols = 2, w = 960, { safe = false } = {}) => {
 };
 // Render every `step`-th frame without encoding and return the on-screen strings (fast text audit).
 window.scanText = (step = 3) => { for (let f = 0; f < window.NFRAMES; f += step) { renderAt(f / FPS); if (PORTRAIT && f % (step * 5) === 0) measureFill(f / FPS); } return window.onscreenText(); };
-const postText = (mode, items) => fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items, ...(window.textAudit() || {}) }) });
+const postText = (mode, items) => VARIANT !== 'shorts' ? Promise.resolve() : fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items, ...(window.textAudit() || {}) }) });
 window.READY = true;
 
 // Self-driving capture mode: any browser (Playwright, Aside tab, Chrome) can render the job.
