@@ -268,7 +268,7 @@ export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .0
 // label: what the figure is, in the paper's words; marks: [{ at: [fx, fy], rx, ry, from, delay, color }] dashed rings
 // around a region of the image (fractions of its width and height) from sentence `from` on. note and credit as in
 // figureCompare (one line each, on screen from frame 0); plate: the colour behind the figure (most plots: white).
-export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = C.cyan }) {
+export function figurePanel({ frames = [], tag = '', note, credit, plate = '#ffffff', color = ACCENT }) {
   need(frames.length >= 1 && frames.length <= 3 && frames.every(f => f && f.img && String(f.label ?? '').trim()), 'figurePanel needs 1-3 frames { img, label }');
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figurePanel needs note and credit (a paper figure is shown with its source, license and changes)');
   const yLabel = SAFE.y + (tag ? 62 : 6), yNote = ZONE.y + ZONE.h - 122, area = { x: ZONE.x, y: yLabel + 68, w: ZONE.w, h: yNote - 14 - (yLabel + 68) };
