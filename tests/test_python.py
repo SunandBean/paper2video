@@ -628,9 +628,13 @@ class Shorts(unittest.TestCase):
     def test_verify_brief(self):
         add_figures(self.base, 'p1')
         S = self.fig_short(onscreen={'items': [], 'scene_text': {'hook': FIG_TEXT}, 'fill': {'samples': 3, 'top': {'min': 0.9, 'at': 1}, 'bottom': {'min': 0.75, 'at': 2.5}}})
+        with open(os.path.join(S, 'build', 'timing.json'), 'w') as f:   # what the TTS measured: the verifier gets it in the brief
+            json.dump([{'id': 'hook', 'start': 0, 'dur': 20.0, 'sents': []}, {'id': 'end', 'start': 20.0, 'dur': 5.1, 'sents': [{'start': 0.3, 'dur': 2.3}]}], f)
         code, out = self.run_py('check_short.py', '--verify-brief', 'p1/shorts/accuracy', 'abcdef012345')
         self.assertEqual(code, 0, out)
         with open(os.path.join(S, 'build', 'VERIFY_brief.md'), encoding='utf-8') as f: brief = f.read()
+        self.assertIn('- length: 25.1 s (a short is 45-60 s)', brief)
+        self.assertIn('- the last scene ("end", the end card) is on screen for 5.1 s, 2.5 s of it after its last word', brief)
         self.assertIn('    inputs: abcdef012345', brief)
         self.assertIn('- full video a.0: Our method reaches 60.9 accuracy on the test split.', brief)
         self.assertIn('- short body.0: Our method reaches 60.9 accuracy on the test split.', brief)

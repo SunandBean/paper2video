@@ -236,13 +236,14 @@ export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1, x:
   need(top + lh <= dock, 'columns: no room left for the labels (shorten the text above them)');
   const K = (F - (top + lh + 16)) / max;
   // the floor line (value 0), across the frame
-  if (line) { ctx.save(); ctx.globalAlpha = .55; ctx.fillStyle = '#dfe6ee'; ctx.fillRect(0, F, W, 3); ctx.restore(); }
+  if (line) { ctx.save(); ctx.globalAlpha = .9; ctx.fillStyle = '#ffffff'; ctx.fillRect(0, F - 1, W, 5); ctx.restore(); }
   rows.forEach((r, i) => {
     const g = clamp(grow(i)), x = x0 + i * (cw + gap), cx = x + cw / 2, col = r.color || (i === n - 1 ? color : '#6b7686');
     const yTop = F - r.value * K * g, a = eo(seg(g, 0, .25));
     // the base under the floor: dim, the same for every column, so it reads as ground and not as part of the value
-    ctx.save(); ctx.globalAlpha = .9; const bg = ctx.createLinearGradient(0, F, 0, H); bg.addColorStop(0, rgba(col, .30)); bg.addColorStop(1, rgba(col, .12));
-    ctx.fillStyle = bg; ctx.fillRect(x, F + 3, cw, H - F); ctx.restore();
+    // (a verifier read a base as bright as the column as part of its height: it is kept far dimmer than the column)
+    ctx.save(); ctx.globalAlpha = .9; const bg = ctx.createLinearGradient(0, F, 0, H); bg.addColorStop(0, rgba(col, .16)); bg.addColorStop(1, rgba(col, .05));
+    ctx.fillStyle = bg; ctx.fillRect(x, F + 4, cw, H - F); ctx.restore();
     if (g > 0 && F - yTop > .5) {
       const gr = ctx.createLinearGradient(0, yTop, 0, F); gr.addColorStop(0, col); gr.addColorStop(1, rgba(col, .62));
       ctx.save(); ctx.globalAlpha = .96; ctx.fillStyle = gr; ctx.beginPath(); ctx.roundRect(x, yTop, cw, F - yTop, [Math.min(18, (F - yTop) / 2), Math.min(18, (F - yTop) / 2), 0, 0]); ctx.fill();

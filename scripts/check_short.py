@@ -638,6 +638,14 @@ def cmd_verify_brief(ref, digest):
             '## The short, sentence by sentence', '', '| sentence | claims | figures | subtitle |', '|---|---|---|---|']
     for k, sub, _ in sent: out.append(f'| {k} | {", ".join(cmap.get(k, [])) or "none"} | {", ".join(fmap.get(k, [])) or "none"} | {cell(sub)} |')
     payoff = short.get('payoff')
+    timing = read_json(os.path.join(S, 'build', 'timing.json'), []) or []
+    if timing:
+        total = max(t.get('start', 0) + t.get('dur', 0) for t in timing); last = timing[-1]
+        said = max((x.get('start', 0) + x.get('dur', 0) for x in last.get('sents', [])), default=0)
+        out += ['', '## Timing (measured after TTS; you need not open timing.json)', '',
+                f'- length: {total:.1f} s (a short is {MIN_SECONDS:.0f}-{MAX_SECONDS:.0f} s)',
+                '- scenes: ' + ', '.join(f'{t.get("id")} {t.get("start", 0):.1f}-{t.get("start", 0) + t.get("dur", 0):.1f} s' for t in timing),
+                f'- the last scene ("{last.get("id")}", the end card) is on screen for {last.get("dur", 0):.1f} s, {last.get("dur", 0) - said:.1f} s of it after its last word']
     out += ['', '## The hook', '',
             'The first two seconds are a picture (a paper figure with real results, or an original animation) under a short first',
             'sentence; the number comes later, as the payoff. Check the first frame on the first preview sheet against this.',
