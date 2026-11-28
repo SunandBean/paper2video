@@ -209,6 +209,29 @@ def hook_of(name, script):
     return {'name': name, 'claims': list(short.get('payoff_claims') or []), 'payoff': by_key.get(short.get('payoff'), ''),
             'figures': list((short.get('figures') or {}).get(sent[0][0], [])) if sent else []}
 
+# ---------- the accent colour ----------
+BG = (0x0b, 0x0f, 0x14)   # C.bg of engine/core.js
+def _lum(rgb):
+    f = lambda v: v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (f(v / 255) for v in rgb); return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+def accent_rows(value, why, tag):
+    """One colour is chosen for the paper and written into the plan ("accent", with "accent_why") and into every short
+    of it ("short": { "accent" }). It tints the backdrop and draws the paper's own bars and the payoff number, so it
+    has to be a colour, readable on the dark background, and chosen: not the engine's default green, which is a
+    company's brand colour and made every short look like that company's."""
+    v = str(value or '').strip().lower()
+    if not re.fullmatch(r'#[0-9a-f]{6}', v):
+        return [('FAIL', tag, f'accent is {json.dumps(value)}; choose one colour for this paper as "#rrggbb" (from its own figures or its subject: references/shorts.md, "The colour")')]
+    rgb = tuple(int(v[i:i + 2], 16) for i in (1, 3, 5)); rows = []
+    contrast = (max(_lum(rgb), _lum(BG)) + 0.05) / (min(_lum(rgb), _lum(BG)) + 0.05)
+    if contrast < 4.5: rows.append(('FAIL', tag, f'accent {v} is too dark: the payoff number is drawn in it on the dark background (contrast {contrast:.1f}, at least 4.5)'))
+    if max(rgb) - min(rgb) < 70: rows.append(('FAIL', tag, f'accent {v} is nearly gray: it tints the backdrop and marks the paper\'s own bars, so it has to be a colour'))
+    if max(abs(a - b) for a, b in zip(rgb, (0x76, 0xb9, 0x00))) <= 28: rows.append(('FAIL', tag, f'accent {v} is the engine\'s default green, a company\'s brand colour: choose a colour for this paper'))
+    if why is not None and len(str(why).split()) < 3: rows.append(('FAIL', tag, '"accent_why" is missing: say in a few words where the colour comes from (the paper\'s figures, its subject)'))
+    return rows
+
+
 def load_job(job):
     P = os.path.join(JOBS, job)
     doc = read_json(os.path.join(P, 'claims.json'))
@@ -429,6 +452,10 @@ def short_rows(job, slug):
     if angle is None: rows.append(('FAIL', 'plan', f'{slug} is not an angle of shorts/plan.json (run: p2v short {job} --plan)'))
     elif sorted(angle.get('payoff_claims') or []) != sorted(payoff_claims):
         rows.append(('FAIL', 'plan', f'payoff_claims {payoff_claims} differ from the plan\'s {angle.get("payoff_claims")}'))
+    # the paper's colour: chosen in the plan, the same in every short of the job
+    arows = accent_rows(short.get('accent'), None, 'accent'); rows += arows
+    if not arows and plan and str(plan.get('accent', '')).strip().lower() != str(short.get('accent')).strip().lower():
+        rows.append(('FAIL', 'accent', f'short.accent {short.get("accent")} differs from the plan\'s {plan.get("accent")}: the shorts of one paper share its colour'))
     # the other shorts of this job
     others = [d for d in sorted(os.listdir(os.path.join(P, 'shorts'))) if d != slug and os.path.isfile(os.path.join(P, 'shorts', d, 'script.json'))]
     if len(others) + 1 > MAX_SHORTS: rows.append(('FAIL', 'count', f'{job} already has {len(others)} shorts ({", ".join(others)}); the limit is {MAX_SHORTS} per paper'))
@@ -512,6 +539,7 @@ def plan_rows(job):
     if plan is None: return rows + [('FAIL', 'plan', f'no readable {job}/shorts/plan.json')], []
     angles = plan.get('angles') or []
     if not 2 <= len(angles) <= 3: rows.append(('FAIL', 'plan', f'{len(angles)} angles; a plan offers 2-3'))
+    rows += accent_rows(plan.get('accent'), plan.get('accent_why', ''), 'accent')
     _, figs = load_figures(P)
     allowed = allowed_numbers(doc, list(doc.get('allow_numbers') or {}))
     seen, reuse_checked = set(), False
@@ -542,6 +570,8 @@ def plan_rows(job):
 
 def cmd_plan(job):
     rows, angles = plan_rows(job)
+    plan = read_json(os.path.join(JOBS, job, 'shorts', 'plan.json'), {}) or {}
+    if plan.get('accent'): print(f"accent  {plan.get('accent')}  ({plan.get('accent_why', '')})\n")
     for a in angles:
         print(f"{a.get('slug')}\n  hook    {a.get('hook')}\n  visual  {a.get('visual')}" + (f"\n  figures {', '.join(a.get('figures') or [])}" if a.get('figures') else '')
               + f"\n  payoff  {a.get('payoff')}\n  payoff claims  {', '.join(a.get('payoff_claims') or [])}\n  claims  {', '.join(a.get('claims') or [])}"
@@ -562,7 +592,10 @@ def cmd_brief(job):
     print(f'animation, under a first sentence of at most {MAX_HOOK_WORDS} words (a question works). The number is the payoff: a later')
     print('sentence states it, backed by payoff_claims. Payoffs of different angles must rest on different claims and')
     print('different numbers, angles may not open on the same figure, and a hook must only fit this paper.\n')
-    print('{ "job": "%s", "angles": [ { "slug": "lowercase-dashes", "hook": "First sentence, ten words at most?",' % job)
+    print('Choose one colour for this paper ("accent"): from its own figures (the colour its plots give its method) or from its')
+    print('subject, bright enough to read on the dark background, and not a company\'s brand colour. Every short of the job uses it.\n')
+    print('{ "job": "%s", "accent": "#rrggbb", "accent_why": "where the colour comes from",' % job)
+    print('  "angles": [ { "slug": "lowercase-dashes", "hook": "First sentence, ten words at most?",')
     print('    "visual": "what the first two seconds show", "figures": ["figure ids the hook shows, if any"],')
     print('    "payoff": "The sentence that states the number.", "payoff_claims": ["c12"], "claims": ["c12", "c14"],')
     print('    "est_seconds": 52, "why": "one line" } ] }\n')

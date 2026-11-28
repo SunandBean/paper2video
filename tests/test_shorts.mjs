@@ -202,7 +202,7 @@ tPy('p2v short --plan: a brief when there is no plan (exit 4), then the checked 
   let [code, out] = runShort('g1', '--plan');
   assert.equal(code, 4, out); assert.match(out, /Planning brief/); assert.match(out, /c2 \| quote \| 15\.4/);
   assert.ok(!fs.existsSync(path.join(G, 'shorts')), 'the brief writes nothing');
-  write(path.join(G, 'shorts', 'plan.json'), { job: 'g1', angles: [
+  write(path.join(G, 'shorts', 'plan.json'), { job: 'g1', accent: '#3fd0ff', accent_why: 'the blue of the method in the plots', angles: [
     { slug: 'accuracy', hook: 'How accurate is it?', visual: 'the accuracy figure', payoff: 'It reaches 60.9 accuracy.', payoff_claims: ['c1'], claims: ['c1'], est_seconds: 50 },
     { slug: 'speed', hook: 'How long does it take?', visual: 'a clock animation', payoff: 'It runs in 15.4 seconds.', payoff_claims: ['c2'], claims: ['c2'], est_seconds: 50 }] });
   [code, out] = runShort('g1', '--plan');
@@ -220,6 +220,7 @@ tPy('p2v short <slug>: unknown angle refused; a new angle is created from the te
   const [scene, k] = s.short.payoff.split('.');
   assert.equal(s.scenes.find(x => x.id === scene).s[Number(k)][0], 'It runs in 15.4 seconds.', 'the plan\'s payoff sentence sits where short.payoff points');
   assert.deepEqual(s.short.claims[s.short.payoff], ['c2']); assert.deepEqual(s.short.figures, {});
+  assert.equal(s.short.accent, '#3fd0ff', 'the paper\'s colour comes from the plan');
   assert.ok(fs.existsSync(path.join(G, 'shorts', 'speed', 'scenes.js')));
   [code, out] = runShort('g1', 'speed');
   assert.equal(code, 1, 'the untouched template does not pass the check: ' + out);

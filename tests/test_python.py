@@ -164,6 +164,7 @@ SHORT_SENTS = [('hook', 'How accurate is it on the test split?', ['c1']), ('body
                ('body', 'All experiments use one seed.', ['c4']), ('end', 'The full video explains the rest.', [])]
 
 
+ACCENT = '#3fd0ff'
 def make_short(base, job, slug, sents=SHORT_SENTS, payoff='body.0', payoff_claims=('c1',), fmt=None, js="export const end = 'shortEndCard';\n",
                onscreen=None, figures=None, rev=None):
     """A short of `job` (made with make_job): scenes grouped from (scene id, sentence, claim ids); figures = {sentence key: [figure ids]}."""
@@ -173,7 +174,7 @@ def make_short(base, job, slug, sents=SHORT_SENTS, payoff='body.0', payoff_claim
         if not scenes or scenes[-1]['id'] != sid: scenes.append({'id': sid, 'label': '', 's': []})
         if ids: cmap[f'{sid}.{len(scenes[-1]["s"])}'] = ids
         scenes[-1]['s'].append([text, text])
-    short = {'payoff': payoff, 'payoff_claims': list(payoff_claims), 'claims': cmap}
+    short = {'accent': ACCENT, 'payoff': payoff, 'payoff_claims': list(payoff_claims), 'claims': cmap}
     if figures is not None: short['figures'] = figures
     if rev is not None: short['rev'] = rev
     script = {'lang': 'en', 'format': fmt or {'w': 1080, 'h': 1920, 'fps': 30}, 'short': short, 'scenes': scenes}
@@ -185,9 +186,9 @@ def make_short(base, job, slug, sents=SHORT_SENTS, payoff='body.0', payoff_claim
     return S
 
 
-def write_plan(base, job, angles):
+def write_plan(base, job, angles, accent=None, why='the blue of the method in the paper\'s plots'):
     os.makedirs(os.path.join(base, job, 'shorts'), exist_ok=True)
-    with open(os.path.join(base, job, 'shorts', 'plan.json'), 'w', encoding='utf-8') as f: json.dump({'job': job, 'angles': angles}, f)
+    with open(os.path.join(base, job, 'shorts', 'plan.json'), 'w', encoding='utf-8') as f: json.dump({'job': job, 'accent': ACCENT if accent is None else accent, 'accent_why': why, 'angles': angles}, f)
 
 
 ANGLES = [{'slug': 'accuracy', 'hook': 'How accurate is it on the test split?', 'visual': 'the paper figure of the test split', 'payoff': 'Our method reaches 60.9 accuracy on the test split.',
@@ -308,6 +309,31 @@ class Shorts(unittest.TestCase):
         self.assertEqual(code, 0, out); self.assertIn('REVIEW hook       frame 0 has little to look at: 11% of it shows any detail', out)
         make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'detail0': 0.31}})
         self.assertNotIn('little to look at', self.short()[1])
+
+    def test_every_paper_gets_its_own_accent_colour(self):
+        make_short(self.base, 'p1', 'accuracy')
+        P = os.path.join(self.base, 'p1', 'shorts', 'accuracy', 'script.json')
+        with open(P) as f: script = json.load(f)
+        def short_with(accent):
+            if accent is None: script['short'].pop('accent', None)
+            else: script['short']['accent'] = accent
+            with open(P, 'w') as f: json.dump(script, f)
+            return self.short()[1]
+        self.assertIn('choose one colour for this paper as "#rrggbb"', short_with(None))
+        self.assertIn('choose one colour for this paper as "#rrggbb"', short_with('blue'))
+        self.assertIn("is the engine's default green, a company's brand colour", short_with('#76b900'))
+        self.assertIn('is too dark', short_with('#102a66'))
+        self.assertIn('is nearly gray', short_with('#c8ccd0'))
+        self.assertIn("differs from the plan's #3fd0ff: the shorts of one paper share its colour", short_with('#ff9f43'))
+        self.assertNotIn('accent', short_with('#3FD0FF'))
+        write_plan(self.base, 'p1', ANGLES, accent='')
+        code, out = self.run_py('check_short.py', '--plan', 'p1')
+        self.assertEqual(code, 1); self.assertIn('choose one colour for this paper', out)
+        write_plan(self.base, 'p1', ANGLES, why='')
+        self.assertIn('"accent_why" is missing', self.run_py('check_short.py', '--plan', 'p1')[1])
+        write_plan(self.base, 'p1', ANGLES)
+        code, out = self.run_py('check_short.py', '--plan', 'p1')
+        self.assertEqual(code, 0, out); self.assertIn('accent  #3fd0ff', out)
 
     def test_license_names_on_the_end_card_are_not_numbers(self):
         end = "export const end = () => shortEndCard({ lines: ['%s'] });\n"

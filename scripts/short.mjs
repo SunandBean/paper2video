@@ -96,13 +96,14 @@ function plan(job) {
 }
 
 // First run of an angle: script.json and scenes.js from templates/short/, filled with what the plan and the job already say.
-function scaffold(job, J, slug, angle) {
+function scaffold(job, J, slug, angle, planDoc) {
   const S = path.join(J, 'shorts', slug), T = path.join(ROOT, 'templates', 'short');
   const parent = readJson(path.join(J, 'script.json')) || {}, script = readJson(path.join(T, 'script.json'));
   Object.assign(script, { arxiv: parent.arxiv ?? '', title: parent.title ?? '', lang: parent.lang ?? 'en', tts: parent.tts ?? {} });
   // the plan's hook opens the short, its payoff sentence and payoff claims go where the template has the number
   const [scene, k] = String(script.short.payoff).split('.'), payoff = script.scenes.find(s => s.id === scene);
   script.short.payoff_claims = angle.payoff_claims || [];
+  script.short.accent = planDoc.accent || '';   // the paper's colour, chosen once in the plan
   script.short.claims[script.short.payoff] = angle.payoff_claims || [];
   if ((angle.figures || []).length) script.short.figures['hook.0'] = angle.figures;
   script.scenes[0].s[0] = [angle.hook || '', angle.hook || ''];
@@ -122,7 +123,7 @@ function build(job, slug, pass) {
   if (!angle) { console.error(`p2v short: '${slug}' is not an angle of ${job}/shorts/plan.json (angles: ${(planDoc.angles || []).map(a => a.slug).join(', ') || 'none'})`); return 2; }
   const others = shortsOf(J).filter(d => d !== slug);
   if (others.length >= MAX_SHORTS) { console.error(`p2v short: ${job} already has ${others.length} shorts (${others.join(', ')}); the limit is ${MAX_SHORTS} per paper`); return 2; }
-  if (!fs.existsSync(path.join(S, 'script.json'))) return scaffold(job, J, slug, angle);
+  if (!fs.existsSync(path.join(S, 'script.json'))) return scaffold(job, J, slug, angle, planDoc);
 
   step(`1/9 check ${ref}`);
   // What the last preview measured (text positions, fill, on-screen numbers) says nothing about the files as they are

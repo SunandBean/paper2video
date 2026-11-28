@@ -4,6 +4,7 @@
  "lang": "en",
  "tts": { "engine": "silent", "voice": "af_heart", "speed": 1.0 },
  "format": { "w": 1080, "h": 1920, "fps": 30 },
+ "short": { "accent": "#a78bfa" },
  "scenes": [
   { "id": "hook", "label": "", "s": [["Does a short fill the whole phone screen?", "Does a short fill the whole phone screen?"], ["The picture runs edge to edge, and only the text stays inside the safe area.", "The picture runs edge to edge, and only the text stays inside the safe area."]] },
   { "id": "payoff", "label": "", "s": [["The payoff card: the new method scores 60.9 on the example metric, the baseline 59.2.", "The payoff card: the new method scores sixty point nine on the example metric, the baseline fifty-nine point two."], ["Long sentences are cut into caption chunks of two lines, and every chunk stays inside the safe area.", "Long sentences are cut into caption chunks of two lines, and every chunk stays inside the safe area."]] },

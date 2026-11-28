@@ -111,7 +111,9 @@ method always wins. The payoff number is the claim's number, it is the paper's o
 condition, and it is not a cherry-picked row set against the paper's headline. A hook figure and a payoff number
 that come from different variants or settings of the method must not be presented as one result.
 
-**S5. Screen** (with `build/preview_*.jpg` and `build/preview_safe_*.jpg`). On-screen numbers = captions = claims.
+**S5. Screen** (with `build/preview_*.jpg` and `build/preview_safe_*.jpg`). The short has a colour of its own
+(`short.accent`; `plan.json` says where it comes from): it fits the paper, it is not a company's brand colour, and
+text drawn in it reads. On-screen numbers = captions = claims.
 Text is readable at phone size and nothing overlaps. On the safe-area sheets (yellow box = safe area, red = covered
 by platform UI, cyan = the 4:5 feed crop) every word and every number is inside the yellow box. Outside it the frame
 is full: figures, columns, animation or a backdrop run to all four edges, and no sheet shows a large flat empty

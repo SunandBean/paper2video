@@ -16,7 +16,7 @@
 // Text sizes follow phone legibility: a 1080 px frame is shown about 390-430 pt wide, so 36 px (13-14 pt) is the floor
 // for notes and credits and 40 px and up is used for everything else.
 // Numbers are never animated as counting digits: every string drawn is checked against claims.json.
-import { W, H, C, FONT, SAFE, CAPTION_BAND, clamp, lerp, ease, eo, seg, rng, txt, rrect, panel, chip } from '/engine/core.js';
+import { W, H, C, ACCENT, FONT, SAFE, CAPTION_BAND, clamp, lerp, ease, eo, seg, rng, txt, rrect, panel, chip } from '/engine/core.js';
 
 export const ZONE = { x: SAFE.x, y: SAFE.y, w: SAFE.w, h: SAFE.h - CAPTION_BAND, cx: SAFE.x + SAFE.w / 2 };
 export const FRAME = { x: 0, y: 0, w: W, h: H };
@@ -71,7 +71,7 @@ export const tagChip = (ctx, tag, a = 1) => (tag ? chip(ctx, tag, ZONE.x + 4, ZO
 // bottom third and motes that rise through the frame. Scenes without a figure or chart behind them use it so that the
 // strips above and below the safe area are never flat.
 const MOTES = (() => { const r = rng(71); return Array.from({ length: 64 }, () => ({ x: r() * W, y: r() * (H + 200), v: 26 + r() * 60, s: 2 + r() * 6, p: r() * 6.28, a: .10 + r() * .32 })); })();
-export function ambient(ctx, t, color = C.green, a = 1) {
+export function ambient(ctx, t, color = ACCENT, a = 1) {
   if (a <= 0) return;
   ctx.save(); ctx.globalAlpha = a;
   const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -117,7 +117,7 @@ export function portraitView(camera, { fov = 45, width = .6, at = .5 } = {}) {
 //   import * as full from '/jobs/<id>/scenes.js';
 //   export const hook = () => reuse3D(full.rig(), { fov: 40, width: .7, at: .42, overlay(ctx, S) { tagChip(ctx, TAG); } });
 // glow, color: the short's animated backdrop is added over the scene as light (default on).
-export function reuse3D(obj, { fov = null, width = .6, at = .5, overlay = null, captionTop, glow = true, color = C.green } = {}) {
+export function reuse3D(obj, { fov = null, width = .6, at = .5, overlay = null, captionTop, glow = true, color = ACCENT } = {}) {
   need(obj && obj.scene && obj.camera && obj.camera.isPerspectiveCamera, 'reuse3D needs a factory result with a 3D scene and a perspective camera (2D scenes of the full video are laid out for 16:9: draw them again for the short)');
   let design = fov ?? obj.camera.fov, set = null;
   return {
@@ -211,7 +211,7 @@ export function place(ctx, img, r, { focus = [.5, .5], at = [r.x + r.w / 2, r.y 
 // ("K. Kim, arXiv 2610.35607 · CC BY 4.0"). heading: an optional box of up to two lines under the upper label from
 // sentence headingAt on. labelInTagRow: true puts the upper label next to the tag instead of under it (a short label),
 // which leaves the upper image more room. All text stays in SAFE; the images run to the frame edges.
-export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .05, tag = '', aside = '', labelInTagRow = false, note, credit, heading = '', headingAt = 0, color = C.green }) {
+export function figureCompare({ top, bottom, seam = SEAM, zoom = 1.18, push = .05, tag = '', aside = '', labelInTagRow = false, note, credit, heading = '', headingAt = 0, color = ACCENT }) {
   for (const [k, p] of [['top', top], ['bottom', bottom]]) need(p && Array.isArray(p.frames) && p.frames.length >= 1 && p.frames.length <= 2 && String(p.label ?? '').trim(), `figureCompare ${k} needs frames (1 or 2) and a label`);
   need(String(note ?? '').trim() && String(credit ?? '').trim(), 'figureCompare needs note and credit (a paper figure is shown with its source, license and changes)');
   const inRow = labelInTagRow && tag, half = CAPTION_BAND / 2, row = 58, yTop = SAFE.y + (tag ? 62 : 6), yBottom = seam + half + 8, yNote = SAFE.y + SAFE.h - 112;
@@ -316,7 +316,7 @@ export function figurePanel({ frames = [], tag = '', note, credit, plate = '#fff
 export const FLOOR = Math.round(H * 1595 / 1920);   // 40 px above the lower edge of the 4:5 crop (y 285..1635)
 // x, w: the part of ZONE the group takes (default: all of it), for two groups side by side; line: false leaves the
 // floor line to another group that already drew it.
-export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1, x: gx = ZONE.x + 6, w: gw = ZONE.w - 12, line = true }) {
+export function columns(ctx, S, rows, { top, color = ACCENT, grow = () => 1, x: gx = ZONE.x + 6, w: gw = ZONE.w - 12, line = true }) {
   const n = rows.length, gap = Math.min(20, gw * .05), x0 = gx, cw = (gw - gap * (n - 1)) / n, dock = ZONE.y + ZONE.h - 10, F = FLOOR;
   const max = Math.max(...rows.map(r => r.max || 0), ...rows.map(r => r.value)) || 1;
   const L = rows.map(r => {
@@ -375,7 +375,7 @@ export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1, x:
 // sentence: the sentence that brings the columns in. The number itself is on screen from the scene's first frame.
 // limit: { text, at, color } the condition or limit that goes with the number, shown from sentence `at` (default 1) on
 // in a panel under the qualifier (at most two lines of 36 px).
-export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', rows = [], race = false, sentence = 0, limit = null, color = C.green }) {
+export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', rows = [], race = false, sentence = 0, limit = null, color = ACCENT }) {
   need(String(value ?? '').trim() && String(label ?? '').trim(), 'payoffCard needs value and label');
   need(rows.length >= 2 && rows.length <= 4, 'payoffCard needs 2-4 rows (the comparison the number belongs to)');
   rows.forEach((r, i) => need(String(r.label ?? '').trim() && Number.isFinite(r.value) && r.value >= 0, `payoffCard row ${i} needs a label and a value >= 0`));
@@ -421,7 +421,7 @@ export function payoffCard({ value, unit = '', label, qualifier = '', tag = '', 
 // `value` is the number as the claim states it, `at` the sentence that brings the half in (default: the first half is
 // there from the scene's first frame, the second comes with sentence `sentence` + 1). heading: an optional line over
 // both; qualifier: the conditions both numbers share; limit: { text, at, color } as in payoffCard.
-export function twoMeasures({ measures = [], heading = '', qualifier = '', tag = '', sentence = 0, limit = null, color = C.green }) {
+export function twoMeasures({ measures = [], heading = '', qualifier = '', tag = '', sentence = 0, limit = null, color = ACCENT }) {
   need(measures.length === 2, 'twoMeasures needs exactly 2 measures (one number: payoffCard)');
   measures.forEach((m, i) => {
     need(String(m.value ?? '').trim() && String(m.label ?? '').trim(), `twoMeasures measure ${i} needs value and label`);
@@ -485,7 +485,7 @@ export function twoMeasures({ measures = [], heading = '', qualifier = '', tag =
 // min > 0 prints "axis starts at <min>", log: true prints "log scale", and the direction is always printed
 // (lowerBetter); note replaces that line. footnote: the conditions. Under the captions the bars are drawn again as
 // wide shapes on the same axis, from the left edge of the frame.
-export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBetter = false, note, footnote = '', tag = '', sentence = 0, color = C.green }) {
+export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBetter = false, note, footnote = '', tag = '', sentence = 0, color = ACCENT }) {
   need(String(heading ?? '').trim(), 'rowBars needs a heading');
   need(rows.length >= 2 && rows.length <= 6, 'rowBars needs 2-6 rows');
   rows.forEach((r, i) => need(String(r.label ?? '').trim() && Number.isFinite(r.value), `rowBars row ${i} needs a label and a numeric value`));
@@ -527,7 +527,7 @@ export function rowBars({ heading, rows = [], min = 0, max, log = false, lowerBe
 // The area under the curve runs on below the x axis to the bottom edge of the frame as a dim base.
 // schematic: true is for a trend the paper shows only as a picture: no value is printed at all and the chart is
 // marked "schematic · not paper data".
-export function curveChart({ heading, points = [], labels = [], highlight = -1, logX = false, reverseX = false, yMin, yMax, xLabel = '', yLabel = '', footnote = '', tag = '', sentence = 0, color = C.green, schematic = false }) {
+export function curveChart({ heading, points = [], labels = [], highlight = -1, logX = false, reverseX = false, yMin, yMax, xLabel = '', yLabel = '', footnote = '', tag = '', sentence = 0, color = ACCENT, schematic = false }) {
   need(String(heading ?? '').trim() && String(xLabel).trim() && String(yLabel).trim(), 'curveChart needs heading, xLabel and yLabel');
   need(points.length >= 2 && points.length <= 12 && points.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1])), 'curveChart needs 2-12 points [[x, y], ...]');
   need(!logX || points.every(p => p[0] > 0), 'curveChart logX needs x > 0');
@@ -582,7 +582,7 @@ export function curveChart({ heading, points = [], labels = [], highlight = -1, 
 // `at` = the narration sentence (index in the scene) that brings a column or step in; without it they follow one
 // another across `sentence`. footnote: the conditions that go with the figure, under the heading for the whole scene.
 // stage: (ctx, S) => {} paints the backdrop instead of the default one (it must fill the frame).
-export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = C.green, arrows = true, stage = null, below = null }) {
+export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], draw = null, footnote = '', tag = '', sentence = 0, color = ACCENT, arrows = true, stage = null, below = null }) {
   need(['columns', 'steps', 'custom'].includes(kind), `keyFigure kind "${kind}" is not columns, steps or custom`);
   need(kind === 'custom' || String(heading ?? '').trim(), 'keyFigure needs a heading');
   if (kind === 'columns') {
@@ -664,7 +664,7 @@ export function keyFigure({ heading, kind = 'columns', rows = [], steps = [], dr
 // draw(ctx, S, box, a) }]. `draw` paints the card's picture in box = { x, y, w, h } (the part of the card under the
 // captions, down to the frame's bottom edge; a = the card's opacity); it must not draw text. footnote: conditions
 // shown under the heading for the whole scene. `at` = the sentence that brings a card in.
-export function tallCards({ heading, cards = [], footnote = '', tag = '', sentence = 0, color = C.green }) {
+export function tallCards({ heading, cards = [], footnote = '', tag = '', sentence = 0, color = ACCENT }) {
   need(String(heading ?? '').trim(), 'tallCards needs a heading');
   need(cards.length >= 2 && cards.length <= 3, 'tallCards needs 2-3 cards');
   cards.forEach((c, i) => need(String(c.title ?? '').trim(), `tallCards card ${i} needs a title`));
@@ -698,7 +698,7 @@ export function tallCards({ heading, cards = [], footnote = '', tag = '', senten
 // lines: credits kept from the long video's end card (authors, arXiv id, license, "not affiliated with the authors",
 // narration voice, and the credit of any paper figure the short showed). It covers the frame, so it also works
 // stacked after another template in the same scene. The play mark and its rings fill the strip under the captions.
-export function shortEndCard({ title, cta = 'Full video on this channel', lines: credits = [], color = C.green, secs = 0 }) {
+export function shortEndCard({ title, cta = 'Full video on this channel', lines: credits = [], color = ACCENT, secs = 0 }) {
   need(String(title ?? '').trim() && String(cta ?? '').trim(), 'shortEndCard needs title and cta');
   return {
     draw(ctx, S) {

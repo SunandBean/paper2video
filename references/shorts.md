@@ -26,7 +26,7 @@ did not already source. A short is also a job with the id `<id>/shorts/<slug>`: 
 | # | Step | Command / output |
 |---|---|---|
 | 1 | Brief | `p2v short <id> --plan` with no plan yet prints the job's claims, its registered figures, the payoffs other shorts already took and the schema (exit 4). It refuses a job whose `VERIFY.md` does not end in `overall: PASS` |
-| 2 | Plan | Write `shorts/plan.json`: 2-3 angles, each `{ slug, hook, visual, payoff, payoff_claims, claims, figures, est_seconds, why }`. For an angle that opens on a paper figure, look at the candidates first (`p2v figures <id>` lists them and writes nothing) and give the figure the id it will be registered under; the plan check only notes that it is not registered yet |
+| 2 | Plan | Write `shorts/plan.json`: the paper's colour (`accent`, `accent_why`: see "The colour") and 2-3 angles, each `{ slug, hook, visual, payoff, payoff_claims, claims, figures, est_seconds, why }`. For an angle that opens on a paper figure, look at the candidates first (`p2v figures <id>` lists them and writes nothing) and give the figure the id it will be registered under; the plan check only notes that it is not registered yet |
 | 3 | Show the plan | `p2v short <id> --plan` again checks it and prints the angles. Show them to the user; build the one they pick (one by default) |
 | 4 | Skeleton | `p2v short <id> <slug>` creates `script.json` and `scenes.js` from `templates/short/` (exit 4) |
 | 5 | Write | The script and the scenes (rules below). For a paper figure of the angle being built: extract it (`p2v figures <id> --page N --object K`), register it in `figures.json` and do its third-party check (rules 1, 2 and 8 below). Angles that are not built need none of this |
@@ -59,7 +59,7 @@ paper figure with third-party content comes out `open`, for the user to settle.
 ```json
 { "title": "...", "lang": "en", "tts": {},
   "format": { "w": 1080, "h": 1920, "fps": 30 },
-  "short": { "payoff": "reward.0", "payoff_claims": ["c71", "c68"],
+  "short": { "accent": "#3fd0ff", "payoff": "reward.0", "payoff_claims": ["c71", "c68"],
              "claims":  { "hook.0": ["c01"], "how.0": ["c22", "c23"], "reward.0": ["c71", "c68", "c74"] },
              "figures": { "hook.0": ["stop-base", "stop-ours"] },
              "allow_numbers": ["2610.35607"] },
@@ -123,6 +123,30 @@ paper figure with third-party content comes out `open`, for the user to settle.
 - Scene `label` stays `""` in a short: its chip would land on the tag.
 - Two shorts of one job may not share a payoff claim (or one derived from it) or a payoff number, and may not open
   on the same figure.
+
+## The colour
+
+Every paper gets one colour of its own, the `accent`. It tints the backdrop of the whole short and draws what
+belongs to the paper: its bars and columns, the payoff number, the end card. Choose it while planning, after reading
+the paper, and write it into `plan.json` with a few words on where it comes from:
+
+```json
+{ "job": "1903.11027", "accent": "#5b8cff", "accent_why": "night driving is the angle; the blue of the paper's lidar plots",
+  "angles": [ ... ] }
+```
+
+- **Where it comes from:** the colour the paper's own figures give its method or its data, or the subject (night
+  scenes: a deep blue; a robot kitchen: a warm orange). Not a random pick and not the same colour for every paper.
+- **Not a company's brand colour**, even for a paper from that company: the short is not affiliated with the
+  authors, and a brand colour says it is. The engine's default green is one, and the check refuses it.
+- **Readable:** the payoff number is drawn in it on the dark background, so it needs a contrast of 4.5 or more,
+  and it has to be a colour, not a gray. The check measures both.
+- **One per paper.** The skeleton copies it into `short.accent` of every short of the job, and the check holds them
+  to it. The templates take it as their `color` unless a scene gives another one; a hand-written scene imports it:
+  `import { ACCENT } from '/engine/core.js'`.
+- **Other colours are for contrast inside a scene:** gray for baselines (the templates do that), and one colour
+  from the palette (`C.cyan`, `C.orange`, `C.pink`, `C.purple`, `C.yellow`) for a second method or a second
+  measure. Do not use `C.green` for the paper: it is the full video's accent and the brand green named above.
 
 ## The frame: full bleed
 
