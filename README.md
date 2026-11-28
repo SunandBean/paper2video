@@ -83,6 +83,9 @@ p2v models reviewer=codex  # the second reviewer: agent[:model] (a subagent), cl
                            # cmd:<command>, or off; also verifier=agent[:model] and writer=<model> (for `p2v run`)
 p2v verify <job>           # verifier brief, then accepts VERIFY.md only for the files as they are now
 p2v review <job>           # second review by the chosen model -> jobs/<job>/REVIEW.md (OK, MINOR or BLOCKER)
+p2v bench run <arxiv id> --writers claude:sonnet,codex:gpt-6-luna,agy:gemini-4-neon-high
+                           # the same paper made by each writer model (any harness), same verifier and reviewer
+p2v bench score <dir>; p2v bench report <dir>   # grade every video blind, then one table: cost, rounds, checks, scores
 # a channel mark on shorts: <work folder>/brand/brand.json { "name", "logo", "position" } + the logo file (references/shorts.md)
 p2v render <job> [--workers N] [--gpu auto|cpu]   # GPU (Metal on macOS, Vulkan on Linux) and parallel pages by default
                            # build/frames is deleted once the MP4 checks out; --keep-frames keeps it

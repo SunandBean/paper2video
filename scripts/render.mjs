@@ -111,7 +111,10 @@ const openPage = async () => {
   return page;
 };
 const start = async l => {
-  browser = await chromium.launch({ headless: true, args: l.args, env: { ...process.env, ...l.env } });
+  // P2V_BROWSER_NO_SANDBOX=1: for a caller that is itself sandboxed (an agent harness that confines its shell). Chromium
+  // cannot start its own sandbox inside another one; the outer sandbox is then what confines it.
+  const extra = /^(1|true|yes)$/i.test(process.env.P2V_BROWSER_NO_SANDBOX || '') ? ['--no-sandbox', '--disable-setuid-sandbox'] : [];
+  browser = await chromium.launch({ headless: true, args: [...l.args, ...extra], env: { ...process.env, ...l.env } });
   const page = await openPage();
   return [page, await page.evaluate(() => window.gpuInfo())];
 };

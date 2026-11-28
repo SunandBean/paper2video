@@ -20,6 +20,10 @@ Who is this for, what do they already know, what is the "so what" (industry rele
 | scene id | 2D/3D | template / custom | what moves, per sentence (S.P(k)) | on-screen numbers |
 |---|---|---|---|---|
 
+### Mechanism scenes (references/mechanism-scenes.md), one row per scene drawn for this paper
+| scene id | after it the viewer can say (one sentence, no "and") | the concrete case | the change one can see | where cue |
+|---|---|---|---|---|
+
 ## 5. Approximations and opinions (must be labeled on screen)
 
 ## 6. Open questions for the verifier

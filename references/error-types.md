@@ -14,7 +14,8 @@ factor or the whole change, one scene or the full benchmark. Two table rows are 
 
 **2. Missing condition: the number is right, a qualifier that changes its meaning is gone** (9). Baseline, model,
 batch size, date, budget, "simulated", "zero-shot", "after fine-tuning", hardware and input size. The condition
-travels with the number everywhere it appears: narration, on-screen label, and any title or description.
+travels with the number: said in the sentence, or drawn on screen in the same scene (a chart heading, a footnote, a
+label), and again in any title or description that repeats the number. It need not be said when the scene shows it.
 - "Cerebras needs 22.89% of an H100's time per token." → "At low batch, Cerebras needs 22.89% of an H100's time per token."
 - "One analytic example bounds MinionS at 4.75 times the cloud-only latency." → "One analytic example, a small local model with a large server model over one round, bounds MinionS at 4.75 times the cloud-only latency."
 

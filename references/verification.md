@@ -148,6 +148,10 @@ What it reads: a copy of the job in `build/review/r<N>/` (`paper.txt`, `meta.jso
 `onscreen.json`, the preview sheets, and `UPLOAD.md` / `upload.json` when a publishing add-on wrote them) with
 `PROMPT.md`, the brief. It does not get `VERIFY.md`, the scene code or this folder.
 
+A command-line verifier (`verifier=claude:<model>`, `codex`, `agy`, ...): `p2v verify` runs it in the job folder with
+`build/VERIFY_brief.md`, read-only, files its answer as a round of VERIFY.md with the `inputs:` line, and holds it to the
+same rules (a row for every id, no failing row under a PASS). The references it needs are copied to `build/refs/`.
+
 Who it is: `p2v models` (`reviewer=`). A subagent (`agent`, `agent:<model>`): the command stops with exit 5 and
 prints the prompt; the subagent writes `REPORT.md` in the packet; run the command again. Another command-line tool
 (`claude:<model>`, `codex`, `gemini`, `grok`, `cmd:<command>`): the command runs it in the packet folder, read-only,
@@ -172,7 +176,8 @@ What the writer does with it:
   it in the next round instead of comparing the new wording with the paper's prose and asking for the old one back.
 - The two readers require opposite changes to the same sentence, or the paper's prose contradicts its own table → do
   not pick a side: stop and report BLOCKED (needs user) with both passages.
-- Still BLOCKER after 2 rounds → stop and report BLOCKED (needs user) with the open rows. After the user decided:
+- Still BLOCKER after 3 rounds (the report, the check of the fixes, and one more) → stop and report BLOCKED (needs
+  user) with the open rows. After the user decided:
   `p2v review <id> --again`.
 
 `p2v render` refuses a job on the current schema until `REVIEW.md` ends in OK or MINOR for the files as they are now

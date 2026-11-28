@@ -144,6 +144,9 @@ def end_card_gaps(J, script):
 
 # ---------- load: numbers per sentence, sentence length ----------
 MAX_NUMBERS, MAX_WORDS = 2, 28    # per sentence: numbers a viewer can hold when hearing it once; narration words
+# Per scene (references/mechanism-scenes.md): of the scenes reviewers named a video's strongest, 2% said 5 or more
+# numbers and 1% four or more coined names; of the weakest, 40% and 19%.
+MAX_SCENE_NUMBERS, MAX_SCENE_TERMS = 4, 3
 
 def load_gaps(C, script):
     """[(sentence key, what is too much)] for sentences that are not excused in claims.json `allow_load`.
@@ -156,6 +159,22 @@ def load_gaps(C, script):
         if len(heavy) > MAX_NUMBERS: out.append((key, f'{len(heavy)} numbers in one sentence ({", ".join(heavy)})'))
         words = len(tts.split())
         if words > MAX_WORDS: out.append((key, f'{words} words of narration in one sentence'))
+    return out
+
+def scene_gaps(C, script):
+    """[(scene id, what is too much)] for scenes (not excused in `allow_load` by their id, and not the end card) whose
+    subtitles say too many numbers or too many acronyms and coined names for one scene."""
+    excused = set((C.get('allow_load') or {}).keys())
+    own = set(TERM.findall(str(script.get('title', '')))) | set(re.findall(r'[A-Za-z0-9\u03c0-]+', str(script.get('title', ''))))
+    out = []
+    for sc in script.get('scenes', [])[:-1]:
+        if sc['id'] in excused: continue
+        subs = [x[0] for x in sc.get('s', [])]
+        heavy = [n for sub in subs for n in nums(sub) if not small(n)]
+        if len(heavy) > MAX_SCENE_NUMBERS: out.append((sc['id'], f'{len(heavy)} numbers said in one scene ({", ".join(heavy)})'))
+        names = sorted({t.rstrip('.') for sub in subs for t in TERM.findall(sub)} - COMMON - own)
+        names = [t for t in names if t.split('-')[0] not in own and not _NOT_A_TERM.fullmatch(t)]
+        if len(names) > MAX_SCENE_TERMS: out.append((sc['id'], f'{len(names)} acronyms and names said in one scene ({", ".join(names)})'))
     return out
 
 
@@ -380,6 +399,9 @@ def warn_rows(J, C, script):
     for key, what in load_gaps(C, script):
         rows.append(('WARN', key, f'{what}: heard once, that is too much. Split the sentence or leave part of it to the screen '
                                   f'(at most {MAX_NUMBERS} numbers and {MAX_WORDS} words per sentence; a sentence that cannot be split: claims.json "allow_load": {{"{key}": "why"}})'))
+    for sid, what in scene_gaps(C, script):
+        rows.append(('WARN', sid, f'{what}: the scenes viewers follow say almost none. Split the scene, or leave the numbers to a chart and the names to a legend '
+                                  f'(references/mechanism-scenes.md; a scene that cannot be split: claims.json "allow_load": {{"{sid}": "why"}})'))
     unlisted, unexplained, weak, small_type = term_gaps(J, C, script)
     for term, key in unlisted:
         rows.append(('WARN', key, f'"{term}" is not in script.json "terms": add it with the words that say what it is and what sets it apart (they are said or drawn where it first appears), '
@@ -479,7 +501,7 @@ def rule_rows(J, C, script):
         add('chart', f'on screen ({sid})', f'{", ".join(used)} with no note on which way is better',
             'is one direction better here (accuracy, error, time, cost)? Then the chart says so ("higher is better" / "lower is better"); if not, say what the scale is')
     if schema_of(C) < SCHEMA:   # the load and the terms of a job made before these were checked: one row each, for the verifier
-        heavy = [k for k, _ in load_gaps(C, script)]
+        heavy = [k for k, _ in load_gaps(C, script)] + [k for k, _ in scene_gaps(C, script)]
         if heavy: add('load', 'script.json', f'{len(heavy)} sentences carry more than {MAX_NUMBERS} numbers or {MAX_WORDS} words: {", ".join(dict.fromkeys(heavy))}',
                       'heard once, can a viewer hold each of these? Name the ones that have to be split')
         terms = detected_terms(script, on)

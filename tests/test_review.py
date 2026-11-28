@@ -118,6 +118,14 @@ class Explanation(unittest.TestCase):
             self.job(d, 'It scores 59.4, 46.9 and 49.4 on the test.', terms={})
             _, out = check(d, 'j'); self.assertIn('3 numbers in one sentence', out); self.assertIn('allow_load', out)
 
+    def test_scene_load(self):
+        C = {'schema': 2, 'claims': []}
+        sc = lambda subs: {'title': 'MolmoAct', 'scenes': [{'id': 'a', 's': [[s, s] for s in subs]}, {'id': 'end', 's': [['Thanks.', 'Thanks.']]}]}
+        self.assertEqual(rules.scene_gaps(C, sc(['It scores 59.4 on PushT.', 'From scratch it scores 46.9.', 'Frozen, 49.4 and 91.1.'])), [])       # four numbers
+        self.assertEqual(len(rules.scene_gaps(C, sc(['It scores 59.4 and 93.8.', 'From scratch, 46.9 and 87.1.', 'Frozen, 49.4.']))), 1)       # five
+        self.assertEqual(len(rules.scene_gaps(C, sc(['It beats OpenVLA and RT-2-X.', 'And SpatialVLA and ThinkAct on LIBERO.']))), 1)        # five names
+        self.assertEqual(rules.scene_gaps({**C, 'allow_load': {'a': 'the comparison is the scene'}}, sc(['It scores 59.4 and 93.8.', 'From scratch, 46.9 and 87.1.', 'Frozen, 49.4.'])), [])
+
     def test_terms_detected(self):
         det = lambda sub: sorted(rules.detected_terms({'title': 'MolmoAct: reasoning in space', 'scenes': [{'id': 'a', 's': [[sub, sub]]}]}))
         self.assertEqual(det('MolmoAct beats π0-FAST and RT-2-X on LIBERO, measured in mIoU.'), ['LIBERO', 'RT-2-X', 'mIoU', 'π0-FAST'])
@@ -226,6 +234,44 @@ class Explanation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:      # the template's default note on a metric where lower is better: a direction row
             J = self.job(d, 'It wins.', terms={}, js=js, onscreen=['error  ·  higher is better'])
             self.assertEqual([r['rule'] for r in rules.rule_rows(J, {'schema': 2, 'claims': []}, json.load(open(os.path.join(J, 'script.json'))))], ['direction'])
+
+
+class BenchAndRemote(unittest.TestCase):
+    def test_remote_accepts_only_pipeline_steps(self):
+        import remote
+        self.assertIsNone(remote.allowed(['preview', '2301.04104']))
+        self.assertIsNone(remote.allowed(['render', '2301.04104', '--gpu', 'cpu', '--workers', '4']))
+        self.assertIsNone(remote.allowed(['tts', '2301.04104/shorts/night-drop']))
+        for ok in (['fetch', '2301.04104'], ['fetch', 'https://arxiv.org/abs/2301.04104v2'], ['fetch', 'hep-th/9901001'], ['check', 'j', '--strict'], ['status', 'j']):
+            self.assertIsNone(remote.allowed(ok), ok)
+        for bad in (['setup'], ['run', 'x'], ['preview'], ['preview', '../etc'], ['preview', 'j; rm -rf /'], ['render', 'j', '--out', '/tmp'],
+                    ['render', 'j', '--gpu'], ['render', 'j', '--gpu', '$(id)'], ['verify', 'j', 'extra'], ['fetch', 'http://evil/x'], ['fetch', '2301.04104', '--x']):
+            self.assertIsNotNone(remote.allowed(bad), bad)
+
+    def test_remote_round_trip(self):
+        import remote, threading
+        from http.server import ThreadingHTTPServer
+        remote.Handler.token = 'tok'
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), remote.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            env = {**os.environ, 'P2V_REMOTE': f'127.0.0.1:{srv.server_address[1]}', 'P2V_REMOTE_TOKEN': 'bad'}
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'remote.py'), 'call', 'preview', 'j'], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2); self.assertIn('wrong token', r.stdout)
+            env['P2V_REMOTE_TOKEN'] = 'tok'
+            r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'remote.py'), 'call', 'setup'], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2); self.assertIn('only these steps', r.stdout)
+        finally: srv.shutdown()
+
+    def test_bench_helpers(self):
+        import bench
+        self.assertEqual(bench.slug('opencode:ollama-local/qwen3.8:27b-mlx'), 'opencode-ollama-local-qwen3.8-27b-mlx')
+        doc = bench.last_json('thinking... {"a": 1}\nfinal: {"id": "x", "scores": {"hook": 3}, "overall": 6}\n')
+        self.assertEqual(doc['overall'], 6); self.assertIsNone(bench.last_json('no json here {oops'))
+        argv, env = bench.harness_cmd('claude', 'sonnet', '/tmp/h', '2301.04104'); self.assertEqual(env, {'P2V_WRITER': 'sonnet'}); self.assertEqual(argv[1:], ['run', '2301.04104'])
+        argv, _ = bench.harness_cmd('codex', 'gpt-6-luna', '/tmp/h', '2301.04104'); self.assertIn('workspace-write', argv); self.assertIn('gpt-6-luna', argv)
+        argv, _ = bench.harness_cmd('agy', 'gemini-4-neon-high', '/tmp/h', '2301.04104')
+        allow = json.loads(argv[argv.index('--settings') + 1])['permissions']['allow']
+        self.assertIn(f'command({bench.P2V})', allow); self.assertFalse(any('python' in a or 'rm' == a[8:-1] for a in allow))
 
 
 class RuleRows(unittest.TestCase):
@@ -377,6 +423,28 @@ class Readers(unittest.TestCase):
             self.assertEqual(run(d, 'gate', 'j')[0], 0)
             code, out = run(d, 'review', 'j', env=self.tool(d, REPORT_BLOCKER)); self.assertEqual(code, 0); self.assertIn('review OK for inputs', out)   # already passed
 
+    def test_verify_with_a_tool(self):
+        """A verifier that is another command-line tool: p2v runs it, files what it says, and holds it to the same rules."""
+        def tool(d, body):
+            f = os.path.join(d, 'fake-verifier.sh')
+            open(f, 'w').write('#!/bin/sh\ntest -f build/VERIFY_brief.md || exit 9\necho "reading the paper"\ncat <<\'EOF\'\n' + body + 'EOF\n')
+            os.chmod(f, os.stat(f).st_mode | stat.S_IXUSR)
+            return {'P2V_VERIFIER': f'cmd:{f}', 'P2V_REVIEWER': 'off'}
+        rows = lambda ids, verdict='ok': '| item | layer | verdict | note | fix |\n|---|---|---|---|---|\n' + ''.join(f'| {i} | 2 | {verdict} | Sec. 1 | none |\n' for i in ids)
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            code, out = run(d, 'verify', 'j', env=tool(d, 'I could not open the files.\n')); self.assertEqual(code, 3, out); self.assertFalse(os.path.exists(os.path.join(J, 'VERIFY.md')))
+            code, out = run(d, 'verify', 'j', env=tool(d, '# Verification: j\n' + rows(['c1', 'flow', 'viewer', 'screen', 'licensing'], 'misleading') + '\noverall: FIX-AND-RERUN\n')); self.assertEqual(code, 1, out)
+            text = open(os.path.join(J, 'VERIFY.md')).read(); self.assertIn(f'inputs: {dg}', text); self.assertIn('verifier: cmd:', text)   # stamped by p2v, not by the tool
+            self.assertIn('Create or edit no file', open(os.path.join(J, 'build', 'VERIFY_brief.md')).read()); self.assertTrue(os.path.exists(os.path.join(J, 'build', 'refs', 'verification.md')))
+            open(os.path.join(J, 'scenes.js'), 'a').write('// fixed\n'); os.utime(os.path.join(J, 'build', 'onscreen.json')); d2 = digest(d, 'j')
+            code, out = run(d, 'verify', 'j', env=tool(d, '## Round 2\n' + rows(['c1', 'screen']) + '\noverall: PASS\n')); self.assertEqual(code, 0, out)
+            text = open(os.path.join(J, 'VERIFY.md')).read(); self.assertIn('## Round 2', text); self.assertIn(f'inputs: {d2}', text); self.assertEqual(text.count('# Verification'), 1)
+            self.assertEqual(run(d, 'gate', 'j', env={'P2V_REVIEWER': 'off'})[0], 0)
+        with tempfile.TemporaryDirectory() as d:      # a PASS without a row for every id is not accepted from a tool either
+            J, dg = self.job(d)
+            code, out = run(d, 'verify', 'j', env=tool(d, '# Verification: j\n' + rows(['c1']) + '\noverall: PASS\n')); self.assertEqual(code, 3, out); self.assertIn('no row for', out)
+
     def test_review_tool_without_a_report(self):
         with tempfile.TemporaryDirectory() as d:
             J, dg = self.job(d)
@@ -403,11 +471,11 @@ class Readers(unittest.TestCase):
             def edit(n):   # a fix, then the preview again (a sheet older than the scenes is a WARN)
                 open(os.path.join(J, 'scenes.js'), 'a').write(f'// fix {n}\n'); os.utime(os.path.join(J, 'build', 'onscreen.json'))
                 return digest(d, 'j')
-            for n in (1, 2):
+            for n in (1, 2, 3):
                 dg = edit(n)
                 open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing']))
                 self.assertEqual(run(d, 'review', 'j', env=self.tool(d, REPORT_BLOCKER))[0], 1)
-            dg = edit(3)
+            dg = edit(4)
             open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing']))
             code, out = run(d, 'review', 'j', env=self.tool(d, REPORT_OK)); self.assertEqual(code, 1); self.assertIn('BLOCKED (needs user)', out)
             code, out = run(d, 'review', 'j', '--again', env=self.tool(d, REPORT_OK)); self.assertEqual(code, 0, out)
@@ -419,7 +487,7 @@ class Readers(unittest.TestCase):
             self.assertEqual(json.load(open(os.path.join(d, 'p2v.config.json'))), {'reviewer': 'agent:haiku', 'writer': 'sonnet'})
             self.assertIn('reviewer  agent:haiku', run(d, 'models')[1])
             self.assertIn('reviewer  off', run(d, 'models', env={'P2V_REVIEWER': 'off'})[1])
-            self.assertNotEqual(run(d, 'models', 'reviewer=nonsense')[0], 0); self.assertNotEqual(run(d, 'models', 'verifier=codex')[0], 0)
+            self.assertNotEqual(run(d, 'models', 'reviewer=nonsense')[0], 0); self.assertNotEqual(run(d, 'models', 'verifier=off')[0], 0)
 
     def test_status(self):
         with tempfile.TemporaryDirectory() as d:

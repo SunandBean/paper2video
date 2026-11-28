@@ -46,6 +46,9 @@
 #   p2v run <link> [overrides]  unattended run through `claude -p` (log in <work>/logs/)
 #   p2v run short <job> [slug]  unattended short of a finished job (one angle: the slug, or the one the run picks)
 #   p2v run --selftest        check that an unattended session can write under the jobs folder and not in the skill
+#   p2v bench run <arxiv id> --writers claude:sonnet,codex:gpt-6-luna,agy:gemini-4-neon-high[,...] [--dir DIR]
+#                             make the same paper's video with each writer model, under the same verifier and reviewer
+#   p2v bench score <DIR> | p2v bench report <DIR>   grade every video blind (references/explain-rubric.md), then the table
 #   p2v paths                 print the resolved folders as export lines
 #
 # Folders (details in scripts/p2v_paths.py): code stays in the skill folder, tools in P2V_TOOLS,
@@ -237,6 +240,9 @@ run_unattended() {
 }
 
 CMD="${1:-help}"; shift || true
+# A sandboxed agent cannot use the tools folder, start the browser or run the readers: with P2V_REMOTE set, those steps are
+# run by `scripts/remote.py serve` outside the sandbox (it accepts nothing else).
+if [ -n "${P2V_REMOTE:-}" ]; then case "$CMD" in fetch|check|status|tts|preview|render|verify|review) exec "$SYSPY" "$ROOT/scripts/remote.py" call "$CMD" "$@" ;; esac; fi
 case "$CMD" in
   setup)   setup ;;
   doctor)  doctor ;;
@@ -250,6 +256,7 @@ case "$CMD" in
            exec node "$ROOT/scripts/render.mjs" "${ARGS[@]}" ;;
   verify|review|status) need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/review.py" "$CMD" "$@" ;;
   models)  exec "$SYSPY" "$ROOT/scripts/review.py" models "$@" ;;
+  bench)   need_tools; exec "$PY" "$ROOT/scripts/bench.py" "$@" ;;
   frames)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/frames.mjs" "$@" ;;
   short)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v short <job> --plan | p2v short <job> <slug>"; exit 2; }; need_job "$1"
            P2V_PY="$PY" exec node "$ROOT/scripts/short.mjs" "$@" ;;

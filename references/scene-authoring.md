@@ -1,5 +1,8 @@
 # Writing scenes
 
+What a scene that explains a mechanism has to do is decided before any code: `references/mechanism-scenes.md` (one
+idea, one concrete case, a change one can see). This page is how to draw it.
+
 `jobs/<id>/scenes.js` exports one factory per scene id in `script.json`:
 
 ```js
