@@ -31,8 +31,11 @@ export const C = {
   bg: '#0b0f14', green: '#76b900', cyan: '#3fd0ff', orange: '#ff9f43', pink: '#ff5c8a',
   purple: '#a78bfa', yellow: '#ffd166', gray: '#8892a0', white: '#f2f5f8', red: '#ff5252', dim: '#3a4452'
 };
+// A short has a plain black background: the frame holds the subject, the text and the captions, and nothing behind
+// them (the user's decision after seeing tinted and animated backdrops). Landscape keeps its dark blue-gray.
+if (PORTRAIT) C.bg = '#000000';
 // The accent of a short: one colour chosen for the paper ("short": { "accent": "#rrggbb" } in its script.json), which
-// the portrait templates use for the backdrop, the paper's own bars and the payoff number. A landscape job has none
+// the portrait templates use for the paper's own bars, the payoff number and the end card. A landscape job has none
 // and keeps C.green everywhere, as it always did.
 export const ACCENT = PORTRAIT && /^#[0-9a-f]{6}$/i.test(String(SCRIPT0.short?.accent ?? '')) ? SCRIPT0.short.accent.toLowerCase() : C.green;
 export const CAMS = [

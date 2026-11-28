@@ -94,6 +94,7 @@ window.TOTAL = TOTAL; window.NFRAMES = Math.ceil(TOTAL * FPS); window.TIMING = T
 
 function bg2d() {
   ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  if (PORTRAIT) return;   // a short's background is plain black: no grid
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 1;
   for (let x = 0; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y < H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }

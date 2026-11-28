@@ -85,7 +85,7 @@ has a number that `payoff_claims` vouch for; the last sentence cites no claim, h
 video; no other short of the job has the same payoff claim or number or opens on the same figure; at most 3 shorts
 per job; every figure file is byte for byte the image object of `paper.pdf` and its caption quote is in the paper;
 the scene that shows a figure also shows its source, license, change and selection note; no text outside the safe
-area (`build/onscreen.json` `violations`); the frame is filled above and below the safe area (`fill`).
+area (`build/onscreen.json` `violations`).
 
 **S2. Qualifiers kept** (the main job of this verifier). For every claim in the brief, list the conditions the paper
 attaches (what exactly was measured: which pass, which part of the model or pipeline, per step or end to end; then
@@ -116,9 +116,9 @@ that come from different variants or settings of the method must not be presente
 text drawn in it reads. Text that belongs to a paper figure (a plot title, a legend) is not shown cut off or at
 caption size outside the yellow box: there it reads as a broken word of the short. On-screen numbers = captions = claims.
 Text is readable at phone size and nothing overlaps. On the safe-area sheets (yellow box = safe area, red = covered
-by platform UI, cyan = the 4:5 feed crop) every word and every number is inside the yellow box. Outside it the frame
-is full: figures, columns, animation or a backdrop run to all four edges, and no sheet shows a large flat empty
-band. The part of a figure that carries the point is not hidden behind the captions. Captions are chunks of a
+by platform UI, cyan = the 4:5 feed crop) every word and every number is inside the yellow box. The background is plain black:
+nothing is put behind or beside the subject to fill the frame (no tinted or animated backdrop, no second copy of
+a figure). The part of a figure that carries the point is not hidden behind the captions. Captions are chunks of a
 sentence: check that no chunk reads as a different claim on its own.
 
 **S6. End card and licensing.** The last sentence points to the full video and claims nothing. The end card carries

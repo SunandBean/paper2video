@@ -31,9 +31,9 @@ did not already source. A short is also a job with the id `<id>/shorts/<slug>`: 
 | 4 | Skeleton | `p2v short <id> <slug>` creates `script.json` and `scenes.js` from `templates/short/` (exit 4) |
 | 5 | Write | The script and the scenes (rules below). For a paper figure of the angle being built: extract it (`p2v figures <id> --page N --object K`), register it in `figures.json` and do its third-party check (rules 1, 2 and 8 below). Angles that are not built need none of this |
 | 6 | Build | `p2v short <id> <slug>`: check, narration, length 45-60 s, preview, check again. Every run measures the frames again (it never reuses the last preview's numbers). It stops with exit 5 and writes `build/VERIFY_brief.md` and `build/CREDITS.md` (what a description has to credit, and what is not cleared) |
-| 7 | Look | Every `build/preview_*.jpg` and `preview_safe_*.jpg`: nothing overlaps, text reads, text inside the yellow box, the frame full outside it. For one exact moment at full size (does a mark touch a label?): `p2v frames <id>/shorts/<slug> --at 16.8 --exact` (works before the render) |
+| 7 | Look | Every `build/preview_*.jpg` and `preview_safe_*.jpg`: nothing overlaps, text reads, text inside the yellow box. For one exact moment at full size (does a mark touch a label?): `p2v frames <id>/shorts/<slug> --at 16.8 --exact` (works before the render) |
 | 8 | Verify | A fresh-context verifier follows `build/VERIFY_brief.md` and the Shorts section of `references/verification.md`, and writes `VERIFY.md`. Fix, build again, and send it back to the same verifier, which appends a round to `VERIFY.md`; at most 3 rounds |
-| 9 | Render | `p2v short <id> <slug>` once more: renders, checks the MP4 (1080x1920, 30 fps, h264 + aac, 45-60 s), checks the text and the fill of the frames, then links the video into the videos folder and refreshes `build/CREDITS.md`. Look at `contact.jpg` and `contact_safe.jpg` (their first tile is frame 0, the frame a feed shows): no large empty area |
+| 9 | Render | `p2v short <id> <slug>` once more: renders, checks the MP4 (1080x1920, 30 fps, h264 + aac, 45-60 s), checks the text again, then links the video into the videos folder and refreshes `build/CREDITS.md`. Look at `contact.jpg` and `contact_safe.jpg` (their first tile is frame 0, the frame a feed shows): no large empty area |
 
 Exit codes of `p2v short`: 0 done, 1 a check failed, 2 usage or the job may not have shorts, 4 something has to be
 written first, 5 the short needs verification. Running a slug again rebuilds only that angle; other angles are read
@@ -127,8 +127,8 @@ under the jobs folder: a problem in the skill itself stops it and is reported, n
 
 ## The colour
 
-Every paper gets one colour of its own, the `accent`. It tints the backdrop of the whole short and draws what
-belongs to the paper: its bars and columns, the payoff number, the end card. Choose it while planning, after reading
+Every paper gets one colour of its own, the `accent`. It draws what belongs to the paper: its bars and columns, the
+payoff number, the end card. The background stays black. Choose it while planning, after reading
 the paper, and write it into `plan.json` with a few words on where it comes from:
 
 ```json
@@ -140,7 +140,7 @@ the paper, and write it into `plan.json` with a few words on where it comes from
   scenes: a deep blue; a robot kitchen: a warm orange). Not a random pick and not the same colour for every paper.
 - **Not a company's brand colour**, even for a paper from that company: the short is not affiliated with the
   authors, and a brand colour says it is. The engine's default green is one, and the check refuses it.
-- **Readable:** the payoff number is drawn in it on the dark background, so it needs a contrast of 4.5 or more,
+- **Readable:** the payoff number is drawn in it on the black background, so it needs a contrast of 4.5 or more,
   and it has to be a colour, not a gray. The check measures both.
 - **One per paper.** The skeleton copies it into `short.accent` of every short of the job, and the check holds them
   to it. The templates take it as their `color` unless a scene gives another one; a hand-written scene imports it:
@@ -149,7 +149,7 @@ the paper, and write it into `plan.json` with a few words on where it comes from
   from the palette (`C.cyan`, `C.orange`, `C.pink`, `C.purple`, `C.yellow`) for a second method or a second
   measure. Do not use `C.green` for the paper: it is the full video's accent and the brand green named above.
 
-## The frame: full bleed
+## The frame
 
 ```
 1080 x 1920
@@ -161,15 +161,19 @@ the paper, and write it into `plan.json` with a few words on where it comes from
 ||                      |    |    y 1208..1440   caption band: 64 px bold, at most two lines; a longer sentence is
 || captions             |    |                   shown as chunks, each timed by its share of the sentence
 |+----------------------+....|
-|  picture                   |    y 1440..1920   picture only: figures, columns and animation carry on to the
-+----------------------------+                   bottom edge
+|  picture                   |    y 1440..1920   picture only: a figure or the columns of a chart may carry on
++----------------------------+                   to the bottom edge
 SAFE = ZONE + caption band = x 48..888, y 288..1440 (840 x 1152)
 ```
 
 **The safe area is a rule for what must be read: text, numbers and captions.** Platform UI covers the top 288 px, the
-bottom 480 px, the left 48 px and the right 192 px, so none of those go there. Everything else fills the whole
-frame: backgrounds, paper figures, charts, illustration and animation run to all four edges. A short that draws only
-inside SAFE leaves the rest of a phone screen empty.
+bottom 480 px, the left 48 px and the right 192 px, so none of those go there. A picture is not bound by it: a
+paper photo (`figureCompare`), a 3D scene or the columns of a chart may run to the edges of the frame.
+
+**The background is plain black.** A frame holds the subject, its labels and the captions, and nothing behind or
+beside them: no tinted or animated backdrop, no blurred copy of a figure, no close-up added to fill a gap. An area
+with nothing in it is black, and that is fine. (Earlier builds tinted the whole frame in one colour and animated it;
+on a phone that was busy, and with the engine's default green it looked like one company's branding.)
 
 The top, left and right margins are the ones Google publishes for vertical video ads. Its bottom margin for ads is
 672 px, a third of the screen; on a normal post the title, caption and audio rows take about 300-450 px, so 480 px
@@ -195,13 +199,9 @@ Sizes follow phone legibility: a 1080 px frame is shown about 390-430 pt wide, s
 other text is 40 px or more and notes and credits are 36 px. `contact.jpg` uses 360 px tiles, close to a phone's
 width in points: text that reads in the sheet at 100% reads on a phone.
 
-Two things are measured, written to `build/onscreen.json` by preview and render, and failed by the check:
-- `violations`: every string drawn outside SAFE.
-- `fill`: the share of the strip above SAFE and of the strip below it that holds a picture, at its lowest over the
-  sampled frames. Under 50% fails. A pixel counts when it differs from the flat background colour, or when it lies
-  under an image drawn with `place()` (so also under `figureCompare`): a dark lawn in a real photo is a picture,
-  not an empty frame. If a strip fails, something there is the bare background: extend the backdrop
-  (`ambient`), let the columns or cards run to the edge, or cover it with the figure.
+One thing is measured, written to `build/onscreen.json` by preview and render, and failed by the check:
+`violations`, every string drawn outside SAFE. (`fill` in the same file says how much of the strips above and below
+SAFE holds anything; it is information only.)
 
 Shapes are not checked for meaning: look at `preview_safe_*.jpg` and `contact_safe.jpg` (yellow = SAFE, red = covered
 by UI, cyan = the 4:5 crop).
@@ -299,14 +299,14 @@ short may show the paper's own result images, and should when the real model out
 
 | Template | Use |
 |---|---|
-| `figurePanel({ frames, tag, note, credit })` | One paper figure shown **whole**, as wide as the safe area, on a plate; the same figure, enlarged and dimmed, fills the frame behind it. For plots and diagrams, which are read with their axes, legend and title: use this, not `figureCompare`. `frames`: 1-3 of `{ img, label, at, marks }` shown one after another; `marks` are dashed rings around a region. The rest of the frame is the calm dark backdrop: a plot is busy enough, and anything else next to it competes with it and with the captions. (`below: true` adds a close-up of the figure under the captions, around its first mark or a frame's `close: [fx, fy]`; `below: FIG['other-panel']` shows another panel whole there. Only when the close-up is itself the point, and never aimed at the figure's own text) |
+| `figurePanel({ frames, tag, note, credit })` | One paper figure shown **whole**, as wide as the safe area, on a plate over the black background. For plots and diagrams, which are read with their axes, legend and title: use this, not `figureCompare`. `frames`: 1-3 of `{ img, label, at, marks }` shown one after another; `marks` are dashed rings around a region. The rest of the frame is black: a plot is busy enough, and anything else next to it competes with it and with the captions. (`below: true` adds a close-up of the figure under the captions, around its first mark or a frame's `close: [fx, fy]`; `below: FIG['other-panel']` shows another panel whole there. Only when the close-up is itself the point, and never aimed at the figure's own text) |
 | `figureCompare({ top, bottom, tag, aside, note, credit, heading })` | Two paper images on the whole frame, one above the captions and one below (this scene moves the captions to `seam`, between the images). Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
 | `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence. Columns suit values far apart (41.7 against 7.3); for values within about twice each other use `rowBars` |
 | `twoMeasures({ measures, heading, qualifier, limit })` | Two results with different units side by side (a speed-up and a memory saving, an accuracy and a time): each half has its number, label and 2-3 columns on its own axis, with a divider between them. The second half comes in with the scene's second sentence (`at` per measure changes that) |
 | `rowBars({ heading, rows, min, log, lowerBetter, footnote })` | A result table with 2-6 rows as horizontal bars: label and value on one line, the bar under it. The axis note is printed (`axis starts at 50`, `log scale`, the direction); the bars are drawn again under the captions on the same axis |
 | `curveChart({ heading, points, labels, highlight, xLabel, yLabel, logX, footnote })` | A curve of 2-12 points drawn point by point, with the values of chosen points printed; the area under it runs on to the bottom edge. `schematic: true` for a trend the paper only shows as a picture: no values, marked `schematic · not paper data` |
 | `keyFigure({ heading, kind, rows \| steps \| draw, footnote, stage })` | `columns` (2-4), `steps` (2-4 cards with arrows; `arrows: false` for fact cards), or `custom` (`draw(ctx, S, { zone, frame })` paints the whole frame; `heading` is optional, so it can be a hook) |
-| `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions. The card itself is a dark panel and counts as empty for the fill check: `draw` has to fill most of its box |
+| `tallCards({ heading, cards, footnote })` | 2-3 cards side by side that run to the bottom edge: text on top, `draw(ctx, S, box, a)` paints the picture under the captions. |
 | `shortEndCard({ title, cta, lines })` | The pointer to the full video and the credits of the long video's end card |
 
 **A 3D scene of the full video** can be shown again instead of being drawn anew: `reuse3D(full.someScene(), { fov,
@@ -325,8 +325,7 @@ export const hook = () => reuse3D(full.rig(), {
 ```
 
 `S.P(k)` counts the short's sentences, so give the short's scene as many sentences as the animation expects, or
-drive it by `S.t`. The short's backdrop is added over the scene as light, which fills the frame around a scene that
-sits on the flat background (`glow: false` turns that off). 2D scenes of the full video are laid out for 1920x1080
+drive it by `S.t`. The scene's own background colour is replaced by the short's black. 2D scenes of the full video are laid out for 1920x1080
 and are drawn again for the short. A short that imports the job's scenes has them in its `inputs:` hash.
 
 Numbers are never animated as counting digits: every string drawn is checked against the claims. A template throws
@@ -417,7 +416,7 @@ import { C, W, H, eo, seg, rrect, arrow, rng } from '/engine/core.js';
 const DOTS = (() => { const r = rng(7); return Array.from({ length: 90 }, () => [r(), r(), r()]); })();   // fixed: every render is the same
 export const how = () => ({
   draw(ctx, S) {
-    ambient(ctx, S.t, C.cyan, .6);                                   // 1. a backdrop that fills the frame
+    ambient(ctx);                                                    // 1. the plain black background
     const settle = eo(S.P(0, .1, .8));                               // 2. the picture: to the frame edges, moving from frame 0
     for (const [u, v, w] of DOTS) {
       const x = W * u + (W / 2 - W * u) * settle * .7 + Math.sin(S.t * 2 + w * 6) * 12 * (1 - settle), y = H * v;
@@ -437,7 +436,7 @@ through the part a..b of sentence k's time (0 before, 1 after). Tie every reveal
 
 | Helper | What it does |
 |---|---|
-| `ambient(ctx, t, color, alpha)` | Animated backdrop over the whole frame. First call of a scene with no figure or chart behind it |
+| `ambient(ctx)` | The plain black background over the whole frame. First call of a scene that draws its own picture |
 | `tagChip(ctx, tag, alpha)` | The paper's name at the top left of ZONE. A hand-written scene calls it itself; returns the chip's width |
 | `pill(ctx, text, x, y, { size, weight, color, bg, alpha, align })` | Text on a dark plate, readable over a picture. (x, y) is the plate's **top** left (top right with `align: 'right'`); the plate is `1.42 * size` tall; returns its width |
 | `block(ctx, text, x, y, maxW, { size, weight, lh, align, color, alpha, shadow })` | Wrapped text; y is the **top** of the first line; returns the y under the last line |
@@ -481,8 +480,8 @@ same rule as for a job.
 - Embedded images other than JPEG and 8-bit Flate RGB or gray (JPEG 2000, CMYK, indexed colour) are not written
   as they are stored: take the region with `--rect` instead. Where the PDF draws an image upside down, `flip` is
   set by hand.
-- A measure of what a picture shows. `fill` says the frame is not bare background and `detail0` that frame 0 is
-  not just a backdrop; neither can tell a good picture from a busy one. That stays with the verifier and the user.
+- A measure of what a picture shows. `detail0` says that frame 0 is not just the black background; it cannot tell
+  a good picture from a busy one. That stays with the verifier and the user.
 - Word-level caption timing (needs alignment from the TTS engine). Chunks are timed by their share of the text;
   a chunk boundary after punctuation moves to the nearest pause found in the narration (`timing.json` `pauses`).
 - Frame rates other than 30, and 1:1 and 4:5 formats. The player and the safe area follow `format`, but the

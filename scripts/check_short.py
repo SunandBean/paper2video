@@ -45,8 +45,7 @@ Rules (each one is a FAIL):
     the license and the change ("cropped")
   * every figure records what else is in the picture and under which terms (third_party); an open item is listed
     for the user, it does not fail
-  * no text outside the safe area, and no empty frame above or below it (build/onscreen.json "violations" and "fill",
-    written by preview and render): backgrounds, figures and animation fill the frame
+  * no text outside the safe area (build/onscreen.json "violations", written by preview and render)
 Then the claims the short uses go through the same checks as a job (scripts/check_claims.py): quotes and table rows
 against paper.txt, and every number in subtitles, narration, scenes.js and on screen covered by one of those claims.
 """
@@ -68,7 +67,6 @@ MAX_HOOK_WORDS = 10       # about 3.5 s of speech: the first sentence rides on t
 MIN_HOOK_DETAIL = 0.2     # share of frame 0 with clear local contrast: hook pictures measured 0.27-0.61, a backdrop with a few labels 0.08-0.12
 MAX_FIRST_WORDS = 30      # words drawn in frame 0: more than this and the still of a feed is a page of text, not a picture
 MAX_ENLARGE = 4.0         # a paper image drawn wider than this many times its stored width looks soft on a phone
-MIN_FILL = 0.5            # smallest share of non-background pixels allowed above and below the safe area
 # Openers that could sit in front of any paper. A hook has to be about this paper.
 STOCK = ['did you know', "you won't believe", 'you wont believe', 'what if i told you', 'this changes everything',
          'game changer', 'game-changer', 'game-changing', 'mind-blowing', 'mind blowing', 'blow your mind', 'scientists just',
@@ -210,7 +208,7 @@ def hook_of(name, script):
             'figures': list((short.get('figures') or {}).get(sent[0][0], [])) if sent else []}
 
 # ---------- the accent colour ----------
-BG = (0x0b, 0x0f, 0x14)   # C.bg of engine/core.js
+BG = (0, 0, 0)   # the plain black background of a short (engine/core.js)
 def _lum(rgb):
     f = lambda v: v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
     r, g, b = (f(v / 255) for v in rgb); return 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -376,20 +374,6 @@ def figure_rows(P, job, S, script, on):
             else: rows.append(('PASS', f'fig {i}', 'the first frame carries its source, license, change and selection note'))
     return rows, allow
 
-def fill_rows(on, ref=''):
-    """The full-bleed audit of the last preview or render: no empty band above or below the safe area."""
-    rows, fill = [], on.get('fill')
-    if not isinstance(fill, dict): return rows
-    when = f' Measured by the {on.get("mode", "preview")} of {str(on.get("at", ""))[:16].replace("T", " ")} UTC; `p2v preview {ref}` measures again.' if ref else ''
-    for region, where in (('top', 'above the safe area (y < 288)'), ('bottom', 'below the safe area (y > 1440)')):
-        r = fill.get(region) or {}
-        if isinstance(r.get('min'), (int, float)) and r['min'] < MIN_FILL:
-            rows.append(('FAIL', 'full bleed', f'the frame {where} is only {r["min"] * 100:.0f}% filled at {r.get("at", "?")} s (minimum {MIN_FILL * 100:.0f}%): '
-                         'the rest is the flat background colour with no picture on it. Backgrounds, figures and animation must fill the frame '
-                         '(a paper image drawn with place() counts in full, however dark); only text stays in the safe area.' + when))
-    return rows
-
-
 # ---------- a short ----------
 def short_rows(job, slug):
     """(rows, subset claims document, script, short folder, parent folder) for the short <job>/shorts/<slug>."""
@@ -489,7 +473,6 @@ def short_rows(job, slug):
                 for n in re.findall(r'\d+(?:\.\d+)?', tok): allow.setdefault(n, f'name "{tok}" in the source of {c["id"]}')
     for v in on.get('violations') or []:
         rows.append(('FAIL', 'safe area', f'"{v.get("text", "")[:50]}" ({v.get("scene")}) is drawn {v.get("over")} px outside the safe area'))
-    rows += fill_rows(on, f'{job}/shorts/{slug}')
     d0 = (on.get('fill') or {}).get('detail0') if isinstance(on.get('fill'), dict) else None
     opens_on_figure = bool(sent and fmap.get(keys[0]))   # a paper figure in frame 0 is the picture, however calm the frame around it
     if isinstance(d0, (int, float)) and d0 < MIN_HOOK_DETAIL and not opens_on_figure:
@@ -518,7 +501,6 @@ def short_rows(job, slug):
         held(keys[-1], 'last sentence: points to the full video, no claim, no number', also=('end card',))
     if payoff in keys: held(payoff, f'payoff sentence: its numbers come from payoff_claims {payoff_claims}; no other short of the job shares them or the opening figure', also=('payoff', 'plan', 'count'))
     if 'violations' in on: held('safe area', 'no text outside the safe area')
-    if isinstance(on.get('fill'), dict): held('full bleed', f'frame filled above and below the safe area (lowest: top {on["fill"].get("top", {}).get("min")}, bottom {on["fill"].get("bottom", {}).get("min")}; minimum {MIN_FILL})')
     return rows, {'paper': doc.get('paper', ''), 'claims': claims, 'allow_numbers': allow}, script, S, P
 
 def check_ref(ref, strict=False):
@@ -736,16 +718,10 @@ def cmd_verify_brief(ref, digest):
             if tp.get('open'): out.append(f'  - still open, for the user: {cell(tp["open"])}')
             for k in [x[0] for x in sent if i in fmap.get(x[0], [])]: out.append(f'- short {k}: {cell(by_key.get(k, ""))}')
             out += ['- must be on screen in the same scene: ' + ', '.join(f'"{x}"' for x in on_screen_needs(f, str(meta.get('license', '')))), '']
-    fill = on.get('fill') if isinstance(on.get('fill'), dict) else None
-    out += ['## Full bleed', '',
-            'Only text, numbers and captions stay inside the safe area (the yellow box). Backgrounds, figures and animation fill the',
-            'whole 1080x1920 frame: on every preview_safe sheet the frame is filled outside the yellow box, with no large empty',
-            'band, and no text or number sits outside it.']
-    if fill:
-        for region in ('top', 'bottom'):
-            r = fill.get(region) or {}
-            if isinstance(r.get('min'), (int, float)): out.append(f'- {region}: at least {r["min"] * 100:.0f}% filled in every sampled frame (lowest at {r.get("at", "?")} s; the check fails under {MIN_FILL * 100:.0f}%)')
-    else: out.append('- no fill measurement in build/onscreen.json: judge from the sheets.')
+    out += ['## The frame', '',
+            'The background of a short is plain black. Only text, numbers and captions have to stay inside the safe area (the yellow',
+            'box); a picture that is shown (a paper figure, a chart, a 3D scene) may run to the edges of the frame. Nothing else is',
+            'put behind or beside the subject: no tinted or animated backdrop, no second copy of a figure.']
     out += ['', '## What the shortening kept, claim by claim', '',
             'For each claim: the paper\'s own words, how the verified full video said it, and how the short says it.',
             'Check every condition the paper attaches (what exactly was measured: which pass, which part of the model, which step',

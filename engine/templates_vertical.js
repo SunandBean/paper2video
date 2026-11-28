@@ -66,32 +66,13 @@ export function pill(ctx, s, x, y, { size = 36, weight = 700, color = C.white, b
 }
 export const tagChip = (ctx, tag, a = 1) => (tag ? chip(ctx, tag, ZONE.x + 4, ZONE.y + 48, '#ffffff', a, 36) : 0);   // returns the chip's width
 
-// ---------- full-frame layers (no text) ----------
-// Animated backdrop that fills the frame: a colour wash, two slow glows, a perspective floor that scrolls in the
-// bottom third and motes that rise through the frame. Scenes without a figure or chart behind them use it so that the
-// strips above and below the safe area are never flat.
-const MOTES = (() => { const r = rng(71); return Array.from({ length: 64 }, () => ({ x: r() * W, y: r() * (H + 200), v: 26 + r() * 60, s: 2 + r() * 6, p: r() * 6.28, a: .10 + r() * .32 })); })();
+// ---------- the background ----------
 export function ambient(ctx, t, color = ACCENT, a = 1) {
+  // The backdrop of a short is plain black. This used to paint a gradient in the paper's colour with drifting motes
+  // and a floor grid; next to a figure and captions that was one thing too many. The call stays so that scenes and
+  // templates keep one place that clears the frame (t and color are unused).
   if (a <= 0) return;
-  ctx.save(); ctx.globalAlpha = a;
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, tint(color, .22)); g.addColorStop(.34, tint(color, .08)); g.addColorStop(.6, tint(color, .10)); g.addColorStop(1, tint(color, .32));
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  for (const [cx, cy, r, k, sp, ph] of [[.16, .07, 780, .30, .13, 0], [.86, .84, 940, .34, .09, 2.1]]) {
-    const x = W * cx + Math.sin(t * sp + ph) * 140, y = H * cy + Math.cos(t * sp * .8 + ph) * 100, rg = ctx.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, rgba(color, k)); rg.addColorStop(1, rgba(color, 0)); ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
-  }
-  // floor: lines to a vanishing point at the top of the bottom strip, cross lines scrolling toward the viewer
-  const hy = SAFE.y + SAFE.h + 40, vx = W * .5;
-  ctx.strokeStyle = color; ctx.lineWidth = 2;
-  for (let i = -9; i <= 9; i++) { ctx.globalAlpha = a * .20; ctx.beginPath(); ctx.moveTo(vx + i * 14, hy); ctx.lineTo(vx + i * 260, H); ctx.stroke(); }
-  for (let i = 0; i < 9; i++) { const u = (i + (t * .22) % 1) / 9, y = hy + (H - hy) * u * u; ctx.globalAlpha = a * (.06 + .30 * u); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  ctx.fillStyle = color;
-  for (const m of MOTES) {
-    const y = H + 60 - ((m.y + t * m.v) % (H + 120)), x = m.x + Math.sin(t * .5 + m.p) * 34;
-    ctx.globalAlpha = a * m.a; ctx.beginPath(); ctx.arc(x, y, m.s, 0, 6.2832); ctx.fill();
-  }
-  ctx.restore();
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H); ctx.restore();
 }
 
 // ---------- 3D scenes of the full video, reused in a short ----------
@@ -116,21 +97,19 @@ export function portraitView(camera, { fov = 45, width = .6, at = .5 } = {}) {
 // sentences needs the short's scene to have as many. Import the job's scenes by URL:
 //   import * as full from '/jobs/<id>/scenes.js';
 //   export const hook = () => reuse3D(full.rig(), { fov: 40, width: .7, at: .42, overlay(ctx, S) { tagChip(ctx, TAG); } });
-// glow, color: the short's animated backdrop is added over the scene as light (default on).
-export function reuse3D(obj, { fov = null, width = .6, at = .5, overlay = null, captionTop, glow = true, color = ACCENT } = {}) {
+export function reuse3D(obj, { fov = null, width = .6, at = .5, overlay = null, captionTop } = {}) {
   need(obj && obj.scene && obj.camera && obj.camera.isPerspectiveCamera, 'reuse3D needs a factory result with a 3D scene and a perspective camera (2D scenes of the full video are laid out for 16:9: draw them again for the short)');
   let design = fov ?? obj.camera.fov, set = null;
   return {
     scene: obj.scene, camera: obj.camera, ...(captionTop !== undefined ? { captionTop } : {}),
     update(S) {
       if (obj.update) obj.update(S);
+      // the full video's scene brings its own background colour: a short's is black
+      if (obj.scene.background?.set) obj.scene.background.set(C.bg); if (obj.scene.fog?.color?.set) obj.scene.fog.color.set(C.bg);
       if (fov === null && set !== null && obj.camera.fov !== set) design = obj.camera.fov;   // the scene animates its own field of view
       portraitView(obj.camera, { fov: design, width, at }); set = obj.camera.fov;
     },
     draw(ctx, S) {
-      // a 3D scene sits on the flat background colour: the short's backdrop is added as light, so the frame is full
-      // to the edges and the scene stays visible through it (glow: false leaves the scene as it is)
-      if (glow) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ambient(ctx, S.t, color, .8); ctx.restore(); }
       if (overlay) overlay(ctx, S);
     }
   };

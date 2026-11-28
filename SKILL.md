@@ -85,8 +85,8 @@ Re-runs: steps 7, 8, 10, 11 are idempotent. Change `script.json` → re-run 5, 7
 A short is a 45-60 s vertical video (1080x1920) on one angle of a job whose `VERIFY.md` ends in `overall: PASS`.
 It is re-rendered for a phone, never cropped from the 16:9 video, and it only uses claims the job's `claims.json`
 already has. It opens on a picture (a result figure of the paper, or an original animation), not on a number: the
-number is the payoff later. It is full bleed: pictures fill the 1080x1920 frame, and only text, numbers and captions
-stay inside the safe area. Read `references/shorts.md` first: it has the script rules, the frame, the rules for
+number is the payoff later. Its background is plain black: the frame holds the subject, its labels and the captions,
+and only text, numbers and captions have to stay inside the safe area (a picture may run to the edges). Read `references/shorts.md` first: it has the script rules, the frame, the rules for
 paper figures and the templates.
 
 | # | Step | Command / output |
@@ -95,9 +95,9 @@ paper figures and the templates.
 | 2 | Plan | Write `<jobs>/<id>/shorts/plan.json`: one colour for the paper (`accent`, from its figures or its subject, never a brand colour) and 2-3 angles (slug, hook sentence of at most 10 words, what the first two seconds show, payoff sentence and its claims, claim ids, figures, estimated length). An angle may name a paper figure that is not registered yet (`p2v figures <id>` lists the candidates and writes nothing). Write nothing else at this stage |
 | 3 | Show | `${CLAUDE_SKILL_DIR}/p2v short <id> --plan` again → checked plan. With `--plan`, stop here and show the angles to the user |
 | 4 | One angle | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` creates the skeleton (exit 4). Write `shorts/<slug>/script.json` and `scenes.js` (6-9 sentences: picture hook first, the payoff number later, "full video" pointer last). For a paper figure: `${CLAUDE_SKILL_DIR}/p2v figures <id>` lists and extracts the PDF's images (a plot or diagram drawn as vector graphics: `--page N --render`, then `--rect X,Y,W,H`); register the ones used in `<jobs>/<id>/figures.json`, check what else is in each picture and under which terms (simulator, dataset, another model: the `third_party` record, `references/shorts.md` rule 8). `figures.json` is the record of figure use; the build writes the credits to `build/CREDITS.md` |
-| 5 | Build | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → check FAIL 0 / WARN 0, narration, 45-60 s, preview sheets, check again. Fix what it reports until it stops with exit 5. Look at every `build/preview_*.jpg` and `preview_safe_*.jpg`: text inside the yellow box, the frame full outside it |
+| 5 | Build | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → check FAIL 0 / WARN 0, narration, 45-60 s, preview sheets, check again. Fix what it reports until it stops with exit 5. Look at every `build/preview_*.jpg` and `preview_safe_*.jpg`: text inside the yellow box, nothing overlaps |
 | 6 | Verify | Fresh-context verifier subagent, given only `build/VERIFY_brief.md` to follow → `shorts/<slug>/VERIFY.md` (qualifiers kept, nothing new, hook and payoff, screen, end card, paper figures). Fix, build again and send it back to the same verifier, which appends a round to `VERIFY.md`; at most 3 rounds, then BLOCKED |
-| 7 | Render | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → `<videos>/<video name>_short-<slug>.mp4`, `build/contact.jpg`, `build/contact_safe.jpg`. Look at both sheets: no large empty area |
+| 7 | Render | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → `<videos>/<video name>_short-<slug>.mp4`, `build/contact.jpg`, `build/contact_safe.jpg`. Look at both sheets: text reads, nothing is cut off |
 | 8 | Report | Path, length, size and codecs of the MP4, the verifier's verdict, `build/CREDITS.md` (the credit lines for a description), every open third-party item of the paper figures (what was found, what was not), anything the user should look at first |
 
 Build one angle unless the user asks for more; a job has at most 3, and their payoffs must rest on different claims

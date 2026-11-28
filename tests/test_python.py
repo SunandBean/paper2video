@@ -374,7 +374,7 @@ class Shorts(unittest.TestCase):
         with open(os.path.join(S, 'build', 'VERIFY_auto.md'), encoding='utf-8') as f: out += f.read()   # PASS rows are in the report file
         for want in ('1080x1920 at 30 fps', '6 sentences (6-9)', 'first sentence: 8 words (at most 10)', 'every sentence but the last cites a claim or a figure',
                      'last sentence: points to the full video', "payoff sentence: its numbers come from payoff_claims ['c1']", 'no text outside the safe area',
-                     'frame filled above and below the safe area (lowest: top 0.9, bottom 0.8; minimum 0.5)', 'Only the measured length counts (45-60 s)'):
+                     'Only the measured length counts (45-60 s)'):
             self.assertIn(want, out)
 
     def test_hook_rules(self):
@@ -476,18 +476,12 @@ class Shorts(unittest.TestCase):
         code, out = self.short()
         self.assertEqual(code, 1); self.assertIn('"too wide" (hook) is drawn 40 px outside the safe area', out)
 
-    def test_frame_must_be_filled(self):
-        fill = {'samples': 9, 'top': {'min': 0.81, 'at': 12.4}, 'bottom': {'min': 0.66, 'at': 3.1}}
+    def test_a_plain_black_frame_is_not_a_failure(self):
+        # a short's background is plain black: strips above and below the safe area that hold nothing are fine
+        fill = {'samples': 9, 'top': {'min': 0.0, 'at': 12.4}, 'bottom': {'min': 0.07, 'at': 3.1}}
         make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': fill})
-        self.assertEqual(self.short()[0], 0, self.short()[1])
-        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'bottom': {'min': 0.07, 'at': 3.1}}})
         code, out = self.short()
-        self.assertEqual(code, 1); self.assertIn('the frame below the safe area (y > 1440) is only 7% filled at 3.1 s (minimum 50%)', out)
-        self.assertIn('a paper image drawn with place() counts in full', out)
-        make_short(self.base, 'p1', 'accuracy', onscreen={'mode': 'preview', 'at': '2026-11-28T05:43:40.000Z', 'items': [], 'fill': {**fill, 'bottom': {'min': 0.07, 'at': 3.1}}})
-        self.assertIn('Measured by the preview of 2026-11-28 05:43 UTC; `p2v preview p1/shorts/accuracy` measures again.', self.short()[1])
-        make_short(self.base, 'p1', 'accuracy', onscreen={'items': [], 'fill': {**fill, 'top': {'min': 0.2, 'at': 0}}})
-        self.assertIn('the frame above the safe area (y < 288) is only 20% filled at 0 s', self.short()[1])
+        self.assertEqual(code, 0, out); self.assertNotIn('filled', out)
 
     def fig_short(self, **kw):
         kw.setdefault('js', FIG_JS); kw.setdefault('figures', {'hook.0': ['f1']})
@@ -718,7 +712,7 @@ class Shorts(unittest.TestCase):
         for want in ('## The hook', '- what the plan says the first two seconds show: the paper figure of the test split', '- payoff sentence (body.0): Our method reaches 60.9',
                      '## Paper figures', '### f1 (Fig. 11, page 1, PDF object 5)', 'paper/figures/p01_obj5.jpg', '- short hook.0: How accurate',
                      '- must be on screen in the same scene: "paper Fig. 11", "CC BY 4.0", "cropped", "selected example"', '/paper/paper.pdf (only the pages named',
-                     '## Full bleed', '- bottom: at least 75% filled in every sampled frame (lowest at 2.5 s; the check fails under 50%)'):
+                     '## The frame', 'The background of a short is plain black.'):
             self.assertIn(want, brief)
 
 
