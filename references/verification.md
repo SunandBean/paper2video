@@ -116,7 +116,9 @@ that come from different variants or settings of the method must not be presente
 text drawn in it reads. Text that belongs to a paper figure (a plot title, a legend) is not shown cut off or at
 caption size outside the yellow box: there it reads as a broken word of the short. On-screen numbers = captions = claims.
 Text is readable at phone size and nothing overlaps. On the safe-area sheets (yellow box = safe area, red = covered
-by platform UI, cyan = the 4:5 feed crop) every word and every number is inside the yellow box. The background is plain black:
+by platform UI, cyan = the 4:5 feed crop) every word and every number is inside the yellow box. The one exception is the channel's own mark (a small logo and
+the channel's name from `brand/brand.json`, centred just above or just under the box): it is the channel's, not text
+of the short, and it is meant to sit there. The background is plain black:
 nothing is put behind or beside the subject to fill the frame (no tinted or animated backdrop, no second copy of
 a figure or a chart), and charts, cards and the end card stay inside the yellow box. Only a paper photo shown with
 `figureCompare` or a reused 3D scene covers the whole frame. The part of a figure that carries the point is not hidden behind the captions. Captions are chunks of a

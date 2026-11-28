@@ -59,7 +59,7 @@ So `p2v short` renders the short twice, with the end card as the only difference
 | file | end card says |
 |---|---|
 | `<video name>_short-<slug>.mp4` (YouTube) | `Full video: tap the link below` (`cta`) |
-| `<video name>_short-<slug>_reels.mp4` (Instagram) | `Full video on YouTube · <handle>` (`ctaReels`; the handle comes from `brand.json`) |
+| `<video name>_short-<slug>_reels.mp4` (Instagram) | `Full video on YouTube: <handle>` (`ctaReels`; the handle comes from `brand.json`) |
 
 The narration is the same in both, so the last sentence stays neutral ("The full video ..."): it must not say
 "tap the link". When uploading to YouTube, set the related video to the full video, or the card points at nothing.

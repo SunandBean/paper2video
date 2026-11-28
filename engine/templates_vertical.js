@@ -693,7 +693,7 @@ export function tallCards({ heading, cards = [], footnote = '', tag = '', senten
 // for Reels (default: "Full video on YouTube" and the channel's handle from brand.json). `p2v short` renders both.
 export function shortEndCard({ title, cta = 'Full video: tap the link below', ctaReels = null, lines: credits = [], color = ACCENT, secs = 0 }) {
   need(String(title ?? '').trim() && String(cta ?? '').trim(), 'shortEndCard needs title and cta');
-  if (VARIANT === 'reels') cta = String(ctaReels ?? '').trim() || ('Full video on YouTube' + (BRAND && BRAND.handle ? ` · ${BRAND.handle}` : ''));
+  if (VARIANT === 'reels') cta = String(ctaReels ?? '').trim() || ('Full video on YouTube' + (BRAND && BRAND.handle ? `: ${BRAND.handle}` : ''));   // wraps after the colon: the handle gets its own line
   return {
     draw(ctx, S) {
       const t0 = secs > 0 ? Math.max(0, S.dur - secs) : 0, ea = secs > 0 ? eo(seg(S.t, t0, t0 + .5)) : 1;
