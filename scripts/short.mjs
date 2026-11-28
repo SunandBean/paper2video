@@ -19,7 +19,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { jobsDir, resolveFfmpeg, parseRef, shortRef, SLUG_RE, mp4Path, mediaInfo, publish, shortRev } from './lib.mjs';
+import { isMain, jobsDir, resolveFfmpeg, parseRef, shortRef, SLUG_RE, mp4Path, mediaInfo, publish, shortRev } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USAGE = 'usage: p2v short <job> --plan\n       p2v short <job> <slug> [--keep-frames] [--workers N] [--gpu MODE] [--gpu-device D] [--quality Q]';
@@ -197,4 +197,4 @@ function main(argv) {
   return build(job, rest[0], rest.slice(1));
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));

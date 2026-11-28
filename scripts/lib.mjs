@@ -2,12 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { normalizeFormat, isPortrait, safeRect, feedCropRect } from '../engine/format.mjs';
 
 // Paths. Mirrors scripts/p2v_paths.py; ./p2v exports the resolved values as P2V_* env vars.
 const HOME = process.env.HOME || '';
 const expand = p => path.resolve(p.replace(/^~(?=\/|$)/, HOME));
 const real = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+// True when the module at `metaUrl` is the script node was started with. Node resolves symlinks for import.meta.url
+// but not for process.argv[1], so a skill folder that is a symlink (~/.claude/skills/paper2video -> a clone) needs
+// both sides resolved: a plain comparison is false there, and the command would exit 0 without doing anything.
+export const isMain = (metaUrl, argv1 = process.argv[1]) => !!argv1 && real(fileURLToPath(metaUrl)) === real(path.resolve(argv1));
 const under = (p, base) => { p = real(p); base = real(base); return p === base || p.startsWith(base + path.sep); };
 function pluginId(root) {
   const cache = real(path.join(HOME, '.claude', 'plugins', 'cache')), r = real(root);

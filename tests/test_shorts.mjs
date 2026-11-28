@@ -227,6 +227,18 @@ tPy('p2v short <slug>: unknown angle refused; a new angle is created from the te
   [code, out] = runShort('g1', 'accuracy');
   assert.equal(code, 2); assert.match(out, /already has 4 shorts/);
 });
+t('scripts run when the skill folder is a symlink (~/.claude/skills/paper2video -> a clone): no silent exit 0', () => {
+  // node resolves symlinks for import.meta.url but not for process.argv[1]; a plain comparison of the two skipped main()
+  const link = path.join(tmp, 'skill-link'); fs.symlinkSync(ROOT, link, 'dir');
+  const viaLink = path.join(link, 'scripts', 'short.mjs'), real = path.join(ROOT, 'scripts', 'short.mjs');
+  assert.ok(lib.isMain(new URL(`file://${fs.realpathSync(real)}`).href, viaLink), 'isMain: the same file through a symlink');
+  assert.ok(!lib.isMain(new URL(`file://${fs.realpathSync(real)}`).href, path.join(link, 'scripts', 'clean.mjs')), 'isMain: another script');
+  assert.ok(!lib.isMain(new URL(`file://${fs.realpathSync(real)}`).href, undefined), 'isMain: imported, no script');
+  for (const [script, want] of [['short.mjs', /usage: p2v short/], ['frames.mjs', /p2v frames|usage/i]]) {
+    const r = spawnSync(process.execPath, [path.join(link, 'scripts', script)], { encoding: 'utf8', env: process.env });
+    assert.notEqual(r.status, 0, `${script} through the symlink exits ${r.status} without running`); assert.match(r.stdout + r.stderr, want, script);
+  }
+});
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `${failed} FAILED` : 'shorts tests: ALL PASS');

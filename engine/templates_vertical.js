@@ -327,6 +327,20 @@ export function columns(ctx, S, rows, { top, color = C.green, grow = () => 1, x:
   const lh = Math.max(...L.map(l => l.h));
   need(top + lh <= dock, 'columns: no room left for the labels (shorten the text above them)');
   const K = (F - (top + lh + 16)) / max;
+  // A column that ends behind the captions has its top hidden by the caption plate and its label docked above it.
+  // For a value far below the others (15.4 against 54.5) the frame still says so. When a column that ends above the
+  // captions is taller by less than twice that lift, the labels sit side by side and the frame shows equal values (a
+  // verifier read 36 against 55 and 58 that way): refused. The plate of a two-line caption covers about 14 px below
+  // the band's top to 32 px above its bottom.
+  const band = SAFE.y + SAFE.h - CAPTION_BAND, hid = [band + 14, band + CAPTION_BAND - 32], name = r => `"${String(r.label).replace(/\n/g, ' ')}"`;
+  rows.forEach((r, i) => {
+    const yt = F - r.value * K, lift = yt - 14 - dock;
+    if (!(yt > hid[0] && yt < hid[1])) return;
+    for (const o of rows) {
+      const gap = (o.value - r.value) * K;
+      need(!(F - o.value * K <= band && gap < 2 * lift), `columns: ${name(r)} (${L[i].val}) ends behind the captions (its top at y ${Math.round(yt)}; they cover y ${hid[0]}-${hid[1]}), with its label docked ${Math.round(lift)} px above that top, and ${name(o)} is only ${Math.round(gap)} px taller: the two would look alike. Use rowBars (its bars sit above the captions), or shorten the text above the columns until ${name(r)} ends above y ${band}`);
+    }
+  });
   // the floor line (value 0), across the frame
   if (line) { ctx.save(); ctx.globalAlpha = .9; ctx.fillStyle = '#ffffff'; ctx.fillRect(0, F - 1, W, 5); ctx.restore(); }
   rows.forEach((r, i) => {

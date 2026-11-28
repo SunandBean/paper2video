@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jobsDir, resolveFfmpeg, mp4MismatchReason, formatOf, JOB_REF_RE, listRefs, mp4Path } from './lib.mjs';
+import { isMain, jobsDir, resolveFfmpeg, mp4MismatchReason, formatOf, JOB_REF_RE, listRefs, mp4Path } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const RECENT_MS = 24 * 3600 * 1000;
@@ -85,4 +85,4 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));

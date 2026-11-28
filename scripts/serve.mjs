@@ -13,7 +13,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveFfmpeg, mux, jobsDir, toolsDir, JOB_REF_RE } from './lib.mjs';
+import { isMain, resolveFfmpeg, mux, jobsDir, toolsDir, JOB_REF_RE } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
@@ -110,7 +110,7 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
   return srv;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url)) {
   const i = process.argv.indexOf('--port');
   startServer(i > 0 ? parseInt(process.argv[i + 1], 10) : 8765);
 }

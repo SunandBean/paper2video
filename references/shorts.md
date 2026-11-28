@@ -105,7 +105,8 @@ paper figure with third-party content comes out `open`, for the user to settle.
   figure `footnote`). The one that gets lost most easily is **what exactly was measured**: which pass (forward only,
   or forward and backward), which part of the model or pipeline (attention alone, or the whole model), per step or
   end to end. Then benchmark, split, metric direction, comparison set, training or tuning condition, hardware and
-  input size, "up to", "on average".
+  input size, "up to", "on average". A caveat keeps what it is about: "not directly comparable" needs its "to what"
+  (the paper's "to other sections of this work" is not "to the other rows of this chart").
 - **Last sentence: the pointer to the full video.** It cites no claim, has no number, and says "full video" (in a
   Korean short: "전체 영상", "풀영상" or "본편"; for other languages the verifier checks it).
 - **A short in another language** follows the job's `lang` (the skeleton copies it, and the narration engine with
@@ -152,7 +153,11 @@ is used. The platforms publish no figure for normal posts, so look at a new layo
 - **Charts use the frame as their axis.** Columns stand on a floor line (value 0) at y 1595, just inside the 4:5
   crop, and grow upward; under the floor each column continues to the bottom edge as a dim base that carries no
   value. So the top of a small column (201 against 763) is still seen in a feed and above the platform's rows. Only
-  the labels sit in ZONE, with a dotted stem to a column that ends below it.
+  the labels sit in ZONE, with a dotted stem to a column that ends below it. A column that ends behind the captions
+  (y 1222-1408) has its top hidden and its label docked above it. That still reads for a value far below the others
+  (15.4 against 54.5). When a column that ends above the captions is taller by less than twice that lift (36 against
+  55 and 58), the labels sit side by side and the frame shows equal values: the templates refuse it and say so. Such
+  values go into `rowBars`, whose bars sit above the captions.
 - **Cards run to the bottom edge.** Their text is at the top, inside ZONE; a picture fills the rest.
 - **Figures cover the frame, and the text spreads over the whole safe area.** `figureCompare` stacks two images with
   the captions between them: the paper's name, then each image with its label on it and its point of interest inside
@@ -271,7 +276,7 @@ short may show the paper's own result images, and should when the real model out
 |---|---|
 | `figurePanel({ frames, tag, note, credit })` | One paper figure shown **whole**, as wide as the safe area, on a plate; the same figure, enlarged and dimmed, fills the frame behind it. For plots and diagrams, which are read with their axes, legend and title: use this, not `figureCompare`. `frames`: 1-3 of `{ img, label, at, marks }` shown one after another; `marks` are dashed rings around a region |
 | `figureCompare({ top, bottom, tag, aside, note, credit, heading })` | Two paper images on the whole frame, one above the captions and one below (this scene moves the captions to `seam`, between the images). Each side: `frames` (one image, or two that cross-fade: before and after), `focus` / `at` (which image point lands where), `label`, `verdict` (a chip that appears later: "fail", "success"), `ring` (an outline around a region) |
-| `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence |
+| `payoffCard({ value, unit, label, qualifier, rows, race, limit })` | The payoff number, large, with its conditions, over 2-4 columns that stand on the bottom edge. `race: true` grows them at one speed (for times). `limit: { text, at }` shows the condition or limit of the scene's second sentence. Columns suit values far apart (41.7 against 7.3); for values within about twice each other use `rowBars` |
 | `twoMeasures({ measures, heading, qualifier, limit })` | Two results with different units side by side (a speed-up and a memory saving, an accuracy and a time): each half has its number, label and 2-3 columns on its own axis, with a divider between them. The second half comes in with the scene's second sentence (`at` per measure changes that) |
 | `rowBars({ heading, rows, min, log, lowerBetter, footnote })` | A result table with 2-6 rows as horizontal bars: label and value on one line, the bar under it. The axis note is printed (`axis starts at 50`, `log scale`, the direction); the bars are drawn again under the captions on the same axis |
 | `curveChart({ heading, points, labels, highlight, xLabel, yLabel, logX, footnote })` | A curve of 2-12 points drawn point by point, with the values of chosen points printed; the area under it runs on to the bottom edge. `schematic: true` for a trend the paper only shows as a picture: no values, marked `schematic · not paper data` |
