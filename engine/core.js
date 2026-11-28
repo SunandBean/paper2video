@@ -20,6 +20,28 @@ async function loadBrand() {
   try { const r = await fetch('/brand/brand.json', { cache: 'no-store' }); const b = r.ok ? await r.json() : null; return b && (b.name || b.logo || b.handle) ? b : null; } catch { return null; }
 }
 export const BRAND = await loadBrand();
+// The paper's record (jobs/<id>/paper/meta.json: title, authors, id, license) and the narration voice of this job, for
+// the credits an end card has to show. PAPER is null for a job without a paper (the smoke fixtures).
+async function loadPaper() {
+  if (!JOB_ID) return null;
+  try { const r = await fetch(`/jobs/${JOB_ID.split('/shorts/')[0]}/paper/meta.json`, { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch { return null; }
+}
+export const PAPER = await loadPaper();
+// Same defaults as scripts/tts.py: script.json "tts", else Kokoro af_heart for English and Supertonic F1 otherwise.
+const TTS0 = SCRIPT0.tts || {}, ENGINE0 = TTS0.engine || (String(SCRIPT0.lang || 'en').toLowerCase().startsWith('en') ? 'kokoro' : 'supertonic');
+export const VOICE = ENGINE0 === 'kokoro' ? `Kokoro ${TTS0.voice || 'af_heart'} (Apache-2.0)` : ENGINE0 === 'supertonic' ? `Supertonic 3 ${TTS0.voice || 'F1'} (OpenRAIL-M)` : '';
+// "Chen, Delong" -> "Delong Chen"; one author by name, two as "A and B", more as "A et al." (never "et al." for two).
+export function authorLine(authors = (PAPER && PAPER.authors) || []) {
+  const n = authors.map(a => { const [last, first] = String(a).split(',').map(x => x.trim()); return first ? `${first} ${last}` : last; }).filter(Boolean);
+  return n.length > 2 ? `${n[0]} et al.` : n.join(' and ');
+}
+// The lines every end card carries: authors, arXiv id, the paper's license, "not affiliated" and the narration voice.
+export function creditLines() {
+  if (!PAPER) return VOICE ? [`Narration: ${VOICE}`] : [];
+  const one = (PAPER.authors || []).length === 1;
+  return [authorLine(), PAPER.id ? `arXiv ${PAPER.id}` : '', PAPER.license ? `Paper license: ${PAPER.license}` : '',
+    `Not affiliated with the author${one ? '' : 's'}`, VOICE ? `Narration: ${VOICE}` : ''].filter(Boolean);
+}
 export const W = FORMAT.w, H = FORMAT.h, FPS = FORMAT.fps;
 // Portrait jobs (shorts): SAFE is the area platform UI never covers, FEED the centred 4:5 crop. Landscape: the whole frame.
 export const PORTRAIT = H > W, SAFE = safeRect(FORMAT), FEED = feedCropRect(FORMAT);
@@ -274,4 +296,61 @@ export function drawMini(ctx, x, y, w, h, ci, ti, alpha = 1) {
   const cx = x + w * ((.3 + ti * .04 + ci * .2) % 1); ctx.fillStyle = '#d9534f'; ctx.fillRect(cx, y + h * .66, w * .12, h * .1);
   ctx.restore();
   rrect(ctx, x, y, w, h, 6, null, col, 2.5, alpha);
+}
+
+// ---------- 2D primitives that almost every job drew for itself (same signatures as in those jobs) ----------
+// fade(S, k, a, b): 0 -> 1 over the part [a, b] of sentence k's window, eased. The usual alpha of a thing that appears with a sentence.
+export const fade = (S, k, a = 0, b = .2) => eo(seg(S.P(k), a, b));
+export function dot(ctx, x, y, r, color, a = 1) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+export function ring(ctx, x, y, r, color, a = 1, lw = 3, dash = null) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = color; ctx.lineWidth = lw; if (dash) ctx.setLineDash(dash);
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+}
+// A polyline through pts [[x, y], ...]. prog 0..1 draws it progressively (the last segment is cut where prog ends).
+export function line(ctx, pts, color, a = 1, lw = 4, dash = null, prog = 1) {
+  if (a <= 0 || prog <= 0 || pts.length < 2) return;
+  const n = (pts.length - 1) * clamp(prog), k = Math.floor(n), f = n - k;
+  ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (dash) ctx.setLineDash(dash);
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i <= k; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  if (k < pts.length - 1 && f > 0) ctx.lineTo(lerp(pts[k][0], pts[k + 1][0], f), lerp(pts[k][1], pts[k + 1][1], f));
+  ctx.stroke(); ctx.restore();
+}
+export function cross(ctx, x, y, r, a = 1, color = C.red, lw = 6) {
+  line(ctx, [[x - r, y - r], [x + r, y + r]], color, a, lw); line(ctx, [[x + r, y - r], [x - r, y + r]], color, a, lw);
+}
+export function check(ctx, x, y, r, a = 1, color = C.green, lw = 6) { line(ctx, [[x - r, y], [x - r * .3, y + r * .7], [x + r, y - r * .8]], color, a, lw); }
+// A person as a pictogram: head and shoulders, standing on (x, y); s is about half the width.
+export function person(ctx, x, y, s, a = 1, color = C.yellow) {
+  if (a <= 0) return;
+  dot(ctx, x, y - s * 1.35, s * .38, color, a);
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y - s * .35, s * .62, s * .55, 0, Math.PI, 0); ctx.fill(); ctx.restore();
+}
+// A car seen from above, centred on (x, y), 2s long, heading up at ang = 0 (radians, clockwise).
+export function carTop(ctx, x, y, s, ang, color, a = 1) {
+  if (a <= 0) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  rrect(ctx, -s * .45, -s, s * .9, s * 2, s * .25, color, 'rgba(0,0,0,.45)', 2, a);
+  rrect(ctx, -s * .34, -s * .6, s * .68, s * .36, s * .1, 'rgba(11,15,20,.75)', null, 0, a);
+  ctx.restore();
+}
+// Two axes with arrowheads from the corner (x, y + h), with their labels. For a sketch; data charts are in templates.js.
+export function axes(ctx, x, y, w, h, a, xLabel = '', yLabel = '') {
+  arrow(ctx, x, y + h, x + w, y + h, 'rgba(255,255,255,.5)', 3, 1, a, 12);
+  arrow(ctx, x, y + h, x, y - 10, 'rgba(255,255,255,.5)', 3, 1, a, 12);
+  txt(ctx, xLabel, x + w, y + h + 34, { size: 20, color: C.gray, align: 'right', alpha: a });
+  txt(ctx, yLabel, x + 12, y - 18, { size: 20, color: C.gray, alpha: a });
+}
+// A grid of rounded cells in the box; fill(row, col) returns the cell's colour, or a falsy value for no cell.
+export function grid(ctx, x, y, w, h, rows, cols, a, fill) {
+  if (a <= 0) return;
+  const cw = w / cols, ch = h / rows, g = Math.min(3, cw * .08);
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+    const f = fill(i, j); if (f) rrect(ctx, x + j * cw + g / 2, y + i * ch + g / 2, cw - g, ch - g, Math.min(6, cw * .15), f, null, 0, a);
+  }
 }

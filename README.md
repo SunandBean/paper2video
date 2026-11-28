@@ -20,7 +20,7 @@ All visuals are generated; every on-screen number traces back to a quote or tabl
 
 - **Scenes:** Three.js (3D) + canvas (2D), timed to the narration; reusable templates plus custom scenes per paper
 - **Narration:** English by default (Kokoro, local, Apache-2.0); Korean and 30 other languages with `ko`, `ja`, ... (Supertonic 3, local, OpenRAIL-M). No API keys
-- **Cross-check:** every number and claim is tied to a quote or table row in the paper and checked mechanically against the paper text and against every string the renderer actually drew (`scripts/check_claims.py`), then by an independent verifier subagent (`references/verification.md`)
+- **Cross-check:** every number and claim is tied to a quote or table row in the paper and checked mechanically against the paper text and against every string the renderer actually drew (`scripts/check_claims.py`), then by an independent verifier subagent, then by a second reviewer on a different model that reads the verified job against the paper (`references/verification.md`). Which model reviews is your choice: a subagent, or another command-line tool you already use (`p2v models reviewer=codex`)
 - **Output:** 1080p30 MP4, contact sheet, verification report. It never uploads or posts anything.
 - **Shorts:** 45-60 s vertical videos (1080x1920) on one angle of a finished video, re-rendered for a phone: full-bleed pictures with the text inside the platforms' safe area, a picture hook (the paper's own result figures when its license allows, with source and "selected example" on screen) and the number as the payoff, using only claims the full video already verified (`references/shorts.md`)
 
@@ -77,6 +77,12 @@ p2v test                   # fast regression tests for the checker, the local se
 p2v run <arxiv link>       # unattended run through `claude -p` (for cron or another bot)
 p2v run short <job id>     # unattended vertical short of a finished job
 p2v run --selftest         # check that an unattended session writes under the jobs folder and nowhere in the skill
+p2v status <job>           # which step a job is at, and the next command
+p2v models                 # who writes, verifies and reviews, and which tools on this machine can review
+p2v models reviewer=codex  # the second reviewer: agent[:model] (a subagent), claude[:model], codex, gemini, grok,
+                           # cmd:<command>, or off; also verifier=agent[:model] and writer=<model> (for `p2v run`)
+p2v verify <job>           # verifier brief, then accepts VERIFY.md only for the files as they are now
+p2v review <job>           # second review by the chosen model -> jobs/<job>/REVIEW.md (OK, MINOR or BLOCKER)
 # a channel mark on shorts: <work folder>/brand/brand.json { "name", "logo", "position" } + the logo file (references/shorts.md)
 p2v render <job> [--workers N] [--gpu auto|cpu]   # GPU (Metal on macOS, Vulkan on Linux) and parallel pages by default
                            # build/frames is deleted once the MP4 checks out; --keep-frames keeps it
@@ -97,7 +103,7 @@ p2v help                   # every command and option (fetch, check, tts, previe
 - `engine/` timeline player, 3D/2D primitives, templates
 - `p2v` single command for every step; `scripts/` fetch (with license detection), TTS, claims check, render/mux
 - `.claude-plugin/` plugin and marketplace manifests; `install.sh` for the git-clone route
-- `references/` verification layers, scene authoring, shorts, licensing
+- `references/` verification layers and the second review, error types (how earlier videos went wrong), scene authoring, shorts, licensing
 - `local/` optional, git-ignored: put your own extra steps here (e.g. a publishing checklist); the skill runs them after its final report
 - `jobs/2610.30340/` worked example (Foundation4D, NVIDIA, CC BY 4.0), `jobs/_smoke/`, `jobs/_smoke_ko/` toolchain tests
 

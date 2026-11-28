@@ -4,6 +4,8 @@
  "lang": "en",
  "tts": {},
  "style": { "subtitleSize": 40 },
+ "seconds": [240, 300],
+ "terms": {},
  "scenes": [
   { "id": "title", "label": "", "s": [["Subtitle text shown on screen.", "Text sent to TTS (spell out acronyms; numbers as digits or words both work and are checked)."]] }
  ]

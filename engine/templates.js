@@ -1,7 +1,7 @@
 // Reusable 2D scene templates. Each returns a scene object { draw(ctx, S) }.
 // `sentence` = which narration sentence drives the animation (S.P(k) goes 0 -> 1 across it).
 // For 3D building blocks (car + camera rig, procedural street, point/splat clouds) see core.js.
-import { THREE, W, H, C, FONT, clamp, lerp, ease, eo, seg, rng, txt, rrect, panel, arrow, chip, CAMS, hex, makePointsObj, colorArr } from '/engine/core.js';
+import { THREE, W, H, C, FONT, clamp, lerp, ease, eo, seg, rng, txt, rrect, panel, arrow, chip, CAMS, hex, makePointsObj, colorArr, PAPER, authorLine, creditLines } from '/engine/core.js';
 
 // Bad template input fails loudly when scenes.js builds the scene (the render stops with this message)
 // instead of drawing NaN geometry or hanging.
@@ -36,13 +36,17 @@ export function bulletCards({ items, sentence = 0, y = 170, h = 190 }) {
 }
 
 // rows: [{ label, sub, base: { name, value }, ours: { name, value }, max, digits }]
-export function barCompare({ heading, rows, sentence = 0, footnote = '' }) {
+// better: 'higher' | 'lower' draws "higher is better" / "lower is better" on the chart (any other text is drawn as it is,
+// for a scale where neither direction is better). A viewer who sees two bars has to know which one won.
+const betterNote = b => (b === 'higher' ? 'higher is better' : b === 'lower' ? 'lower is better' : String(b || ''));
+export function barCompare({ heading, rows, sentence = 0, footnote = '', better = '' }) {
   need(Array.isArray(rows) && rows.length, 'barCompare needs rows');
   rows.forEach((r, k) => need(r.max > 0 && Number.isFinite(r.base?.value) && Number.isFinite(r.ours?.value), `barCompare row ${k} needs base.value, ours.value and max > 0`));
   return {
     draw(ctx, S) {
       const p = S.P(sentence);
-      txt(ctx, heading, 120, 160, { size: 32, weight: 800, alpha: eo(seg(p, 0, .15)) });
+      txt(ctx, heading, 120, 160, { size: 32, weight: 800, alpha: eo(seg(p, 0, .15)), maxW: better ? 1380 : 1700 });
+      if (better) txt(ctx, betterNote(better), 1800, 160, { size: 20, color: C.gray, align: 'right', alpha: eo(seg(p, 0, .15)) });
       rows.forEach((r, k) => {
         const y = 200 + k * 140, al = eo(seg(p, .1 + k * .2, .3 + k * .2)), g = eo(seg(p, .15 + k * .2, .45 + k * .2));
         const fmt = v => v.toFixed(r.digits ?? 1), bw = 820, x0 = 640;
@@ -62,7 +66,7 @@ export function barCompare({ heading, rows, sentence = 0, footnote = '' }) {
 
 // points: [[x, y], ...]; labels: indexes to print values for
 // reverseX: larger x on the left (e.g. noise level 1 -> 0); highlight: point index drawn as a ringed marker
-export function lineChart({ heading, points, sentence = 0, logX = false, reverseX = false, highlight = -1, yMin, yMax, xLabel = '', yLabel = '', labels = [], box = [1180, 130, 680, 430] }) {
+export function lineChart({ heading, points, sentence = 0, logX = false, reverseX = false, highlight = -1, yMin, yMax, xLabel = '', yLabel = '', labels = [], box = [1180, 130, 680, 430], better = '' }) {
   need(Array.isArray(points) && points.length && points.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1])), 'lineChart needs [[x, y], ...] numbers');
   need(!logX || points.every(p => p[0] > 0), 'lineChart logX needs x > 0');
   const [x, y, w, h] = box;
@@ -76,7 +80,7 @@ export function lineChart({ heading, points, sentence = 0, logX = false, reverse
       if (a <= 0) return;
       panel(ctx, x, y, w, h, a);
       txt(ctx, heading, x + 30, y + 50, { size: 26, weight: 800, alpha: a, maxW: w - 60 });
-      txt(ctx, yLabel, x + 30, y + 92, { size: 19, color: C.gray, alpha: a });
+      txt(ctx, [yLabel, betterNote(better)].filter(Boolean).join('  ·  '), x + 30, y + 92, { size: 19, color: C.gray, alpha: a, maxW: w - 60 });
       txt(ctx, xLabel, x + w - 40, y + h - 12, { size: 18, color: C.gray, align: 'right', alpha: a });
       const prog = eo(seg(p, .1, .8)) * (points.length - 1);
       ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = C.green; ctx.lineWidth = 5; ctx.beginPath();
@@ -113,8 +117,15 @@ export function flow({ boxes, sentence = 0, y = 700, note = '' }) {
 
 // Draws over any scene during its last `secs` seconds (e.g. sources/credits).
 // secs is clamped to >= 4.4 so the card is fully opaque and alone for >= 3 s (0.8 s fade-in, 0.3 s scene fade-out).
-export function endCard({ title, lines = [], secs = 4.4, maxW = 1700 }) {
+// The end card. It draws the credits itself from the paper's record and the job's voice (core.js creditLines:
+// authors, arXiv id, paper license, "not affiliated", narration voice), after any `lines` given; a credit that `lines`
+// already carries is not repeated. credits: false leaves them out (a fixture, or a card that is not the last scene).
+export function endCard({ title, lines = [], secs = 4.4, maxW = 1700, credits = true }) {
   secs = Math.max(secs, 4.4);
+  const have = lines.join(' \n ').toLowerCase(), first = String((PAPER && PAPER.authors && PAPER.authors[0]) || '').split(',')[0].trim().toLowerCase();
+  const dup = l => (/^arxiv /i.test(l) && /arxiv/.test(have)) || (/license:/i.test(l) && /licen[sc]e/.test(have)) || (/^not affiliated/i.test(l) && have.includes('not affiliated'))
+    || (/^narration:/i.test(l) && /narration|kokoro|supertonic/.test(have)) || (l === authorLine() && first && have.includes(first));
+  const all = [...lines, ...(credits ? creditLines().filter(l => !dup(l)) : [])];
   return {
     draw(ctx, S) {
       const ea = eo(seg(S.t, S.dur - secs, S.dur - secs + .8));
@@ -122,10 +133,24 @@ export function endCard({ title, lines = [], secs = 4.4, maxW = 1700 }) {
       ctx.save(); ctx.globalAlpha = ea; ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H); ctx.restore();
       // long titles shrink to fit the frame instead of running into its edges
       ctx.save(); ctx.font = `800 96px ${FONT}`; const tw = ctx.measureText(title).width; ctx.restore();
-      txt(ctx, title, W / 2, 470, { size: Math.max(48, Math.min(96, 96 * maxW / tw)), weight: 800, align: 'center', alpha: ea, maxW });
-      lines.forEach((l, i) => txt(ctx, l, W / 2, 560 + i * 42, { size: 24, align: 'center', color: C.gray, alpha: ea, maxW: 1700 }));
+      const top = all.length > 6 ? 400 : 470;   // more lines: the block starts higher, so the last one stays above the subtitles
+      txt(ctx, title, W / 2, top, { size: Math.max(48, Math.min(96, 96 * maxW / tw)), weight: 800, align: 'center', alpha: ea, maxW });
+      all.forEach((l, i) => txt(ctx, l, W / 2, top + 90 + i * 42, { size: 24, align: 'center', color: C.gray, alpha: ea, maxW: 1700 }));
     }
   };
+}
+
+// What the names in a scene are, shown once instead of said in every sentence: a small legend of [term, gloss] rows
+// ("RT-2-X", "Google's earlier model, trained on many robots"). x, y: top left; a: alpha. Returns the y below it.
+// `p2v check` reads these strings when it looks for a term's gloss (script.json "terms"), and refuses one drawn below 24 px.
+export function glossary(ctx, items, x, y, a = 1, { termW = 0, size = 24, color = C.cyan, maxW = 900, gap = 34 } = {}) {
+  if (a <= 0) return y + items.length * gap;
+  if (!termW) { ctx.save(); ctx.font = `800 ${size}px ${FONT}`; termW = Math.max(...items.map(([t]) => ctx.measureText(t).width)) + 22; ctx.restore(); }
+  items.forEach(([term, gloss], i) => {
+    txt(ctx, term, x, y + i * gap, { size, weight: 800, color, alpha: a, maxW: termW - 12 });
+    txt(ctx, gloss, x + termW, y + i * gap, { size, color: C.gray, alpha: a, maxW: maxW - termW });
+  });
+  return y + items.length * gap;
 }
 
 // Word-wrapped text; returns the y of the last line. Use for card bodies and callouts.

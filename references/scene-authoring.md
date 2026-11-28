@@ -34,7 +34,24 @@ export const rig = () => {               // custom 3D scene
   `samplePoints` (surface point sampling), `makePointsObj` + `splatMaterial` (soft points / Gaussian splats;
   `uMax` caps on-screen size), `turbo` (depth colormap), `project` (3D → screen for labels).
 - 2D: `txt`, `chip`, `panel`, `rrect`, `arrow`, `drawMini` (camera thumbnail tile).
+- 2D shapes, so a job does not define them again (most earlier jobs wrote their own copies of exactly these):
+  `fade(S, k, a = 0, b = .2)` (the alpha of something that appears with sentence k), `dot(ctx, x, y, r, color, a)`,
+  `ring(ctx, x, y, r, color, a, lw, dash)`, `line(ctx, pts, color, a, lw, dash, prog)` (a polyline through `[[x, y], ...]`,
+  drawn progressively with `prog`), `cross` / `check(ctx, x, y, r, a, color)` (wrong / right marks),
+  `person(ctx, x, y, s, a, color)`, `carTop(ctx, x, y, s, ang, color, a)` (a car from above), `axes(ctx, x, y, w, h, a, xLabel, yLabel)`
+  (for a sketch), `grid(ctx, x, y, w, h, rows, cols, a, (row, col) => colour)`. In `templates.js`: `labelBox` (a labelled box
+  with an optional second line), `whereStrip` (where in the pipeline this scene is), `tag`, `wrapText`.
+  Write a new helper only for something these do not draw, and list it as a template candidate in BRIEF.md.
 - Templates (templates.js): `titleCard`, `bulletCards`, `barCompare`, `lineChart`, `flow`, `endCard` (long titles shrink to fit), `stack`.
+  `endCard({ title, lines })` draws the credits itself from `paper/meta.json` and the job's voice: authors (never "et al." for
+  two), arXiv id, paper license, "Not affiliated with the authors", narration voice. Pass only what is extra in `lines`.
+  `glossary(ctx, [[term, gloss], ...], x, y, a)` is a legend that says once what the names in a scene are, at 24 px: a
+  gloss is there to be read, and `p2v check` refuses one drawn smaller. Give it room of its own (beside or under a chart,
+  shown while the names are on screen) rather than squeezing it under a row label.
+  A chart of results says which way is better: `better: 'higher' | 'lower'` in `barCompare` and `lineChart` (any other text is drawn
+  as given, for a scale where neither is better), `lowerBetter: true` in `groupBars` and `hBars` (their default note is "higher is better").
+- A term's gloss or a number's condition may be drawn instead of spoken (a `chip` or `tag` in the same scene): `p2v check` reads every
+  string the scene draws.
 - Labels and series framing: `tag(ctx, s, x, y, a, 'right')` (opaque yellow label for illustration / opinion / series framing),
   `seriesStrip(ctx, items, { current, linked, litPrev, reveal, note })` (where this video sits in a lecture series; wraps into rows).
 - Robot learning (2D): `binStrip` (an action value cut into bins, the chosen bin in yellow), `chunkBars` (an action chunk as bars,

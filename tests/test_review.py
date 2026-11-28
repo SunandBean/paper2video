@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Regression tests for verification and second review (scripts/rules.py, scripts/review.py). Standard library only.
+
+    python3 tests/test_review.py        (or: ./p2v test)
+"""
+import json, os, stat, subprocess, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+import rules  # noqa: E402
+
+PAPER = ('Our method reaches 60.9 accuracy on the ImageNet validation set with the base model, the best among compared methods.\n'
+         'Table 2: Main results.\nOurs     60.9    41.2\nBaseline   55.0   39.0\n'
+         'The error drops to 12.5 under the low-batch setting.\n')
+END = [{'text': 'Paper license: CC BY 4.0', 'scene': 'end'}, {'text': 'Not affiliated with the authors', 'scene': 'end'},
+       {'text': 'Narration: Kokoro af_heart (Apache-2.0)', 'scene': 'end'}]
+
+
+def make_job(base, name, scenes, claims, schema=2, onscreen=None, js='export const a = () => ({});\n'):
+    J = os.path.join(base, name)
+    os.makedirs(os.path.join(J, 'paper')); os.makedirs(os.path.join(J, 'build'))
+    w = lambda f, s: open(os.path.join(J, f), 'w', encoding='utf-8').write(s)
+    w('paper/paper.txt', '=== page 1 ===\n' + PAPER)
+    w('paper/meta.json', json.dumps({'license': 'CC BY 4.0', 'title': 'T'}))
+    w('script.json', json.dumps({'lang': 'en', 'scenes': scenes}))
+    doc = {'claims': claims, 'allow_numbers': {'4.0': 'license version', '2.0': 'license version'}}
+    if schema: doc['schema'] = schema
+    w('claims.json', json.dumps(doc)); w('scenes.js', js); w('BRIEF.md', '# BRIEF: j\n\n## 0. License\n- Paper license: CC BY 4.0\n')
+    if onscreen is not None:
+        w('build/onscreen.json', json.dumps({'items': onscreen})); w('build/preview_01.jpg', 'x'); w('build/timing.json', '[]')
+    return J
+
+
+def run(base, *args, env=None):
+    e = {**{k: v for k, v in os.environ.items() if not k.startswith('P2V_')}, 'P2V_JOBS': base, 'P2V_HOME': base, **(env or {})}
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'review.py'), *args], env=e, capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+
+def check(base, name):
+    e = {**{k: v for k, v in os.environ.items() if not k.startswith('P2V_')}, 'P2V_JOBS': base}
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'check_claims.py'), name], env=e, capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+
+def digest(base, name):
+    e = {**os.environ, 'P2V_JOBS': base}
+    return subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import review; print(review.digest(sys.argv[2]))',
+                           os.path.join(ROOT, 'scripts'), os.path.join(base, name)], env=e, capture_output=True, text=True).stdout.strip()
+
+
+SCENES = [{'id': 'a', 's': [['Accuracy reaches 60.9 on ImageNet validation with the base model.', 'Accuracy reaches 60.9 on ImageNet validation with the base model.']]},
+          {'id': 'end', 's': [['Thanks for watching.', 'Thanks for watching.']]}]
+CLAIM = {'id': 'c1', 'kind': 'quote', 'text': 'accuracy 60.9', 'quote': 'Our method reaches 60.9 accuracy on the ImageNet validation set', 'used_in': ['a.0'],
+         'conditions': ['ImageNet validation', 'base model']}
+
+
+class Conditions(unittest.TestCase):
+    def test_present(self):
+        self.assertTrue(rules.condition_present('ImageNet validation', 'on the ImageNet validation set'))
+        self.assertTrue(rules.condition_present('zero-shot|without fine-tuning', 'scored 40 without any fine-tuning'.replace('any ', '')))
+        self.assertTrue(rules.condition_present('compared methods', 'among the methods compared'))
+        self.assertFalse(rules.condition_present('low batch', 'at any batch size it wins'))
+        self.assertFalse(rules.condition_present('86M base predictor', 'the pretrained model beats training from scratch'))
+
+    def test_clean_job(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, 'j', SCENES, [CLAIM], onscreen=END)
+            code, out = check(d, 'j')
+            self.assertEqual(code, 0, out); self.assertIn('FAIL 0  WARN 0', out)
+
+    def test_missing_field_and_absent_condition(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, 'j', SCENES, [{k: v for k, v in CLAIM.items() if k != 'conditions'}], onscreen=END)
+            _, out = check(d, 'j'); self.assertIn('has no "conditions"', out); self.assertIn('WARN 1', out)
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, 'j', SCENES, [{**CLAIM, 'conditions': ['ImageNet validation', 'low batch']}], onscreen=END)
+            _, out = check(d, 'j'); self.assertIn('condition "low batch" of c1', out); self.assertIn('WARN 1', out)
+        with tempfile.TemporaryDirectory() as d:      # the condition may be drawn in the scene instead of spoken
+            make_job(d, 'j', SCENES, [{**CLAIM, 'conditions': ['ImageNet validation', 'low batch']}], onscreen=END + [{'text': 'low batch setting', 'scene': 'a'}])
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+
+    def test_before_preview_and_old_schema(self):
+        with tempfile.TemporaryDirectory() as d:      # no onscreen.json yet: what the scene draws is not known, nothing is reported
+            make_job(d, 'j', SCENES, [{**CLAIM, 'conditions': ['low batch']}])
+            _, out = check(d, 'j'); self.assertNotIn('condition "low batch"', out)
+        with tempfile.TemporaryDirectory() as d:      # a job made before the schema: no WARN, one row to rule on
+            make_job(d, 'j', SCENES, [{k: v for k, v in CLAIM.items() if k != 'conditions'}], schema=None, onscreen=[])
+            code, out = check(d, 'j'); self.assertEqual(code, 0); self.assertIn('FAIL 0  WARN 0', out); self.assertIn('to rule on', out)
+
+    def test_end_card(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, 'j', SCENES, [CLAIM], onscreen=END[:1])
+            _, out = check(d, 'j'); self.assertIn('not affiliated', out); self.assertIn('narration voice', out); self.assertIn('WARN 2', out)
+
+
+class Explanation(unittest.TestCase):
+    """Load, terms, labels and charts: what a first-time viewer stumbles over (error types 11 to 13)."""
+    def job(self, d, sub, claims=(), terms=None, onscreen=(), js=None, allow_load=None):
+        scenes = [{'id': 'a', 's': [['It reads the image.', 'It reads the image.'], [sub, sub]]}, SCENES[1]]
+        J = make_job(d, 'j', scenes, list(claims), onscreen=END + [{'text': t, 'scene': 'a'} for t in onscreen], **({'js': js} if js else {}))
+        doc = json.load(open(os.path.join(J, 'script.json'))); doc['title'] = 'MolmoAct: reasoning in space'
+        if terms is not None: doc['terms'] = terms
+        json.dump(doc, open(os.path.join(J, 'script.json'), 'w'))
+        if allow_load:
+            c = json.load(open(os.path.join(J, 'claims.json'))); c['allow_load'] = allow_load; json.dump(c, open(os.path.join(J, 'claims.json'), 'w'))
+        os.utime(os.path.join(J, 'build', 'onscreen.json'))
+        return J
+
+    def test_load(self):
+        C = {'schema': 2, 'claims': []}
+        sc = lambda sub, tts=None: {'scenes': [{'id': 'a', 's': [[sub, tts or sub]]}]}
+        self.assertEqual(rules.load_gaps(C, sc('It scores 59.4 versus 46.9 on 3 tasks.')), [])                  # two numbers and a small count
+        self.assertEqual(len(rules.load_gaps(C, sc('It scores 59.4, 46.9 and 49.4 on PushT.'))), 1)
+        self.assertEqual(len(rules.load_gaps(C, sc('Short.', ' '.join(['word'] * 29)))), 1)
+        self.assertEqual(rules.load_gaps({**C, 'allow_load': {'a.0': 'the three rows are the point'}}, sc('It scores 59.4, 46.9 and 49.4 on PushT.')), [])
+        with tempfile.TemporaryDirectory() as d:
+            self.job(d, 'It scores 59.4, 46.9 and 49.4 on the test.', terms={})
+            _, out = check(d, 'j'); self.assertIn('3 numbers in one sentence', out); self.assertIn('allow_load', out)
+
+    def test_terms_detected(self):
+        det = lambda sub: sorted(rules.detected_terms({'title': 'MolmoAct: reasoning in space', 'scenes': [{'id': 'a', 's': [[sub, sub]]}]}))
+        self.assertEqual(det('MolmoAct beats π0-FAST and RT-2-X on LIBERO, measured in mIoU.'), ['LIBERO', 'RT-2-X', 'mIoU', 'π0-FAST'])
+        self.assertEqual(det('A GPU runs the CNN in 3D at 30 FPS on ImageNet v2.'), [])          # what this audience knows, and codes that are not terms
+        self.assertEqual(det('The VLAs use a ViT and LoRA.'), ['LoRA', 'VLAs', 'ViT'])
+
+    def test_terms_listed_and_explained(self):
+        G = 'open robot model trained on many robot types'
+        with tempfile.TemporaryDirectory() as d:      # not listed
+            self.job(d, 'It beats OpenVLA on the test.', terms={})
+            _, out = check(d, 'j'); self.assertIn('"OpenVLA" is not in script.json "terms"', out)
+        with tempfile.TemporaryDirectory() as d:      # listed, but the gloss is nowhere near the first use
+            self.job(d, 'It beats OpenVLA on the test.', terms={'OpenVLA': G})
+            _, out = check(d, 'j'); self.assertIn(f'its gloss "{G}" is neither', out); self.assertIn('glossary(ctx', out)
+        for kw in ({'onscreen': ['OpenVLA', 'an open robot model trained on many robot types']}, {}):
+            with tempfile.TemporaryDirectory() as d:  # drawn in the scene, or said in the sentence
+                self.job(d, 'It beats OpenVLA on the test.' if kw else 'It beats OpenVLA, an open robot model trained on many robot types.', terms={'OpenVLA': G}, **kw)
+                _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+        with tempfile.TemporaryDirectory() as d:      # "common": no gloss needed, and the verifier is shown the list
+            J = self.job(d, 'It beats OpenVLA on the test.', terms={'OpenVLA': 'common'})
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+            self.assertIn('marked "common" (no gloss): OpenVLA', open(os.path.join(J, 'build', 'VERIFY_auto.md')).read())
+
+    def test_gloss_has_to_explain(self):
+        with tempfile.TemporaryDirectory() as d:      # a gloss that passes the word match and says nothing
+            self.job(d, 'It beats OpenVLA, an earlier robot model.', terms={'OpenVLA': 'earlier robot model'})
+            _, out = check(d, 'j'); self.assertIn('does not explain it (it only names the kind of thing)', out); self.assertIn('WARN 1', out)
+        with tempfile.TemporaryDirectory() as d:      # the same gloss twice: these are one kind, so one group entry
+            self.job(d, 'It beats OpenVLA and RT-2-X, each a robot model trained on web data.', terms={'OpenVLA': 'robot model trained on web data', 'RT-2-X': 'robot model trained on web data'})
+            _, out = check(d, 'j'); self.assertIn('the same gloss as "OpenVLA"', out)
+        with tempfile.TemporaryDirectory() as d:      # a group: one gloss, shown once where the first of them appears, and it may name just the kind
+            J = self.job(d, 'It beats OpenVLA and RT-2-X.', terms={'RT-2-X, OpenVLA, SpatialVLA': 'robot models it is compared with'}, onscreen=['robot models it is compared with'])
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+            self.assertIn('glosses: RT-2-X, OpenVLA, SpatialVLA = robot models it is compared with', open(os.path.join(J, 'build', 'VERIFY_auto.md')).read())
+        with tempfile.TemporaryDirectory() as d:      # a key with a version lists the name the subtitle uses
+            self.job(d, 'It needs less compute than GR00T N1.5 did.', terms={'GR00T N1.5': 'robot model trained on private data'}, onscreen=['robot model trained on private data'])
+            _, out = check(d, 'j'); self.assertNotIn('"GR00T" is not in', out); self.assertNotIn('its gloss', out)
+        with tempfile.TemporaryDirectory() as d:      # a gloss that explains one name with another
+            self.job(d, 'It beats OpenVLA, a robot model pre-trained on the OXE dataset.', terms={'OpenVLA': 'robot model pre-trained on the OXE dataset'})
+            _, out = check(d, 'j'); self.assertIn('it uses a name that needs explaining itself: OXE', out)
+        self.assertEqual(rules.informative('variant of π0', ['π0-FAST'], ['π0']), 2)              # naming another listed term says something
+        self.assertEqual(rules.informative('another model', ['GR00T'], []), 0)
+        self.assertGreaterEqual(rules.informative('benchmark of simulated kitchen tasks', ['LIBERO'], []), 3)
+
+    def test_gloss_drawn_too_small_and_terms_only_drawn(self):
+        G = 'open robot model trained on many robot types'
+        px = lambda J, sizes: json.dump({'items': END + [{'text': t, 'scene': 'a', 'px': p} for t, p in sizes.items()]}, open(os.path.join(J, 'build', 'onscreen.json'), 'w'))
+        with tempfile.TemporaryDirectory() as d:      # the gloss is on screen, but in 16 px type
+            J = self.job(d, 'It beats OpenVLA on the test.', terms={'OpenVLA': G})
+            px(J, {'OpenVLA': 27, 'open robot model trained on many robot types': 16})
+            _, out = check(d, 'j'); self.assertIn('is drawn at 16 px: too small to read', out); self.assertIn('WARN 1', out)
+            px(J, {'OpenVLA': 27, 'open robot model trained on many robot types': 24})
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+        with tempfile.TemporaryDirectory() as d:      # said in the sentence: how small a repeat on screen is does not matter
+            J = self.job(d, 'It beats OpenVLA, an open robot model trained on many robot types.', terms={'OpenVLA': G})
+            px(J, {'open robot model trained on many robot types': 12})
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+        with tempfile.TemporaryDirectory() as d:      # a name that is only drawn (a chart row, an axis): a term like any other
+            J = self.job(d, 'It wins on every row.', terms={})
+            px(J, {'ADE (m)': 24, 'Table II': 20, 'CC BY 4.0': 20, 'NEW': 20})
+            _, out = check(d, 'j'); self.assertIn('"ADE" is not in script.json "terms"', out); self.assertIn('WARN 1', out)
+        with tempfile.TemporaryDirectory() as d:
+            J = self.job(d, 'It wins on every row.', terms={'ADE': 'average displacement error in metres'})
+            px(J, {'ADE (m)': 24})
+            _, out = check(d, 'j'); self.assertIn('on screen (a)', out); self.assertIn('its gloss "average displacement error in metres" is neither', out)
+            px(J, {'ADE (m)': 24, 'ADE: average displacement error in metres': 24})
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+
+    def test_length(self):
+        long = ' '.join(['word'] * 20)
+        scenes = [{'id': 's' + 'abcdefghijkl'[i], 's': [['A sentence.', long]] * 3} for i in range(12)] + [SCENES[1]]     # 720 words: about 320 s
+        with tempfile.TemporaryDirectory() as d:
+            J = make_job(d, 'j', scenes, [], onscreen=END)
+            os.remove(os.path.join(J, 'build', 'timing.json')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+            _, out = check(d, 'j'); self.assertIn('by word count (723 words); the target is 300 s and up to 310 s passes', out)
+            json.dump([{'start': 0, 'dur': 200}, {'start': 200, 'dur': 127}], open(os.path.join(J, 'build', 'timing.json'), 'w'))   # measured after tts
+            _, out = check(d, 'j'); self.assertIn('the video is 327 s; the target is 300 s and up to 310 s passes', out); self.assertIn('Cut about 60 words', out)
+            json.dump([{'start': 0, 'dur': 200}, {'start': 200, 'dur': 108}], open(os.path.join(J, 'build', 'timing.json'), 'w'))   # 308 s: inside the margin
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+            json.dump([{'start': 0, 'dur': 200}, {'start': 200, 'dur': 127}], open(os.path.join(J, 'build', 'timing.json'), 'w'))
+            doc = json.load(open(os.path.join(J, 'script.json'))); doc['seconds'] = [300, 360]
+            json.dump(doc, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'timing.json')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+
+    def test_label_on_screen(self):
+        op = {'id': 'o1', 'kind': 'opinion', 'text': 'suits offline use', 'used_in': ['a.1'], 'on_screen_label': "yellow tag 'our view' on the card"}
+        with tempfile.TemporaryDirectory() as d:
+            self.job(d, 'It suits offline use.', claims=[op], terms={})
+            _, out = check(d, 'j'); self.assertIn('is not on screen (nor in the subtitle)', out)
+        with tempfile.TemporaryDirectory() as d:
+            self.job(d, 'It suits offline use.', claims=[op], terms={}, onscreen=['Our view'])
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+        with tempfile.TemporaryDirectory() as d:      # a plain label, spoken and subtitled
+            self.job(d, 'Our view: it suits offline use.', claims=[{**op, 'on_screen_label': 'our view'}], terms={})
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+
+    def test_chart_direction(self):
+        js = "import { barCompare, hBars } from '/engine/templates.js';\nexport const a = () => barCompare({ heading: 'x', rows: [] });\nexport const end = () => ({});\n"
+        with tempfile.TemporaryDirectory() as d:
+            J = self.job(d, 'It wins.', terms={}, js=js)
+            rows = rules.rule_rows(J, {'schema': 2, 'claims': []}, json.load(open(os.path.join(J, 'script.json'))))
+            self.assertEqual([(r['rule'], r['where']) for r in rows], [('chart', 'on screen (a)')])
+        with tempfile.TemporaryDirectory() as d:
+            J = self.job(d, 'It wins.', terms={}, js=js, onscreen=['error  ·  lower is better'])
+            self.assertEqual(rules.rule_rows(J, {'schema': 2, 'claims': []}, json.load(open(os.path.join(J, 'script.json')))), [])
+        with tempfile.TemporaryDirectory() as d:      # the template's default note on a metric where lower is better: a direction row
+            J = self.job(d, 'It wins.', terms={}, js=js, onscreen=['error  ·  higher is better'])
+            self.assertEqual([r['rule'] for r in rules.rule_rows(J, {'schema': 2, 'claims': []}, json.load(open(os.path.join(J, 'script.json'))))], ['direction'])
+
+
+class RuleRows(unittest.TestCase):
+    def rows(self, sub, onscreen=()):
+        with tempfile.TemporaryDirectory() as d:
+            J = make_job(d, 'j', [{'id': 'a', 's': [[sub, sub]]}, SCENES[1]], [], onscreen=END + [{'text': t, 'scene': 'a'} for t in onscreen])
+            return rules.rule_rows(J, {'schema': 2, 'claims': []}, json.load(open(os.path.join(J, 'script.json'))))
+
+    def test_types(self):
+        kinds = lambda sub, **k: [r['rule'] for r in self.rows(sub, **k)]
+        self.assertEqual(kinds('That was a new state of the art, from prompting alone.'), ['absolute'])
+        self.assertEqual(kinds('On human demos, only CQL beats behavior cloning.'), ['absolute'])
+        self.assertEqual(kinds('Drawing a path succeeded 75% of the time.'), ['unit'])
+        self.assertEqual(kinds('That is 33% better than steering with new wording.'), ['unit'])
+        self.assertEqual(kinds('It is 3 times faster.'), ['unit'])
+        self.assertEqual(kinds('It has the highest error of all compared methods.'), ['absolute', 'direction'])
+        self.assertEqual(kinds('Stage one uses captions only, and text is decoded only when needed.'), [])
+        self.assertEqual(kinds('There is no guarantee the path is correct; it is not always factual.'), [])
+        self.assertEqual(kinds('First, the encoder reads the first frame.'), [])
+
+    def test_onscreen_echo_is_not_listed_twice(self):
+        rows = self.rows('That was the best result among compared methods.', onscreen=['That was the best result among', 'best result', 'RT-2-X (second best)', 'state of the art'])
+        self.assertEqual([(r['where'], r['rule']) for r in rows], [('a.0', 'absolute'), ('on screen (a)', 'absolute')])
+        self.assertTrue(all(__import__('re').fullmatch(r'R-[0-9a-f]{4}', r['id']) for r in rows)); self.assertEqual(len({r['id'] for r in rows}), 2)
+
+
+def verify_md(d, ids, overall='PASS', verdict='ok'):
+    rows = '\n'.join(f'| {i} | 2 | {verdict} | checked against Sec. 1 | none |' for i in ids)
+    return f'# Verification: j\nverifier: test\ninputs: {d}\nlayer1: FAIL 0 WARN 0\n\n| item | layer | verdict | note | fix |\n|---|---|---|---|---|\n{rows}\n\noverall: {overall}\n'
+
+
+REPORT_OK = '# Review j\nNo issues found.\nreview: OK\n'
+REPORT_BLOCKER = ('# Review j\n| # | severity | where | problem | paper evidence | suggested fix |\n|---|---|---|---|---|---|\n'
+                  '| 1 | BLOCKER | script.json a.0 | wrong slice | "The error drops to 12.5 under the low-batch setting." (Sec. 1) | name the setting |\n'
+                  '| 2 | MINOR | script.json a.0 | wording | "this sentence is not anywhere in the paper at all" | reword |\nreview: MINOR\n')
+
+
+class Readers(unittest.TestCase):
+    def job(self, d):
+        J = make_job(d, 'j', SCENES, [CLAIM], onscreen=END)
+        return J, digest(d, 'j')
+
+    def test_verify_states(self):
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 5, out)
+            brief = open(os.path.join(J, 'build', 'VERIFY_brief.md')).read()
+            self.assertIn(f'inputs: {dg}', brief); self.assertIn('| c1 | quote |', brief); self.assertIn('ImageNet validation; base model', brief)
+            self.assertIn('c1, flow, viewer, screen, licensing', brief)
+            w = lambda s: open(os.path.join(J, 'VERIFY.md'), 'w').write(s)
+            w(verify_md(dg, ['c1', 'flow', 'viewer', 'screen']))                       # a PASS without a row for every required id
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 5); self.assertIn('no row for: licensing', out)
+            w(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing'], verdict='misleading'))   # PASS over a failing row
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 5); self.assertIn('still has a failing verdict', out)
+            w(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing'], overall='FIX-AND-RERUN'))
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 1); self.assertIn('Apply the required fixes', out)
+            w(verify_md('0' * 12, ['c1', 'flow', 'viewer', 'screen', 'licensing']))    # verified, then edited
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 5); self.assertIn('something changed after verification', out)
+            w(verify_md(dg, ['c1, flow', 'viewer', 'screen', 'licensing']))            # several ids in one first cell
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 0, out); self.assertIn('p2v review j', out)
+            # a render records more on-screen strings, which adds rows to rule on: the report is held to the ids it was given
+            json.dump({'items': END + [{'text': 'the best result ever', 'scene': 'a'}]}, open(os.path.join(J, 'build', 'onscreen.json'), 'w'))
+            self.assertEqual(run(d, 'verify', 'j')[0], 0); self.assertEqual(run(d, 'gate', 'j', env={'P2V_REVIEWER': 'off'})[0], 0)
+
+    def test_later_round_names_what_changed(self):
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            self.assertEqual(run(d, 'verify', 'j')[0], 5)
+            open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing'], overall='FIX-AND-RERUN', verdict='misleading'))
+            self.assertEqual(run(d, 'verify', 'j')[0], 1)                    # fixes are due: nothing to hand to a verifier yet
+            scenes = json.loads(json.dumps(SCENES)); scenes[1]['s'][0] = ['Thank you for watching.', 'Thank you for watching.']
+            json.dump({'lang': 'en', 'scenes': scenes}, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 5, out); self.assertIn('same verifier as before', out)
+            brief = open(os.path.join(J, 'build', 'VERIFY_brief.md')).read()
+            self.assertIn('This is round 2', brief); self.assertIn('- sentences: end.0', brief); self.assertIn('- claims: none', brief); self.assertIn('- scene files: none', brief)
+            d2 = digest(d, 'j')                                               # round 2 rules only on what changed; round 1's rows stand for the rest
+            self.assertIn('This round needs a row for each of these ids, on top of a row for every fix you confirm: none', brief)   # c1 and its sentence did not change
+            open(os.path.join(J, 'VERIFY.md'), 'a').write(f'\n## Round 2\ninputs: {d2}\n| item | layer | verdict | note | fix |\n|---|---|---|---|---|\n| c1 | 2 | ok | fixed | none |\n\noverall: PASS\n')
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 0, out)
+            # round 3: the sentence that says c1's number changes, so c1 needs a row in that round; a row of an earlier round is not enough
+            scenes[0]['s'][0] = ['Accuracy is 60.9 on ImageNet validation with the base model.'] * 2
+            json.dump({'lang': 'en', 'scenes': scenes}, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+            self.assertEqual(run(d, 'verify', 'j')[0], 5); d3 = digest(d, 'j')
+            self.assertIn('for every fix you confirm: c1', open(os.path.join(J, 'build', 'VERIFY_brief.md')).read())
+            tail = lambda rows: f'\n## Round 3\ninputs: {d3}\n| item | layer | verdict | note | fix |\n|---|---|---|---|---|\n{rows}\noverall: PASS\n'
+            base = open(os.path.join(J, 'VERIFY.md')).read()
+            open(os.path.join(J, 'VERIFY.md'), 'w').write(base + tail('| flow | 3 | ok | unchanged | none |\n'))
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 5); self.assertIn('no row for: c1', out)
+            open(os.path.join(J, 'VERIFY.md'), 'w').write(base + tail('| c1 | 2 | ok | Sec. 1 | none |\n'))
+            self.assertEqual(run(d, 'verify', 'j')[0], 0)
+
+    def test_not_ready(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, 'j', SCENES, [CLAIM])                                # no preview yet
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 1); self.assertIn('no preview yet', out)
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, 'j', SCENES, [{**CLAIM, 'quote': 'this is not in the paper'}], onscreen=END)
+            code, out = run(d, 'verify', 'j'); self.assertEqual(code, 1); self.assertIn('FAIL 1', out)
+
+    def test_gate(self):
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            code, out = run(d, 'gate', 'j'); self.assertEqual(code, 2); self.assertIn('p2v verify j', out)
+            self.assertEqual(run(d, 'gate', 'j', '--preview')[0], 0); self.assertEqual(run(d, 'gate', 'j', '--no-gate')[0], 0)
+            self.assertEqual(run(d, 'gate', 'j', env={'P2V_GATE': 'off'})[0], 0); self.assertEqual(run(d, 'gate', 'j/shorts/x')[0], 0)
+            open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing']))
+            code, out = run(d, 'gate', 'j'); self.assertEqual(code, 2); self.assertIn('p2v review j', out)
+            self.assertEqual(run(d, 'gate', 'j', env={'P2V_REVIEWER': 'off'})[0], 0)
+            open(os.path.join(J, 'REVIEW.md'), 'w').write(f'# Review: j\n\n## Round 1\ninputs: {dg}\n\nNo issues found.\n\nreview: OK\n')
+            self.assertEqual(run(d, 'gate', 'j')[0], 0)
+            open(os.path.join(J, 'scenes.js'), 'a').write('// edited after the review\n')
+            code, out = run(d, 'gate', 'j'); self.assertEqual(code, 2); self.assertIn('something changed after verification', out)
+
+    def test_gate_older_jobs_and_fixtures(self):
+        with tempfile.TemporaryDirectory() as d:      # made before the schema: a PASS without an inputs line is enough, no review
+            J = make_job(d, 'j', SCENES, [CLAIM], schema=None, onscreen=END)
+            self.assertEqual(run(d, 'gate', 'j')[0], 2)
+            open(os.path.join(J, 'VERIFY.md'), 'w').write('# Verification: j\n| claim | layer | verdict |\noverall: PASS\n')
+            self.assertEqual(run(d, 'gate', 'j')[0], 0)
+            os.remove(os.path.join(J, 'claims.json'))   # a toolchain fixture has no claims and nothing to verify
+            os.remove(os.path.join(J, 'VERIFY.md')); self.assertEqual(run(d, 'gate', 'j')[0], 0)
+
+    def tool(self, d, report):
+        """A stand-in reviewer tool: prints some chatter and then the report."""
+        f = os.path.join(d, 'fake-reviewer.sh')
+        open(f, 'w').write('#!/bin/sh\ntest -f PROMPT.md || exit 9\necho "thinking about it"\ncat <<\'EOF\'\n' + report + 'EOF\n')
+        os.chmod(f, os.stat(f).st_mode | stat.S_IXUSR)
+        return {'P2V_REVIEWER': f'cmd:{f} {{prompt}}'}
+
+    def test_review_with_a_tool(self):
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            code, out = run(d, 'review', 'j', env=self.tool(d, REPORT_OK)); self.assertEqual(code, 2); self.assertIn('verification comes first', out)
+            open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing']))
+            code, out = run(d, 'review', 'j', env=self.tool(d, REPORT_BLOCKER)); self.assertEqual(code, 1, out)
+            text = open(os.path.join(J, 'REVIEW.md')).read()
+            self.assertIn('## Round 1', text); self.assertIn(f'inputs: {dg}', text); self.assertIn('findings: 1 BLOCKER, 1 MINOR · paper evidence found for 1 of 2', text)
+            self.assertIn('#2 (MINOR, not found)', text); self.assertTrue(text.rstrip().endswith('review: BLOCKER'))   # the rows decide, not the tool's last line
+            prompt = open(os.path.join(J, 'build', 'review', 'r1', 'PROMPT.md')).read()
+            self.assertIn('Scope drift', prompt); self.assertNotIn('{', prompt.split('The report, in exactly this format')[0].replace('{job}', ''))
+            self.assertTrue(os.path.exists(os.path.join(J, 'build', 'review', 'r1', 'paper.txt')))
+            code, out = run(d, 'review', 'j', env=self.tool(d, REPORT_OK)); self.assertEqual(code, 1); self.assertIn('REVIEW_reply.md', out)   # nothing changed: no new round
+            self.assertEqual(run(d, 'gate', 'j')[0], 2)
+            os.utime(os.path.join(J, 'REVIEW.md'), (1, 1)); open(os.path.join(J, 'REVIEW_reply.md'), 'w').write('row 1: a.0 already names the setting (Sec. 1)\n')
+            code, out = run(d, 'review', 'j', env=self.tool(d, REPORT_OK)); self.assertEqual(code, 0, out)
+            text = open(os.path.join(J, 'REVIEW.md')).read(); self.assertIn('## Round 2', text); self.assertTrue(text.rstrip().endswith('review: OK'))
+            p2 = open(os.path.join(J, 'build', 'review', 'r2', 'PROMPT.md')).read()
+            self.assertIn('This is round 2', p2); self.assertIn('a.0 already names the setting', p2); self.assertIn('wrong slice', p2)
+            self.assertEqual(run(d, 'gate', 'j')[0], 0)
+            code, out = run(d, 'review', 'j', env=self.tool(d, REPORT_BLOCKER)); self.assertEqual(code, 0); self.assertIn('review OK for inputs', out)   # already passed
+
+    def test_review_tool_without_a_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing']))
+            code, out = run(d, 'review', 'j', env=self.tool(d, 'I could not read the files.\n')); self.assertEqual(code, 3, out)
+            self.assertFalse(os.path.exists(os.path.join(J, 'REVIEW.md')))
+
+    def test_review_by_a_subagent(self):
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing']))
+            code, out = run(d, 'review', 'j', env={'P2V_REVIEWER': 'agent:sonnet'}); self.assertEqual(code, 5, out)
+            self.assertIn('model "sonnet"', out); self.assertIn('REPORT.md', out)
+            P = os.path.join(J, 'build', 'review', 'r1')
+            open(os.path.join(P, 'REPORT.md'), 'w').write('no heading, no verdict\n')
+            code, out = run(d, 'review', 'j', env={'P2V_REVIEWER': 'agent:sonnet'}); self.assertEqual(code, 5); self.assertIn('not in the required format', out)
+            open(os.path.join(P, 'REPORT.md'), 'w').write(REPORT_OK)
+            code, out = run(d, 'review', 'j', env={'P2V_REVIEWER': 'agent:sonnet'}); self.assertEqual(code, 0, out)
+            self.assertIn('reviewer: agent:sonnet', open(os.path.join(J, 'REVIEW.md')).read())
+
+    def test_two_rounds_then_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            def edit(n):   # a fix, then the preview again (a sheet older than the scenes is a WARN)
+                open(os.path.join(J, 'scenes.js'), 'a').write(f'// fix {n}\n'); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+                return digest(d, 'j')
+            for n in (1, 2):
+                dg = edit(n)
+                open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing']))
+                self.assertEqual(run(d, 'review', 'j', env=self.tool(d, REPORT_BLOCKER))[0], 1)
+            dg = edit(3)
+            open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing']))
+            code, out = run(d, 'review', 'j', env=self.tool(d, REPORT_OK)); self.assertEqual(code, 1); self.assertIn('BLOCKED (needs user)', out)
+            code, out = run(d, 'review', 'j', '--again', env=self.tool(d, REPORT_OK)); self.assertEqual(code, 0, out)
+
+    def test_models(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out = run(d, 'models'); self.assertEqual(code, 0); self.assertIn('reviewer  agent', out)
+            code, out = run(d, 'models', 'reviewer=agent:haiku', 'writer=sonnet'); self.assertEqual(code, 0, out)
+            self.assertEqual(json.load(open(os.path.join(d, 'p2v.config.json'))), {'reviewer': 'agent:haiku', 'writer': 'sonnet'})
+            self.assertIn('reviewer  agent:haiku', run(d, 'models')[1])
+            self.assertIn('reviewer  off', run(d, 'models', env={'P2V_REVIEWER': 'off'})[1])
+            self.assertNotEqual(run(d, 'models', 'reviewer=nonsense')[0], 0); self.assertNotEqual(run(d, 'models', 'verifier=codex')[0], 0)
+
+    def test_status(self):
+        with tempfile.TemporaryDirectory() as d:
+            J, dg = self.job(d)
+            code, out = run(d, 'status', 'j'); self.assertEqual(code, 0, out)
+            self.assertIn('ok  5 check', out); self.assertIn('--  9 verify', out); self.assertIn('next: p2v verify j', out)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=1, warnings='ignore')
