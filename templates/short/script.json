@@ -1,0 +1,21 @@
+{
+ "arxiv": "",
+ "title": "",
+ "lang": "en",
+ "tts": {},
+ "format": { "w": 1080, "h": 1920, "fps": 30 },
+ "short": {
+  "accent": "",
+  "payoff": "reward.0",
+  "payoff_claims": [],
+  "claims": { "hook.0": [], "how.0": [], "how.1": [], "reward.0": [], "reward.1": [] },
+  "figures": {},
+  "allow_numbers": []
+ },
+ "scenes": [
+  { "id": "hook", "label": "", "s": [["The hook: ten words at most, over the picture.", "Text sent to TTS."]] },
+  { "id": "how", "label": "", "s": [["What the picture shows, with the paper's conditions.", ""], ["How it works, from a claim of the job.", ""]] },
+  { "id": "reward", "label": "", "s": [["The payoff: the number from the payoff claims and what it measures.", ""], ["The condition or limit that goes with it.", ""]] },
+  { "id": "end", "label": "", "s": [["The full video walks through the method step by step.", "The full video walks through the method step by step."]] }
+ ]
+}

@@ -2,7 +2,8 @@
 // Local server for the player + frame sink + muxer. Listens on 127.0.0.1 only.
 //   node scripts/serve.mjs [--port 8765]
 // Routes:
-//   GET  /...                  static files: /jobs/* from the jobs dir, /node_modules/* from the tools dir, the rest from the skill folder
+//   GET  /...                  static files: /jobs/* from the jobs dir, /node_modules/* from the tools dir, /brand/* from the brand dir, the rest from the skill folder
+//   <job> is a job id, or a short's reference "<id>/shorts/<slug>" sent as one URL-encoded path part
 //   POST /frame/<job>/<n>      save JPEG body to <jobs>/<job>/build/frames/<n>.jpg
 //   POST /text/<job>           save the on-screen strings to <jobs>/<job>/build/onscreen.json (read by check_claims.py)
 //   POST /done/<job>?frames=N  mux frames + narration into <jobs>/<job>/build/<job>.mp4, write contact sheet
@@ -12,12 +13,11 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveFfmpeg, mux, jobsDir, toolsDir } from './lib.mjs';
+import { isMain, resolveFfmpeg, mux, jobsDir, toolsDir, brandDir, JOB_REF_RE } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
 const status = {};
-const JOB_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;   // same rule as p2v
 const inside = (base, p) => p === base || p.startsWith(base + path.sep);
 const MAX_BODY = 32 * 1024 * 1024;  // a 1080p JPEG frame is well under 1 MB
 const readBody = req => new Promise((res, rej) => {
@@ -28,7 +28,7 @@ const readBody = req => new Promise((res, rej) => {
 
 export function startServer(port = 8765, { onDone, onListen } = {}) {
   const ffmpeg = resolveFfmpeg(ROOT);
-  const JOBS = jobsDir(ROOT), NODE = path.join(toolsDir(ROOT), 'node_modules');
+  const JOBS = jobsDir(ROOT), NODE = path.join(toolsDir(ROOT), 'node_modules'), BRAND = brandDir(ROOT);
   const finish = job => onDone && onDone(job, status[job]);
   const srv = http.createServer(async (req, res) => {
     try {
@@ -36,7 +36,7 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
       const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
       if (req.method === 'POST') {
         const [kind, job, n] = parts;
-        if (!JOB_RE.test(job || '')) { res.writeHead(400); res.end('bad job id'); return; }
+        if (!JOB_REF_RE.test(job || '')) { res.writeHead(400); res.end('bad job id'); return; }
         const B = path.join(JOBS, job, 'build');
         if (!fs.existsSync(path.join(JOBS, job))) { res.writeHead(404); res.end('no such job'); return; }
         const body = await readBody(req);
@@ -49,7 +49,8 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
         } else if (kind === 'text') {
           const d = JSON.parse(body.toString('utf8'));
           fs.mkdirSync(B, { recursive: true });
-          fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: d.mode, at: new Date().toISOString(), items: d.items }, null, 1));
+          fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: d.mode, at: new Date().toISOString(), items: d.items, ...(d.violations ? { violations: d.violations, smallest: d.smallest ?? null } : {}),
+            ...(d.scene_text ? { scene_text: d.scene_text } : {}), ...(d.first_frame ? { first_frame: d.first_frame } : {}), ...(d.figure_scale ? { figure_scale: d.figure_scale } : {}), ...(d.captions ? { captions: d.captions } : {}), ...(d.figure_labels ? { figure_labels: d.figure_labels } : {}), ...(d.fill ? { fill: d.fill } : {}) }, null, 1));
         } else if (kind === 'fail') {
           status[job] = { ...(status[job] || {}), state: 'error', error: body.toString('utf8').slice(0, 4000) };
           console.error(`[error] ${job}: ${status[job].error}`);
@@ -78,6 +79,7 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
       const rel = decodeURIComponent(u.pathname);
       const [base, sub] = rel.startsWith('/jobs/') ? [JOBS, rel.slice(6)]
         : rel.startsWith('/node_modules/') ? [NODE, rel.slice(14)]
+        : rel.startsWith('/brand/') ? [BRAND, rel.slice(7)]
         : [ROOT, rel === '/' ? 'engine/index.html' : rel.slice(1)];
       if (sub.includes('\0')) { res.writeHead(400); res.end(); return; }
       const p = path.resolve(base, sub);
@@ -109,7 +111,7 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
   return srv;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url)) {
   const i = process.argv.indexOf('--port');
   startServer(i > 0 ? parseInt(process.argv[i + 1], 10) : 8765);
 }

@@ -7,9 +7,11 @@ jobs/*
 !jobs/_smoke/
 !jobs/_smoke_ko/
 jobs/*/build/
+jobs/*/shorts/*/build/
 jobs/*/paper/paper.pdf
 .DS_Store
 logs/
 __pycache__/
 local/
+brand/
 videos/

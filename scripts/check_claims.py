@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Mechanical cross-check (layer 1 of references/verification.md).
 
-    python3 scripts/check_claims.py <job>
+    python3 scripts/check_claims.py <job> [--strict]
+
+A short (<id>/shorts/<slug>) is handed to scripts/check_short.py, which adds the rules for shorts and then
+runs the same checks on the claims the short uses. --strict: exit code 1 on a WARN too.
 
 Checks jobs/<job>/claims.json against paper/paper.txt and the script/scenes:
   * kind=quote   the quote appears verbatim (whitespace/hyphenation-insensitive) in the paper text
@@ -111,14 +114,18 @@ def string_literals(js):
         if re.match(r'^\s*(#|rgba?\(|hsla?\(|/|\.|[\d.]+\s*(px|em|%)?\s*$)', s) or 'px ' in s or 'http' in s: continue
         yield s
 
-def main():
-    if len(sys.argv) < 2: sys.exit(__doc__)
-    job = sys.argv[1]; J = os.path.join(JOBS, job)
-    paper_raw = open(os.path.join(J, 'paper', 'paper.txt'), encoding='utf-8').read()
+def claim_numbers(c):
+    """Every number a claim vouches for (values, and the numbers in its quote, text, row, derivation and table)."""
+    ns = set()
+    for v in c.get('values', []): ns.update(nums(str(v)))
+    for f in ('quote', 'text', 'row', 'derivation', 'table'): ns.update(nums(c.get(f, '')))
+    return ns
+
+def check(J, paper_raw, C, script):
+    """Rows (status, id, detail) for the job folder J: claims document C against the paper text, then number
+    coverage of the script, the .js files in J and J/build/onscreen.json."""
     paper = norm(paper_raw)
     lines = [norm(l) for l in paper_raw.splitlines()]
-    C = json.load(open(os.path.join(J, 'claims.json'), encoding='utf-8'))
-    script = json.load(open(os.path.join(J, 'script.json'), encoding='utf-8'))
     claims = C.get('claims', [])
     sent_keys = {f"{s['id']}.{k}" for s in script['scenes'] for k in range(len(s['s']))}
     rows = []  # (status, id, detail)
@@ -219,15 +226,31 @@ def main():
         if n not in covered: unc.setdefault(n, []).append(where)
     for n, w in sorted(unc.items(), key=lambda x: x[0]):
         rows.append(('WARN', f'num {n}', f'not covered by any claim; shown at {w[:3]}' + (' …' if len(w) > 3 else '')))
+    return rows
+
+def report(job, J, rows, n_claims, strict=False):
+    """Write J/build/VERIFY_auto.md, print the rows that are not PASS, and return the exit code."""
     n_fail = sum(r[0] == 'FAIL' for r in rows); n_warn = sum(r[0] == 'WARN' for r in rows)
     os.makedirs(os.path.join(J, 'build'), exist_ok=True)
     with open(os.path.join(J, 'build', 'VERIFY_auto.md'), 'w', encoding='utf-8') as f:
-        f.write(f'# Mechanical cross-check: {job}\n\nFAIL {n_fail} · WARN {n_warn} · claims {len(claims)}\n\n| status | id | detail |\n|---|---|---|\n')
+        f.write(f'# Mechanical cross-check: {job}\n\nFAIL {n_fail} · WARN {n_warn} · claims {n_claims}\n\n| status | id | detail |\n|---|---|---|\n')
         for r in rows: f.write(f'| {r[0]} | {r[1]} | {r[2].replace("|", "/")} |\n')
     for r in rows:
         if r[0] != 'PASS': print(f'{r[0]:6} {r[1]:10} {r[2]}')
     print(f'\nFAIL {n_fail}  WARN {n_warn}  PASS {sum(r[0] == "PASS" for r in rows)}  -> {os.path.join(J, "build", "VERIFY_auto.md")}')
-    sys.exit(1 if n_fail else 0)
+    return 1 if n_fail or (strict and n_warn) else 0
+
+def main():
+    args = [a for a in sys.argv[1:] if a != '--strict']; strict = '--strict' in sys.argv[1:]
+    if not args: sys.exit(__doc__)
+    job = args[0]; J = os.path.join(JOBS, job)
+    if '/shorts/' in job:
+        import check_short
+        sys.exit(check_short.check_ref(job, strict=strict))
+    paper_raw = open(os.path.join(J, 'paper', 'paper.txt'), encoding='utf-8').read()
+    C = json.load(open(os.path.join(J, 'claims.json'), encoding='utf-8'))
+    script = json.load(open(os.path.join(J, 'script.json'), encoding='utf-8'))
+    sys.exit(report(job, J, check(J, paper_raw, C, script), len(C.get('claims', [])), strict))
 
 if __name__ == '__main__':
     main()

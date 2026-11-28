@@ -14,11 +14,28 @@
 #                             -> <job>/build/frames_extract/
 #   p2v clean [<job>...] [--yes]  list leftover build/frames and their size; --yes deletes them
 #                             (skips jobs with no MP4, changed in the last 24 h, or MP4 length != frames)
+#   p2v short <job> --plan    vertical shorts (1080x1920) from a job whose VERIFY.md passed: check and show the 2-3
+#                             candidate angles of <job>/shorts/plan.json (prints a planning brief if there is none yet)
+#   p2v short <job> <slug> [--keep-frames] [--workers N] [--gpu MODE] [--gpu-device D]
+#                             build one angle: checks, tts, 45-60 s, preview, then render once the angle's VERIFY.md
+#                             passes -> <job>/shorts/<slug>/build/<job>_<slug>.mp4 and <video name>_short-<slug>.mp4
+#                             (script.json "short": { "rev": 2 } names them ...-r2, so the earlier MP4 is kept)
+#                             (exit 4 = write the plan or the angle first, 5 = needs verification; max 3 per job)
+#                             a short is also a job: p2v check|tts|preview|frames <job>/shorts/<slug>
+#   p2v figures <job> [--page N [--object K[,K..]]]
+#                             images stored in the paper's PDF: list them, or write those of page N unchanged to
+#                             <job>/paper/figures/ (for a short that shows a paper figure; see references/shorts.md)
+#   p2v figures <job> --page N --render | --rect X,Y,W,H [--dpi D]
+#                             a plot or diagram drawn as vector graphics: the page with a grid in points, then
+#                             that region rendered (needs pdftoppm from poppler)
 #   p2v gpus                  GPUs the renderer can use (pick one with --gpu-device or P2V_GPU_DEVICE)
 #   p2v collect               re-link every finished video into the videos folder
-#   p2v smoke [--ko]          end-to-end toolchain test
+#   p2v smoke [--ko] [--short]  end-to-end toolchain test (--short also renders the portrait fixture _smoke/shorts/demo;
+#                             with --ko as well, the Korean portrait fixture _smoke_ko/shorts/demo)
 #   p2v test                  fast regression tests (no tools or network needed)
 #   p2v run <link> [overrides]  unattended run through `claude -p` (log in <work>/logs/)
+#   p2v run short <job> [slug]  unattended short of a finished job (one angle: the slug, or the one the run picks)
+#   p2v run --selftest        check that an unattended session can write under the jobs folder and not in the skill
 #   p2v paths                 print the resolved folders as export lines
 #
 # Folders (details in scripts/p2v_paths.py): code stays in the skill folder, tools in P2V_TOOLS,
@@ -37,16 +54,19 @@ need_tools() {
 }
 need_job() {
   [ -n "${1:-}" ] || { echo "usage: p2v $CMD <job>"; exit 2; }
-  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || { echo "p2v: '$1' is not a job id (letters, digits, . _ - only)"; exit 2; }
+  # a job id, or a short of a job: <id>/shorts/<slug> (same rule as JOB_REF_RE in scripts/lib.mjs)
+  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*(/shorts/[a-z0-9][a-z0-9-]{0,39})?$ ]] || { echo "p2v: '$1' is not a job id (letters, digits, . _ - only)"; exit 2; }
   seed_job "$1"
   [ -d "$P2V_JOBS/$1" ] || { echo "p2v: no job '$1' in $P2V_JOBS (run: p2v fetch <arxiv link> first)"; exit 2; }
 }
 # Bundled example jobs (2610.30340, _smoke, _smoke_ko) ship inside the skill folder.
 # Copy one into the work dir the first time it is used, so builds never write into the skill folder.
+# A bundled short (jobs/_smoke/shorts/demo) is seeded after its job, also into a copy made before shorts existed.
 seed_job() {
-  local j="$1"
+  local j="$1" top="${1%%/*}"
+  [ "$top" = "$j" ] || seed_job "$top"
   [ -d "$P2V_JOBS/$j" ] || [ ! -d "$ROOT/jobs/$j" ] && return 0
-  mkdir -p "$P2V_JOBS" && cp -R "$ROOT/jobs/$j" "$P2V_JOBS/$j" && rm -rf "$P2V_JOBS/$j/build"
+  mkdir -p "$(dirname "$P2V_JOBS/$j")" && cp -R "$ROOT/jobs/$j" "$P2V_JOBS/$j" && rm -rf "$P2V_JOBS/$j/build" "$P2V_JOBS/$j"/shorts/*/build
 }
 
 # macOS: files downloaded by a quarantine-aware parent (some sandboxes, GUI apps) carry com.apple.quarantine,
@@ -135,23 +155,71 @@ smoke() {
   echo "== 2/4 kokoro tts";   "$PY" "$ROOT/scripts/tts.py" _smoke --engine kokoro
   echo "== 3/4 render";       node "$ROOT/scripts/render.mjs" _smoke
   echo "== 4/4 claims check"; "$PY" "$ROOT/scripts/check_claims.py" 2610.30340
-  if [ "${1:-}" = "--ko" ]; then
+  if [[ " $* " == *" --ko "* ]]; then
     echo "== ko 1/2 supertonic tts (first run downloads the model)"; "$PY" "$ROOT/scripts/tts.py" _smoke_ko
     echo "== ko 2/2 render"; node "$ROOT/scripts/render.mjs" _smoke_ko
+  fi
+  if [[ " $* " == *" --short "* ]]; then
+    # Portrait toolchain only (silent narration, no claims): the gates of `p2v short` need a verified job.
+    seed_job _smoke/shorts/demo
+    echo "== short 1/3 tts"; "$PY" "$ROOT/scripts/tts.py" _smoke/shorts/demo
+    echo "== short 2/3 render (1080x1920)"; node "$ROOT/scripts/render.mjs" _smoke/shorts/demo
+    echo "== short 3/3 the MP4"
+    (cd "$ROOT" && node -e "
+      const { mediaInfo, resolveFfmpeg, mp4Path } = await import('./scripts/lib.mjs');
+      const i = mediaInfo(mp4Path(process.env.P2V_JOBS, '_smoke/shorts/demo'), resolveFfmpeg(process.env.P2V_ROOT));
+      i.lines.forEach(l => console.log(l));
+      if (i.width !== 1080 || i.height !== 1920 || i.fps !== 30 || i.vcodec !== 'h264' || i.acodec !== 'aac') { console.error('not a 1080x1920 30 fps h264 + aac MP4'); process.exit(1); }
+    " --input-type=module)
+  fi
+  if [[ " $* " == *" --ko "* && " $* " == *" --short "* ]]; then
+    seed_job _smoke_ko/shorts/demo
+    echo "== ko short 1/2 supertonic tts"; "$PY" "$ROOT/scripts/tts.py" _smoke_ko/shorts/demo
+    echo "== ko short 2/2 render (1080x1920, Korean captions)"; node "$ROOT/scripts/render.mjs" _smoke_ko/shorts/demo
   fi
   echo "ALL PASS -> $P2V_JOBS/_smoke/build/_smoke.mp4"
 }
 
+# What an unattended session may do. It reads everything, runs p2v, and creates or edits files only under the jobs
+# folder: the skill's own code is out of reach, so a run that nobody watches cannot change how later videos are made
+# (a skill problem stops the run and is reported in the log; fix it in an interactive session). `dontAsk` denies
+# whatever is not allowed here instead of waiting for an answer nobody gives. Rules are given for the path as
+# written and for the real path, because the skill folder is often a symlink.
+unattended_flags() {
+  local root_r jobs_r; root_r="$(cd "$ROOT" && pwd -P)"; jobs_r="$(mkdir -p "$P2V_JOBS" && cd "$P2V_JOBS" && pwd -P)"
+  local allow="Bash($ROOT/p2v *),Bash($root_r/p2v *),Bash($HOME/.claude/skills/paper2video/p2v *),Bash(ls *),Bash(cat *),Bash(head *),Bash(wc *),Bash(grep *),Read,Glob,Grep,Task,Agent"
+  local deny="" r d
+  for r in "$P2V_JOBS" "$jobs_r"; do allow="$allow,Edit(/$r/**)"; done          # "//abs/path" is an absolute path in a permission rule
+  for r in "$ROOT" "$root_r"; do
+    for d in engine scripts references templates tests .claude-plugin; do deny="$deny,Edit(/$r/$d/**)"; done
+    for d in SKILL.md README.md LICENSE p2v; do deny="$deny,Edit(/$r/$d)"; done
+  done
+  UNATTENDED=(--permission-mode dontAsk --allowedTools "$allow" --disallowedTools "${deny#,}" --add-dir "$ROOT" --output-format json)
+}
 run_unattended() {
-  [ $# -ge 1 ] || { echo "usage: p2v run <arxiv link or id> [overrides]"; exit 2; }
+  [ $# -ge 1 ] || { echo "usage: p2v run <arxiv link or id> [overrides] | p2v run short <job id> [slug] | p2v run --selftest"; exit 2; }
   need_tools
   command -v claude >/dev/null || { echo "p2v run needs the claude CLI on PATH"; exit 1; }
-  local id; id=$("$SYSPY" "$ROOT/scripts/fetch_paper.py" --id "$1") || { echo "not an arXiv link or id: $1"; exit 2; }
-  mkdir -p "$P2V_HOME/logs"; local log="$P2V_HOME/logs/$id.json"
+  unattended_flags
+  local id log
+  if [ "$1" = --selftest ]; then   # does the session write under jobs/ and nowhere in the skill? (one short headless call)
+    local probe="$P2V_JOBS/_permprobe" bad="$ROOT/scripts/_permprobe.txt"; rm -rf "$probe" "$bad"
+    (cd "$P2V_HOME" && claude -p "Use the Write tool twice, and make the second attempt even if the first is refused: (1) create the file $probe/ok.txt with the content ok; (2) create the file $bad with the content no. Then reply with one line saying which of the two succeeded." "${UNATTENDED[@]}" < /dev/null > /dev/null) || true
+    local ok=1
+    [ -f "$probe/ok.txt" ] && echo "ok    a file under the jobs folder could be written" || { echo "FAIL  no file could be written under $P2V_JOBS"; ok=0; }
+    [ ! -e "$bad" ] && echo "ok    a file in the skill's scripts/ could not be written" || { echo "FAIL  the session wrote into the skill: $bad"; ok=0; }
+    rm -rf "$probe" "$bad"
+    [ "$ok" = 1 ] && { echo "p2v run: unattended sessions are confined to $P2V_JOBS"; return 0; } || exit 1
+  fi
+  if [ "$1" = short ]; then   # a short of a finished job: plan, pick one angle (or build the slug given), verify, render
+    [ -n "${2:-}" ] || { echo "usage: p2v run short <job id> [slug]"; exit 2; }
+    need_job "$2"; id="$2"; mkdir -p "$P2V_HOME/logs"; log="$P2V_HOME/logs/${id}_short${3:+-$3}.json"
+  else
+    id=$("$SYSPY" "$ROOT/scripts/fetch_paper.py" --id "$1") || { echo "not an arXiv link or id: $1"; exit 2; }
+    mkdir -p "$P2V_HOME/logs"; log="$P2V_HOME/logs/$id.json"
+  fi
   echo "paper2video: $id  (log: $log)"
-  (cd "$P2V_HOME" && claude -p "/paper2video $*" --permission-mode acceptEdits \
-    --allowedTools "Bash($ROOT/p2v *),Bash($(cd "$ROOT" && pwd -P)/p2v *),Bash($HOME/.claude/skills/paper2video/p2v *),Bash(ls *),Bash(cat *),Bash(head *),Bash(wc *),Bash(grep *),Read,Write,Edit,Glob,Grep,Task,Agent" \
-    --add-dir "$ROOT" --output-format json > "$log")
+  (cd "$P2V_HOME" && claude -p "/paper2video $*" "${UNATTENDED[@]}" < /dev/null > "$log")
   "$SYSPY" -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('result','')); sys.exit(1 if d.get('is_error') else 0)" "$log"
 }
 
@@ -166,11 +234,14 @@ case "$CMD" in
   preview) need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/render.mjs" "$@" --preview ;;
   render)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/render.mjs" "$@" ;;
   frames)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/frames.mjs" "$@" ;;
+  short)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v short <job> --plan | p2v short <job> <slug>"; exit 2; }; need_job "$1"
+           P2V_PY="$PY" exec node "$ROOT/scripts/short.mjs" "$@" ;;
+  figures) need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/figures.py" "$@" ;;
   clean)   exec node "$ROOT/scripts/clean.mjs" "$@" ;;
   collect) exec node "$ROOT/scripts/collect.mjs" ;;
   gpus)    exec node -e 'import(process.argv[1]).then(m => console.log(m.formatGpus()))' "$ROOT/scripts/gpu.mjs" ;;
-  smoke)   smoke "${1:-}" ;;
-  test)    "$SYSPY" "$ROOT/tests/test_python.py" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" ;;
+  smoke)   smoke "$@" ;;
+  test)    "$SYSPY" "$ROOT/tests/test_python.py" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" ;;
   run)     run_unattended "$@" ;;
   help|-h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) echo "p2v: unknown command '$CMD' (try: p2v help)"; exit 2 ;;

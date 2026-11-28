@@ -1,7 +1,7 @@
 ---
 name: paper2video
 description: Turn an arXiv paper into a narrated, fact-checked explainer video (1080p MP4) with animated 2D/3D scenes, subtitles and a verification report. Run with /paper2video <arxiv link or id> [overrides].
-argument-hint: <arxiv link or id> [overrides]
+argument-hint: <arxiv link or id> [overrides] | short <job id> --plan | short <job id> <slug>
 disable-model-invocation: true
 license: MIT
 compatibility: Claude Code with a local shell. Needs Node 18+, Python 3.10-3.13, ~1 GB disk (voice model + headless Chromium). Tools install on first run.
@@ -14,6 +14,10 @@ Paper in, explainer video out. The user picks the paper; everything after that i
 **strict cross-checking instead of script approval**. The skill never publishes anything.
 
 Paper to process: **$ARGUMENTS**
+
+If the arguments start with `short`, this is a request for a vertical short of a finished job: skip the pipeline
+and follow **Shorts** below. `short <job id>` with neither `--plan` nor a slug is an unattended request (`p2v run
+short <job id>`): plan, pick the angle with the strongest hook picture yourself, and build that one to the end.
 
 Every step runs through one command: `${CLAUDE_SKILL_DIR}/p2v <subcommand>` (works from any directory).
 Always type that full path exactly as written here, not a shell variable or `cd` + `./p2v`: the pre-approved
@@ -35,7 +39,7 @@ Run the whole pipeline below with these defaults:
 | Language / voice | **English**, Kokoro `af_heart` | `ko` / `Korean` / `한국어` → Korean (Supertonic 3 voice `F1`); another voice id (Kokoro `am_michael`..., Supertonic `F1`-`F5`, `M1`-`M5`) |
 | Verification | step 9 always runs in a **fresh-context subagent**, all 5 layers; equations and derivations (not machine-checkable) are checked by the verifier against paper.txt with the evidence written in VERIFY.md | n/a (never skipped) |
 | Fix loop | fix and re-verify up to 3 rounds, then stop with BLOCKED and the open items | n/a |
-| Templates | if the skill folder is a git clone you can edit, move any new scene that would work for other papers into `engine/templates.js`; otherwise (plugin install) keep it in the job's `scenes.js` and list it as a template candidate in the report | n/a |
+| Templates | if the skill folder is a git clone you can edit, move any new scene that would work for other papers into `engine/templates.js`; otherwise (plugin install, or an unattended run through `p2v run`, which may write only under the jobs folder) keep it in the job's `scenes.js` and list it as a template candidate in the report | n/a |
 | Publishing | never upload or post anywhere; the MP4 is the end product | n/a |
 | Git | do not commit; leave changes for review | "commit it" |
 
@@ -77,6 +81,31 @@ into the tools folder, which survives updates. If the default `python3` is 3.14+
 
 Re-runs: steps 7, 8, 10, 11 are idempotent. Change `script.json` → re-run 5, 7, 8, then re-verify the changed claims (9) and render.
 
+## Shorts (`short <job id> --plan`, `short <job id> <slug>`)
+A short is a 45-60 s vertical video (1080x1920) on one angle of a job whose `VERIFY.md` ends in `overall: PASS`.
+It is re-rendered for a phone, never cropped from the 16:9 video, and it only uses claims the job's `claims.json`
+already has. It opens on a picture (a result figure of the paper, or an original animation), not on a number: the
+number is the payoff later. Its background is plain black: the frame holds the subject, its labels and the captions,
+and only text, numbers and captions have to stay inside the safe area (a picture may run to the edges). Read `references/shorts.md` first: it has the script rules, the frame, the rules for
+paper figures and the templates.
+
+| # | Step | Command / output |
+|---|---|---|
+| 1 | Brief | `${CLAUDE_SKILL_DIR}/p2v short <id> --plan` → claims, registered figures, payoffs already taken, plan schema (exit 4 when there is no plan yet) |
+| 2 | Plan | Write `<jobs>/<id>/shorts/plan.json`: one colour for the paper (`accent`, from its figures or its subject, never a brand colour) and 2-3 angles (slug, hook sentence of at most 10 words, what the first two seconds show, payoff sentence and its claims, claim ids, figures, estimated length). An angle may name a paper figure that is not registered yet (`p2v figures <id>` lists the candidates and writes nothing). Write nothing else at this stage |
+| 3 | Show | `${CLAUDE_SKILL_DIR}/p2v short <id> --plan` again → checked plan. With `--plan`, stop here and show the angles to the user |
+| 4 | One angle | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` creates the skeleton (exit 4). Write `shorts/<slug>/script.json` and `scenes.js` (6-9 sentences: picture hook first, the payoff number later, "full video" pointer last). For a paper figure: `${CLAUDE_SKILL_DIR}/p2v figures <id>` lists and extracts the PDF's images (a plot or diagram drawn as vector graphics: `--page N --render`, then `--rect X,Y,W,H`); register the ones used in `<jobs>/<id>/figures.json`, check what else is in each picture and under which terms (simulator, dataset, another model: the `third_party` record, `references/shorts.md` rule 8). `figures.json` is the record of figure use; the build writes the credits to `build/CREDITS.md` |
+| 5 | Build | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → check FAIL 0 / WARN 0, narration, 45-60 s, preview sheets, check again. Fix what it reports until it stops with exit 5. Look at every `build/preview_*.jpg` and `preview_safe_*.jpg`: text inside the yellow box, nothing overlaps |
+| 6 | Verify | Fresh-context verifier subagent, given only `build/VERIFY_brief.md` to follow → `shorts/<slug>/VERIFY.md` (qualifiers kept, nothing new, hook and payoff, screen, end card, paper figures). Fix, build again and send it back to the same verifier, which appends a round to `VERIFY.md`; at most 3 rounds, then BLOCKED |
+| 7 | Render | `${CLAUDE_SKILL_DIR}/p2v short <id> <slug>` → `<videos>/<video name>_short-<slug>.mp4`, `build/contact.jpg`, `build/contact_safe.jpg`. Look at both sheets: text reads, nothing is cut off |
+| 8 | Report | Path, length, size and codecs of the MP4, the verifier's verdict, `build/CREDITS.md` (the credit lines for a description), every open third-party item of the paper figures (what was found, what was not), anything the user should look at first |
+
+Build one angle unless the user asks for more; a job has at most 3, and their payoffs must rest on different claims
+and numbers. Running a slug again rebuilds only that angle; `"rev": 2` in `short` gives a revised short new file names
+and keeps the earlier MP4. Never edit the job's own files for a short (`BRIEF.md` included: it describes the full video); a short only adds
+`figures.json` and the extracted images under `paper/figures/` when it shows a paper figure. Never draw a
+picture that looks like a model output, and use nothing from a project page.
+
 ## Hard rules
 - **License first.** `meta.json.figure_reuse` decides whether paper figures may appear. Default: draw everything yourself; never paste paper figures or dataset camera images unless the license allows it (`references/licensing.md`). No company logos.
 - **Spoken numbers count too.** Narration numbers are checked as digits and as English number words. Product or model names read aloud
@@ -90,23 +119,26 @@ Re-runs: steps 7, 8, 10, 11 are idempotent. Change `script.json` → re-run 5, 7
 - **Plain language.** Expand jargon on first use; one concrete number beats three abstract sentences.
 
 ## Files
-- `engine/` timeline player (`main.js`), 3D/2D primitives (`core.js`), reusable templates (`templates.js`)
-- `scripts/` fetch, tts, check_claims, serve/render (frames → MP4 via ffmpeg), frames (stills), clean
-- `p2v` single entry point (setup, doctor, fetch, check, tts, preview, render, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
+- `engine/` timeline player (`main.js`), 3D/2D primitives (`core.js`), reusable templates (`templates.js`), portrait templates for shorts
+  (`templates_vertical.js`), frame format and safe area (`format.mjs`)
+- `scripts/` fetch, tts, check_claims, check_short, serve/render (frames → MP4 via ffmpeg), short, figures (images of the PDF), frames (stills), clean
+- `p2v` single entry point (setup, doctor, fetch, check, tts, preview, render, short, figures, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
 - `build/frames` (the JPEG frames, ~1.3 GB for 5 min) is deleted after the mux once the MP4's length matches the frame count (±0.2 s);
   otherwise it is kept with a warning. `p2v render <id> --keep-frames` keeps it; `p2v clean` lists leftovers and `p2v clean --yes` deletes them
   (never for a job with no MP4, changed in the last 24 h, or whose MP4 length does not match).
 - Stills after the frames are gone: `p2v frames <id> --at <sec>[,<sec>...] | --scene <n|id> | --every <sec> | --all` decodes them from the MP4
   (fast, lossy); add `--exact` to re-render them from the current `scenes.js` as lossless PNG. Output: `build/frames_extract/` (or `--out <dir>`),
   which no cleanup touches
-- `templates/job/` skeleton copied into new jobs
+- `templates/job/` skeleton copied into new jobs; `templates/short/` skeleton of a short
 - `jobs/2610.30340/` complete worked example (copied into the jobs folder on first use) (Foundation4D, 14 scenes, 66 claims, 4.6 min)
-- `jobs/_smoke/` and `jobs/_smoke_ko/` short template-only jobs for testing the toolchain (English / Korean)
-- `references/` verification, scene authoring, licensing
+- `jobs/_smoke/` and `jobs/_smoke_ko/` short template-only jobs for testing the toolchain (English / Korean);
+  `jobs/_smoke/shorts/demo/` the portrait fixture
+- `references/` verification, scene authoring, shorts, licensing
 - `local/` (optional, git-ignored) your own add-on steps, e.g. a publishing checklist
 
 ## Smoke test (after setup)
 ```bash
 ${CLAUDE_SKILL_DIR}/p2v smoke        # English; stops at the first failing step; render refuses stale narration
 ${CLAUDE_SKILL_DIR}/p2v smoke --ko   # also tests Korean narration (downloads the Supertonic model on first run)
+${CLAUDE_SKILL_DIR}/p2v smoke --short   # also renders the portrait fixture (1080x1920)
 ```

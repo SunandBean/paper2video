@@ -1,6 +1,30 @@
 import * as THREE from '/node_modules/three/build/three.module.js';
 export { THREE };
-export const W = 1920, H = 1080, FPS = 30;
+import { normalizeFormat, safeRect, feedCropRect } from '/engine/format.mjs';
+// Frame size and rate come from the job: script.json "format" (engine/format.mjs), landscape 1920x1080 at 30 fps without it.
+// A job whose script.json cannot be read stops here with an error; it never falls back to landscape silently.
+const JOB_ID = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('job') : null;
+async function loadScript() {
+  if (!JOB_ID) return {};   // main.js reports the missing ?job=
+  const r = await fetch(`/jobs/${JOB_ID}/script.json`, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`cannot read script.json of job "${JOB_ID}" (HTTP ${r.status})`);
+  return (await r.json()) || {};
+}
+const SCRIPT0 = await loadScript(), FORMAT = normalizeFormat(SCRIPT0.format);
+// Which platform this render is for: "shorts" (YouTube, the default) or "reels" (?variant=reels). Only the end card
+// of a short differs: on YouTube a Short can link to the full video, on Instagram it cannot.
+export const VARIANT = typeof location !== 'undefined' && new URLSearchParams(location.search).get('variant') === 'reels' ? 'reels' : 'shorts';
+// The channel's own mark: <work folder>/brand/brand.json { name, handle, logo, position } (served as /brand/*).
+async function loadBrand() {
+  if (!JOB_ID || !(FORMAT.h > FORMAT.w)) return null;
+  try { const r = await fetch('/brand/brand.json', { cache: 'no-store' }); const b = r.ok ? await r.json() : null; return b && (b.name || b.logo || b.handle) ? b : null; } catch { return null; }
+}
+export const BRAND = await loadBrand();
+export const W = FORMAT.w, H = FORMAT.h, FPS = FORMAT.fps;
+// Portrait jobs (shorts): SAFE is the area platform UI never covers, FEED the centred 4:5 crop. Landscape: the whole frame.
+export const PORTRAIT = H > W, SAFE = safeRect(FORMAT), FEED = feedCropRect(FORMAT);
+// Portrait: the bottom of SAFE is the caption band (two lines of large captions, engine/main.js); scenes draw above it.
+export const CAPTION_BAND = PORTRAIT ? Math.round(H * 232 / 1920) : 0;
 // Latin text uses the bundled Liberation Sans (engine/fonts, the Arial-metric font Linux already used) so every machine draws identical glyphs and widths.
 // Hangul and other scripts Liberation lacks fall through to the system fonts after it.
 export const FONT = '"P2V Sans","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif';
@@ -16,6 +40,13 @@ export const C = {
   bg: '#0b0f14', green: '#76b900', cyan: '#3fd0ff', orange: '#ff9f43', pink: '#ff5c8a',
   purple: '#a78bfa', yellow: '#ffd166', gray: '#8892a0', white: '#f2f5f8', red: '#ff5252', dim: '#3a4452'
 };
+// A short has a plain black background: the frame holds the subject, the text and the captions, and nothing behind
+// them (the user's decision after seeing tinted and animated backdrops). Landscape keeps its dark blue-gray.
+if (PORTRAIT) C.bg = '#000000';
+// The accent of a short: one colour chosen for the paper ("short": { "accent": "#rrggbb" } in its script.json), which
+// the portrait templates use for the paper's own bars, the payoff number and the end card. A landscape job has none
+// and keeps C.green everywhere, as it always did.
+export const ACCENT = PORTRAIT && /^#[0-9a-f]{6}$/i.test(String(SCRIPT0.short?.accent ?? '')) ? SCRIPT0.short.accent.toLowerCase() : C.green;
 export const CAMS = [
   { name: 'Front wide', yaw: 0, fov: 100, len: 7, pos: [1.1, 1.9, 0], color: 0x76b900 },
   { name: 'Front tele', yaw: 0, fov: 30, len: 14, pos: [1.2, 1.95, 0], color: 0x3fd0ff },

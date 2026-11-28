@@ -1,0 +1,18 @@
+{
+ "arxiv": "",
+ "title": "Smoke test",
+ "lang": "en",
+ "tts": { "engine": "silent", "voice": "af_heart", "speed": 1.0 },
+ "format": { "w": 1080, "h": 1920, "fps": 30 },
+ "short": { "accent": "#a78bfa" },
+ "scenes": [
+  { "id": "hook", "label": "", "s": [["Does a short fill the whole phone screen?", "Does a short fill the whole phone screen?"], ["The picture runs edge to edge, and only the text stays inside the safe area.", "The picture runs edge to edge, and only the text stays inside the safe area."]] },
+  { "id": "payoff", "label": "", "s": [["The payoff card: the new method scores 60.9 on the example metric, the baseline 59.2.", "The payoff card: the new method scores sixty point nine on the example metric, the baseline fifty-nine point two."], ["Long sentences are cut into caption chunks of two lines, and every chunk stays inside the safe area.", "Long sentences are cut into caption chunks of two lines, and every chunk stays inside the safe area."]] },
+  { "id": "steps", "label": "", "s": [["A key figure with steps: logs go in, a model runs, labels come out.", "A key figure with steps: logs go in, a model runs, labels come out."]] },
+   { "id": "pair", "label": "", "s": [["Two measures side by side: a score of 60.9 against 59.2.", "Two measures side by side: a score of sixty point nine against fifty-nine point two."], ["And a time of 15.4 seconds against 54.5, each on its own axis.", "And a time of fifteen point four seconds against fifty-four point five, each on its own axis."]] },
+  { "id": "cards", "label": "", "s": [["Tall cards run to the bottom edge.", "Tall cards run to the bottom edge."], ["Each card paints its own picture under the captions.", "Each card paints its own picture under the captions."]] },
+ { "id": "rows", "label": "", "s": [["Row bars: 55.1, 57.4, 59.2 and 60.9, on an axis that starts at 50.", "Row bars: fifty-five point one, fifty-seven point four, fifty-nine point two and sixty point nine, on an axis that starts at fifty."]] },
+  { "id": "curve", "label": "", "s": [["A curve from 41.5 at step 1 to 60.9 at step 16.", "A curve from forty-one point five at step one to sixty point nine at step sixteen."]] },
+  { "id": "end", "label": "", "s": [["The full video explains the rest.", "The full video explains the rest."]] }
+ ]
+}

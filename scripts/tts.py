@@ -120,15 +120,41 @@ def main():
         nonlocal T; pcm.append(x); T += len(x) / SR
     def silence(sec): add(np.zeros(int(round(sec * SR)), dtype=np.float32))
     scenes = script['scenes']
+    # Silences in seconds: before the first sentence of a scene (first scene, others), between sentences, and after
+    # the last sentence (first scene, last scene, others). A portrait job (a short: script.json "format" with h > w)
+    # speaks almost at once and keeps the gaps short; a landscape job keeps the pauses it always had.
+    fmt = script.get('format') or {}
+    portrait = (fmt.get('h') or 1080) > (fmt.get('w') or 1920)
+    LEAD0, LEAD, GAP, TAIL0, TAIL_LAST, TAIL = (0.3, 0.3, 0.35, 0.6, 2.5, 0.6) if portrait else (1.4, 0.6, 0.45, 1.6, 3.5, 0.9)
+    # A short may set how long its end card stays after the last word: "short": { "end_hold": seconds } (1.5 to 5).
+    hold = (script.get('short') or {}).get('end_hold') if portrait else None
+    if isinstance(hold, (int, float)) and not isinstance(hold, bool): TAIL_LAST = min(5.0, max(1.5, float(hold)))
+    def pauses(x):
+        """Where the voice pauses inside a sentence, as shares of its length (the middle of every silence of 80 ms or
+        more that is not at an end). A short shows a long sentence as caption chunks, and the TTS gives no word
+        timings: the player moves a chunk boundary that follows punctuation to the nearest pause."""
+        n = int(SR * 0.01); m = len(x) // n
+        if m < 30: return []
+        e = np.sqrt((np.asarray(x[:m * n], dtype=np.float64).reshape(m, n) ** 2).mean(axis=1)); quiet = e < max(1e-4, float(e.max()) * 0.03)
+        out, i = [], 0
+        while i < m:
+            if not quiet[i]: i += 1; continue
+            j = i
+            while j < m and quiet[j]: j += 1
+            if i > 5 and j < m - 5 and j - i >= 8: out.append(round((i + j) / 2 * n / len(x), 4))
+            i = j
+        return out
     for si, sc in enumerate(scenes):
-        lead = 1.4 if si == 0 else 0.6
-        tail = 1.6 if si == 0 else (3.5 if si == len(scenes) - 1 else 0.9)
+        lead = LEAD0 if si == 0 else LEAD
+        tail = TAIL0 if si == 0 else (TAIL_LAST if si == len(scenes) - 1 else TAIL)
         start = T; silence(lead); sents = []
         for kk, (sub, tts) in enumerate(sc['s']):
             x = synth(tts)
             s0 = T - start; add(x)
             sents.append({'start': round(s0, 3), 'dur': round(T - start - s0, 3), 'sub': sub})
-            if kk < len(sc['s']) - 1: silence(0.45)
+            ps = pauses(x) if portrait else []   # landscape timing.json keeps exactly the keys it always had
+            if ps: sents[-1]['pauses'] = ps
+            if kk < len(sc['s']) - 1: silence(GAP)
             print(f'  {sc["id"]}.{kk}  {len(x) / SR:5.2f}s', flush=True)
         silence(tail)
         timeline.append({'id': sc['id'], 'start': round(start, 3), 'dur': round(T - start, 3), 'sents': sents})

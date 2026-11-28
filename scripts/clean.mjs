@@ -5,17 +5,18 @@
 // A job is skipped when its MP4 is missing or empty, when anything in the job changed in the last 24 hours,
 // or when the MP4 length does not match the frame count (the frames may be the only good copy).
 // Only build/frames is ever deleted; build/frames_extract (p2v frames) and everything else stay.
+// Shorts (<id>/shorts/<slug>) are listed and cleaned like jobs, each on its own row.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jobsDir, resolveFfmpeg, mp4MismatchReason } from './lib.mjs';
+import { isMain, jobsDir, resolveFfmpeg, mp4MismatchReason, formatOf, JOB_REF_RE, listRefs, mp4Path } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const RECENT_MS = 24 * 3600 * 1000;
 const USAGE = 'usage: p2v clean [<job>...] [--yes]';
 
-// Newest mtime in the job folder. build/frames counts as the folder itself (a render recreates it), not its
-// thousands of files; dotfiles (.DS_Store) are ignored.
+// Newest mtime in the job folder. A build/frames folder (the job's own, or a short's) counts as the folder itself
+// (a render recreates it), not its thousands of files; dotfiles (.DS_Store) are ignored.
 export function newestMtime(jobDir) {
   let newest = 0;
   const walk = d => {
@@ -23,7 +24,7 @@ export function newestMtime(jobDir) {
       if (e.name.startsWith('.')) continue;
       const p = path.join(d, e.name), st = fs.lstatSync(p);
       newest = Math.max(newest, st.mtimeMs);
-      if (e.isDirectory() && p !== path.join(jobDir, 'build', 'frames')) walk(p);
+      if (e.isDirectory() && !(e.name === 'frames' && path.basename(d) === 'build')) walk(p);
     }
   };
   walk(jobDir);
@@ -33,7 +34,7 @@ export function newestMtime(jobDir) {
 // One row per job that has a build/frames folder: { job, frames, bytes, action: 'delete' | 'skip', reason }.
 export function planClean(jobs, { only = [], now = Date.now(), ffmpeg = null } = {}) {
   if (!fs.existsSync(jobs)) return [];
-  const names = only.length ? only : fs.readdirSync(jobs).filter(n => !n.startsWith('.')).sort();
+  const names = only.length ? only : listRefs(jobs);
   const rows = [];
   for (const job of names) {
     const J = path.join(jobs, job), F = path.join(J, 'build', 'frames');
@@ -47,13 +48,14 @@ export function planClean(jobs, { only = [], now = Date.now(), ffmpeg = null } =
     }
     const row = { job, frames, bytes, action: 'skip', reason: '' };
     rows.push(row);
-    const mp4 = path.join(J, 'build', `${job}.mp4`);
+    const mp4 = mp4Path(jobs, job);
     if (!fs.existsSync(mp4)) { row.reason = 'no MP4'; continue; }
     if (fs.statSync(mp4).size === 0) { row.reason = 'empty MP4'; continue; }
     const age = now - newestMtime(J);
     if (age < RECENT_MS) { row.reason = `changed ${(age / 3600000).toFixed(1)} h ago (< 24 h)`; continue; }
     if (!ffmpeg) { row.reason = 'no ffmpeg to check the MP4 length'; continue; }
-    const why = mp4MismatchReason(mp4, frames, ffmpeg);
+    let fps; try { fps = formatOf(J).fps; } catch (e) { row.reason = e.message; continue; }
+    const why = mp4MismatchReason(mp4, frames, ffmpeg, fps);
     if (why) { row.reason = why; continue; }
     row.action = 'delete';
   }
@@ -64,7 +66,7 @@ export const human = n => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `
 
 function main(argv) {
   const yes = argv.includes('--yes'), only = argv.filter(a => a !== '--yes');
-  const bad = only.find(a => a.startsWith('-') || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(a));
+  const bad = only.find(a => a.startsWith('-') || !JOB_REF_RE.test(a));
   if (bad) { console.error(`${bad.startsWith('-') ? `unknown option ${bad}` : `not a job id: ${bad}`}\n${USAGE}`); return 2; }
   const jobs = jobsDir(ROOT);
   let ffmpeg = null; try { ffmpeg = resolveFfmpeg(ROOT); } catch { /* every job is skipped with a reason */ }
@@ -83,4 +85,4 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(main(process.argv.slice(2)));
