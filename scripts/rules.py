@@ -4,8 +4,9 @@
 A second reviewer read about 200 finished videos that the first verifier had passed. Its findings fall into a few
 types, and most of them start from a sentence that can be found mechanically. This module finds those sentences:
 
-  conditions   a number said without the condition the paper attaches to it (types 1 and 2). A claim lists them in
-               `conditions`; each one has to be in the sentence that says the number, or on screen in that scene.
+  conditions   a number or a result said without the condition the paper attaches to it (types 1 and 2). A claim lists
+               them in `conditions`; each one has to be in every sentence that uses the claim, or on screen in its scene.
+  title        the title card names the method by a name the paper does not give it ("Dreamer" for DreamerV3)
   absolute     best, first, only, beats, state of the art ...: is the paper's qualifier in the same sentence? (type 3)
   unit         "40% better", "3x faster", "succeeded 75%": which kind of number is it? (type 7)
   direction    a lower-is-better metric next to "higher", "gain", "best" ...: does the wording point the right way? (type 8)
@@ -101,24 +102,31 @@ def conditions_of(c):
 
 
 def condition_gaps(J, C, script):
-    """(missing_field, absent): claims that say a number and list no `conditions`, and (sentence, claim id, condition)
-    for every condition that is neither in the sentence nor on screen in its scene. `absent` is None before the first
-    preview, when what the scene draws is not known yet."""
+    """(missing, absent, unlisted): claims that say a number and list no `conditions`; (sentence, claim id, condition)
+    for every condition that is neither in the sentence nor on screen in its scene; and the other claims the video uses
+    that list no `conditions`. A condition travels with the claim, not only with its number: "larger models score
+    higher" needs "on Crafter and one DMLab task" as much as "12M to 400M parameters" does, so every claim the video
+    uses lists them (`[]` when the paper attaches none) and every sentence in `used_in` is checked. `absent` is None
+    before the first preview, when what the scene draws is not known yet."""
     by_key = {k: (sid, sub, tts) for k, sid, sub, tts in sentences(script)}
     on = onscreen_by_scene(J)
     said = number_sentences(C, script)
-    missing, absent = [], []
+    missing, absent, unlisted = [], [], []
     for c in C.get('claims', []):
         cid = c.get('id')
-        if cid not in said or c.get('kind') == 'opinion': continue
+        if c.get('kind') == 'opinion': continue
         conds = conditions_of(c)
-        if conds is None: missing.append(cid); continue
-        for u in said[cid]:
+        if conds is None:
+            if cid in said: missing.append(cid)
+            elif any(u in by_key for u in c.get('used_in', [])): unlisted.append(cid)
+            continue
+        for u in dict.fromkeys(c.get('used_in', [])):
+            if u not in by_key: continue
             sid, sub, tts = by_key[u]
             text = ' \n '.join([sub, tts] + ((on or {}).get(sid, [])))
             for cond in conds:
                 if not condition_present(cond, text): absent.append((u, cid, cond))
-    return missing, (absent if on is not None else None)
+    return missing, (absent if on is not None else None), unlisted
 
 
 # ---------- end card ----------
@@ -139,6 +147,60 @@ def end_card_gaps(J, script):
     elif not lic and 'license' not in text and 'licence' not in text: gaps.append('the paper license')
     if str(script.get('lang', 'en')).lower().startswith('en') and 'not affiliated' not in text: gaps.append('"not affiliated with the authors"')
     if not any(v in text for v in VOICES): gaps.append('the narration voice and its license (e.g. "Narration: Kokoro af_heart (Apache-2.0)")')
+    return gaps
+
+
+# ---------- title card ----------
+# "We present DreamerV3", "we introduce a new model called TD-MPC2": the name the abstract gives the paper's method
+INTRO = re.compile(r"\b(?:[Ww]e|[Tt]his (?:paper|work))\s+(?:present|introduce|propose|release|develop|describe|call|term)s?\s+"
+                   r"(?:a |an |the )?(?:new |novel )?([A-Z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*(?: [0-9][A-Za-z0-9.]*)?)")
+NAMED = re.compile(r"\b(?:called|named|dubbed|termed)\s+([A-Z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*(?: [0-9][A-Za-z0-9.]*)?)")
+TITLE_PX = 80   # a string drawn this large in the first scene is its title (titleCard draws 84 or 120 px)
+
+def name_like(n):
+    """A coined name (DreamerV3, MolmoAct, TD-MPC2, Dreamer 4), not a capitalised word ("Visual", "Direct")."""
+    return bool(re.search(r'\d|[a-z][A-Z]|^[A-Z]{2,}', n))
+
+def _words(s): return re.findall(r'[a-z0-9α-ω가-힣]+', norm(str(s)))
+
+def _inside(part, whole):
+    p, w = _words(part), _words(whole)
+    return bool(p) and any(w[i:i + len(p)] == p for i in range(len(w) - len(p) + 1))
+
+def abstract_of(paper):
+    """The abstract: from "Abstract" to the introduction, or the first 3500 characters."""
+    i = max(paper.find('Abstract'), 0)
+    j = re.search(r'\n\s*(?:1\.?\s+|I\.\s+)?Introduction', paper[i:])
+    return ' '.join(paper[i:i + (j.start() if j and j.start() < 6000 else 3500)].split())
+
+def title_texts(J, script):
+    """The title card's title: `titleCard({ title })` in the job's .js files, or else the strings the first scene draws
+    at TITLE_PX or more (known after `p2v preview`)."""
+    out = []
+    for f in sorted(os.listdir(J)) if os.path.isdir(J) else []:
+        if f.endswith('.js'):
+            try: src = open(os.path.join(J, f), encoding='utf-8').read()
+            except OSError: continue
+            out += [m.group(2) for m in re.finditer(r"titleCard\(\{[^}]*?\btitle:\s*(['\"`])((?:\\.|(?!\1).)*)\1", src, re.S)]
+    if not out and script.get('scenes'):
+        first = script['scenes'][0].get('id')
+        out = [t for t, p in onscreen_px(J).get(str(first), {}).items() if p >= TITLE_PX]
+    return list(dict.fromkeys(t for t in out if t.strip()))
+
+def title_gaps(J, script):
+    """[(title, name, the abstract's words)]: a title card that is neither a part of the paper's title nor contains the
+    name the abstract gives the method. A shorter name is the family of methods or another paper ("Dreamer" is V1 to V3)."""
+    try:
+        paper = open(os.path.join(J, 'paper', 'paper.txt'), encoding='utf-8', errors='replace').read()
+        meta = json.load(open(os.path.join(J, 'paper', 'meta.json'), encoding='utf-8'))
+    except (OSError, ValueError): return []
+    ab = abstract_of(paper)
+    names = [(m.group(1).rstrip('.'), m.group(0)) for rx in (INTRO, NAMED) for m in rx.finditer(ab) if name_like(m.group(1))]
+    if not names: return []
+    gaps = []
+    for t in title_texts(J, script):
+        if _inside(t, meta.get('title', '')) or any(_inside(n, t) for n, _ in names): continue
+        gaps.append((t, names[0][0], names[0][1]))
     return gaps
 
 
@@ -444,14 +506,22 @@ def warn_rows(J, C, script):
     if lg: rows.append((lg[0], 'length', lg[1]))
     for cid, lab in label_gaps(J, C, script) or []:
         rows.append(('WARN', cid, f'on_screen_label "{lab[:80]}" is not on screen (nor in the subtitle) in any scene that uses this claim: draw it, or quote in the label the exact words that are drawn'))
-    missing, absent = condition_gaps(J, C, script)
+    missing, absent, unlisted = condition_gaps(J, C, script)
     for cid in missing:
         rows.append(('WARN', cid, 'says a number but has no "conditions": list what the paper attaches to it (benchmark and split, model and size, '
                                   'setting, baseline, hardware), or [] when the paper attaches nothing'))
+    if unlisted:
+        rows.append(('WARN', 'conditions', f'{len(unlisted)} claim(s) the video uses list no "conditions": {", ".join(unlisted[:12])}{" …" if len(unlisted) > 12 else ""}. '
+                                           'A result without a number has conditions too ("on 14 tasks", "on Crafter and one DMLab task", "in simulation", '
+                                           '"among the compared methods"): read the paper around each quote and list them, or [] for a definition or a '
+                                           'description the paper attaches nothing to'))
     for u, cid, cond in absent or []:
         rows.append(('WARN', u, f'condition "{cond}" of {cid} is neither in this sentence nor on screen in its scene: say it, draw it, or correct the condition'))
     for g in end_card_gaps(J, script) or []:
         rows.append(('WARN', 'end card', f'the last scene does not show {g}'))
+    for t, name, words in title_gaps(J, script):
+        rows.append(('WARN', 'title card', f'the title card says "{t}", but the abstract names the method "{name}" ("{words}"), and "{t}" is not part '
+                                           f'of the paper\'s title either: a shorter name can be a family of methods or another paper. Use "{name}", or the paper\'s title'))
     return rows
 
 

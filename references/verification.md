@@ -37,16 +37,22 @@ Coverage: every number in subtitles and on-screen string literals must appear in
 `values`/`quote`/`text`/`row`/`table`/`derivation`, or in `allow_numbers` with a reason.
 Rounded display values go in the claim `text` next to the exact value ("31.26 (≈31)").
 
-Conditions (`"schema": 2` in claims.json, which every job made from the current template has). A claim that backs a
-number said in a subtitle or the narration has a `conditions` list: what the paper attaches to that number, each as a
+Conditions (`"schema": 2` in claims.json, which every job made from the current template has). Every claim the video
+uses (opinions aside) has a `conditions` list: what the paper attaches to that number or result, each as a
 few words the video actually uses (`"ImageNet validation"`, `"86M base predictor"`, `"zero-shot|without fine-tuning"`,
-where `|` separates wordings that count as the same). `[]` says the paper attaches none. For every sentence in the
-claim's `used_in` that says one of its numbers, each condition must be in that sentence or in a string drawn on screen
-in the same scene (known after `p2v preview`); otherwise WARN. The check only finds a missing condition the writer wrote
+where `|` separates wordings that count as the same). `[]` says the paper attaches none. A result without a number
+has conditions too: "every technique helps" was measured "on 14 tasks", "larger models score higher" "on Crafter and
+one DMLab task". A claim that says a number and has no list is a WARN of its own; the other claims without one are
+listed in one WARN. For every sentence in the claim's `used_in`, each condition must be in that sentence or in a string
+drawn on screen in the same scene (known after `p2v preview`); otherwise WARN. The check only finds a missing condition the writer wrote
 down: whether the list is complete is the verifier's question in layer 2.
 
 End card (same schema): the strings of the last scene include the paper license, "not affiliated" (English jobs) and
 the narration voice; otherwise WARN.
+
+Title card (same schema): the title (`titleCard({ title })`, or what the first scene draws at 80 px or more) is a part of
+the paper's title or contains the name the abstract introduces ("We present DreamerV3"); otherwise WARN. A shorter name
+("Dreamer") can be the family of methods or another paper.
 
 Load, terms and labels (same schema; error types 11 and 12). WARN for: a subtitle with more than 2 numbers (counts of
 one digit do not count) or a narration sentence of more than 28 words, unless `claims.json` `"allow_load"` excuses the
@@ -102,6 +108,9 @@ Verdict per claim: `ok` / `missing-qualifier` / `misleading` / `wrong`.
 
 ## Layer 4. Screen (verifier, with `build/preview_*.jpg` or `contact.jpg`)
 - On-screen numbers = subtitles = claims (same rounding everywhere).
+- On-screen names are the paper's names: the title card, labels, chart rows and legends call the method, its parts and
+  the baselines what the paper calls them (the abstract's name for the method, not the name of its family or an older
+  version). A wrong name is `wrong` even when no number is involved.
 - Approximations and opinions carry the `on_screen_label` shown in claims.json.
 - Text does not overflow panels, collide, or sit under subtitles; nothing important is off-frame.
 - Every mechanism scene has a location cue first.

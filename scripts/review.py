@@ -224,7 +224,11 @@ def verify_brief(job, J, C, script, rule_rows, d, st, layer1, tool=False):
             '- For every claim that backs a number (table below): write down the conditions the paper attaches to that number (what exactly was',
             '  measured, benchmark and split, model and size, setting, comparison set, tuning, seeds, hardware), then check that the sentence which',
             '  says the number, or a label on screen in the same scene, keeps each one that changes how the number reads.',
+            '- A result without a number has conditions too (column "other sentences"): "every technique helps" may hold "on 14 tasks", "larger',
+            '  models score higher" "on two tasks". Check those sentences the same way.',
             '- A number can be exact and still be about the wrong thing (another row, another model size, a subset stated as the whole). Check which.',
+            '- The row `screen` covers names as well as layout: the title card and every label call the method, its parts and the baselines what',
+            '  the paper calls them (the name the abstract introduces, not its family or an older version: "DreamerV3", not "Dreamer").',
             '- Recompute every `derived` claim. Check that every `opinion` is marked as the video\'s view on screen.',
             '- The row `viewer`: go through the script as someone who knows basic ML but not this subfield, and who hears every sentence once',
             '  without pausing. Note (a) every term used before anyone says what it is, (b) every sentence that carries more than a listener can',
@@ -390,7 +394,8 @@ Check, in this order:
 3. Opinions ("our take", practitioner angle) are labelled as the video's view on screen.
 4. Licensing: paper figures only if meta.json allows reuse; the end card shows the license, "not affiliated with the
    authors" and the narration voice credit.
-5. On-screen text: typos, cut-off strings, clearly wrong terms.{public_item}
+5. On-screen text: typos, cut-off strings, wrong terms, and names: the title card and every label call the method, its
+   parts and the baselines what the paper calls them (the abstract's name for the method, not its family or an older version).{public_item}
 Do not report style preferences. Do not rewrite the script.
 
 {types}

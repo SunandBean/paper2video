@@ -93,6 +93,40 @@ class Conditions(unittest.TestCase):
             make_job(d, 'j', SCENES, [CLAIM], onscreen=END[:1])
             _, out = check(d, 'j'); self.assertIn('not affiliated', out); self.assertIn('narration voice', out); self.assertIn('WARN 2', out)
 
+    def test_result_without_a_number(self):
+        """"Larger models score higher" was measured on two tasks: the condition travels with the claim, not only with a number."""
+        scenes = [SCENES[0], {'id': 'b', 's': [['Larger models score higher.', 'Larger models score higher.']]}, SCENES[1]]
+        res = {'id': 'c2', 'kind': 'quote', 'text': 'larger models score higher', 'quote': 'Our method reaches 60.9 accuracy', 'used_in': ['b.0'],
+               'conditions': ['low batch']}
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, 'j', scenes, [CLAIM, res], onscreen=END)
+            _, out = check(d, 'j'); self.assertIn('condition "low batch" of c2', out); self.assertIn('WARN 1', out)
+        with tempfile.TemporaryDirectory() as d:      # drawn once in its scene is enough
+            make_job(d, 'j', scenes, [CLAIM, res], onscreen=END + [{'text': 'low-batch setting', 'scene': 'b'}])
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+        with tempfile.TemporaryDirectory() as d:      # a claim the video uses lists its conditions, [] when there are none
+            make_job(d, 'j', scenes, [CLAIM, {k: v for k, v in res.items() if k != 'conditions'}], onscreen=END)
+            _, out = check(d, 'j'); self.assertIn('1 claim(s) the video uses list no "conditions": c2', out); self.assertIn('WARN 1', out)
+        with tempfile.TemporaryDirectory() as d:
+            make_job(d, 'j', scenes, [CLAIM, {**res, 'conditions': []}], onscreen=END)
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+
+    def test_title_card_name(self):
+        """A title card that shortens the method's name ("Dreamer" for DreamerV3) names a family of methods, not this paper."""
+        js = lambda t: f"export const title = () => titleCard({{ title: '{t}', subtitle: 'Mastering Diverse Domains through World Models' }});\n"
+        def job(d, t):
+            J = make_job(d, 'j', SCENES, [CLAIM], onscreen=END, js=js(t))
+            open(os.path.join(J, 'paper', 'paper.txt'), 'a', encoding='utf-8').write('Abstract\nWe present DreamerV3, a general algorithm.\n')
+            open(os.path.join(J, 'paper', 'meta.json'), 'w', encoding='utf-8').write(json.dumps({'license': 'CC BY 4.0', 'title': 'Mastering Diverse Domains through World Models'}))
+        with tempfile.TemporaryDirectory() as d:
+            job(d, 'Dreamer')
+            _, out = check(d, 'j'); self.assertIn('the title card says "Dreamer", but the abstract names the method "DreamerV3"', out); self.assertIn('WARN 1', out)
+        for ok in ('DreamerV3', 'Mastering Diverse Domains'):
+            with tempfile.TemporaryDirectory() as d:
+                job(d, ok)
+                _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out, ok)
+        self.assertFalse(rules.name_like('Visual')); self.assertTrue(rules.name_like('TD-MPC2')); self.assertTrue(rules.name_like('MolmoAct'))
+
 
 class Explanation(unittest.TestCase):
     """Load, terms, labels and charts: what a first-time viewer stumbles over (error types 11 to 13)."""
