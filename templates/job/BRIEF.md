@@ -9,6 +9,8 @@
 
 ## 1. One-sentence takeaway
 
+Title card picture (the key visual): what it shows of the core idea, and which scene's drawing it reuses.
+
 ## 2. Audience + angle
 Who is this for, what do they already know, what is the "so what" (industry relevance).
 

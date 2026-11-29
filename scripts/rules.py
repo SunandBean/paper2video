@@ -6,7 +6,8 @@ types, and most of them start from a sentence that can be found mechanically. Th
 
   conditions   a number or a result said without the condition the paper attaches to it (types 1 and 2). A claim lists
                them in `conditions`; each one has to be in every sentence that uses the claim, or on screen in its scene.
-  title        the title card names the method by a name the paper does not give it ("Dreamer" for DreamerV3)
+  title        the title card names the method by a name the paper does not give it ("Dreamer" for DreamerV3), or has
+               no picture of the paper's idea next to the title (`titleCard({ art })`)
   absolute     best, first, only, beats, state of the art ...: is the paper's qualifier in the same sentence? (type 3)
   unit         "40% better", "3x faster", "succeeded 75%": which kind of number is it? (type 7)
   direction    a lower-is-better metric next to "higher", "gain", "best" ...: does the wording point the right way? (type 8)
@@ -186,6 +187,36 @@ def title_texts(J, script):
         first = script['scenes'][0].get('id')
         out = [t for t, p in onscreen_px(J).get(str(first), {}).items() if p >= TITLE_PX]
     return list(dict.fromkeys(t for t in out if t.strip()))
+
+def _calls(src, name):
+    """The argument text of every `name(...)` call in src (brackets matched, strings skipped)."""
+    out, i = [], 0
+    while True:
+        i = src.find(name + '(', i)
+        if i < 0: return out
+        j, depth, q = i + len(name) + 1, 1, None
+        while j < len(src) and depth:
+            ch = src[j]
+            if q:
+                if ch == '\\': j += 1
+                elif ch == q: q = None
+            elif ch in '\'"`': q = ch
+            elif ch in '([{': depth += 1
+            elif ch in ')]}': depth -= 1
+            j += 1
+        out.append(src[i + len(name) + 1:j - 1]); i = j
+
+def title_art_gaps(J):
+    """[(file, what)] for a titleCard with no key visual: no `art`, or an `art` that draws nothing."""
+    gaps = []
+    for f in sorted(os.listdir(J)) if os.path.isdir(J) else []:
+        if not f.endswith('.js'): continue
+        try: src = open(os.path.join(J, f), encoding='utf-8').read()
+        except OSError: continue
+        for args in _calls(src, 'titleCard'):
+            if not re.search(r'\bart\s*:', args): gaps.append((f, 'has no picture of the paper\'s idea'))
+            elif re.search(r'\bart\s*:\s*(?:null|undefined|\([^)]*\)\s*=>\s*\{\s*\})', args): gaps.append((f, 'has an `art` that draws nothing'))
+    return gaps
 
 def title_gaps(J, script):
     """[(title, name, the abstract's words)]: a title card that is neither a part of the paper's title nor contains the
@@ -522,6 +553,9 @@ def warn_rows(J, C, script):
     for t, name, words in title_gaps(J, script):
         rows.append(('WARN', 'title card', f'the title card says "{t}", but the abstract names the method "{name}" ("{words}"), and "{t}" is not part '
                                            f'of the paper\'s title either: a shorter name can be a family of methods or another paper. Use "{name}", or the paper\'s title'))
+    for f, what in title_art_gaps(J):
+        rows.append(('WARN', 'title card', f'the titleCard in {f} {what}: pass art: (ctx, box, t, a) => ... and draw the paper\'s key visual, one picture of '
+                                           'its core idea (the method scene\'s drawing, when there is one). references/scene-authoring.md'))
     return rows
 
 

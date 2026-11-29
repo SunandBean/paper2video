@@ -227,6 +227,8 @@ def verify_brief(job, J, C, script, rule_rows, d, st, layer1, tool=False):
             '- A result without a number has conditions too (column "other sentences"): "every technique helps" may hold "on 14 tasks", "larger',
             '  models score higher" "on two tasks". Check those sentences the same way.',
             '- A number can be exact and still be about the wrong thing (another row, another model size, a subset stated as the whole). Check which.',
+            '- The row `screen` also covers the title card: next to the title, one drawn picture of the paper\'s core idea, true to the paper',
+            '  (what the method does, not a generic picture), with no explanation yet (no chart, numbers or list).',
             '- The row `screen` covers names as well as layout: the title card and every label call the method, its parts and the baselines what',
             '  the paper calls them (the name the abstract introduces, not its family or an older version: "DreamerV3", not "Dreamer").',
             '- Recompute every `derived` claim. Check that every `opinion` is marked as the video\'s view on screen.',

@@ -7,15 +7,34 @@ import { THREE, W, H, C, FONT, clamp, lerp, ease, eo, seg, rng, txt, rrect, pane
 // instead of drawing NaN geometry or hanging.
 const need = (ok, msg) => { if (!ok) throw new Error(`template input: ${msg}`); };
 
-export function titleCard({ title, subtitle = '', note = '', tag = '' }) {
+// art = the paper's key visual on the right half: art(ctx, box, t, a) draws one picture of the paper's core idea inside
+// box = { x, y, w, h } (fade with a; t = seconds into the scene, for a slow loop). Draw it, do not paste a paper figure:
+// the drawing the method scene uses is often the right one (StreamingLLM: the KV cache streaming; VideoDex: a human
+// hand, then a robot hand). artLabel marks it as a drawing ('' when it shows the paper's own result).
+export function titleCard({ title, subtitle = '', note = '', tag: chipText = '', art = null, artLabel = 'illustration' }) {
+  const half = typeof art === 'function', maxW = half ? 900 : 1680;
   return {
     draw(ctx, S) {
-      const a1 = eo(seg(S.t, .2, 1.1)), a2 = eo(seg(S.t, .7, 1.6)), a3 = eo(seg(S.t, 1.1, 2));
-      txt(ctx, title, 120 - 30 * (1 - a1), 470, { size: title.length > 22 ? 84 : 120, weight: 800, alpha: a1, maxW: 1680 });
+      const a1 = eo(seg(S.t, .2, 1.1)), a2 = eo(seg(S.t, .7, 1.6)), a3 = eo(seg(S.t, 1.1, 2)), a4 = eo(seg(S.t, .9, 2));
+      const big = title.length > (half ? 14 : 22);
+      txt(ctx, title, 120 - 30 * (1 - a1), 470, { size: big ? (half ? 72 : 84) : 120, weight: 800, alpha: a1, maxW });
       rrect(ctx, 124, 500, 220 * a1, 6, 3, C.green, null, 0, a1);
-      txt(ctx, subtitle, 124, 580, { size: 42, alpha: a2, maxW: 1680 });
-      txt(ctx, note, 124, 635, { size: 26, color: C.gray, weight: 500, alpha: a2, maxW: 1680 });
-      if (tag) chip(ctx, tag, 124, 730, C.green, a3, 26);
+      let chipY = 730;
+      if (half) {   // the left column wraps instead of squeezing: the picture has the right half
+        let y = subtitle ? wrapText(ctx, subtitle, 124, 580, maxW, { size: 40, alpha: a2, lh: 1.25 }) : 530;
+        if (note) y = wrapText(ctx, note, 124, y + 52, maxW, { size: 26, color: C.gray, weight: 500, alpha: a2 });
+        chipY = Math.max(730, y + 80);
+      } else {
+        txt(ctx, subtitle, 124, 580, { size: 42, alpha: a2, maxW });
+        txt(ctx, note, 124, 635, { size: 26, color: C.gray, weight: 500, alpha: a2, maxW });
+      }
+      if (chipText) chip(ctx, chipText, 124, chipY, C.green, a3, 26);
+      if (half && a4 > 0) {
+        const box = { x: 1100, y: 190, w: 720, h: 560 };
+        ctx.save(); ctx.beginPath(); ctx.rect(box.x - 20, box.y - 20, box.w + 40, box.h + 40); ctx.clip();
+        art(ctx, box, S.t, a4); ctx.restore();
+        if (artLabel) tag(ctx, artLabel, box.x + box.w, box.y + box.h + 44, a4, 'right');
+      }
     }
   };
 }

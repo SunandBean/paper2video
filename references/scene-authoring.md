@@ -46,6 +46,13 @@ export const rig = () => {               // custom 3D scene
   with an optional second line), `whereStrip` (where in the pipeline this scene is), `tag`, `wrapText`.
   Write a new helper only for something these do not draw, and list it as a template candidate in BRIEF.md.
 - Templates (templates.js): `titleCard`, `bulletCards`, `barCompare`, `lineChart`, `flow`, `endCard` (long titles shrink to fit), `stack`.
+- The title card carries the paper's key visual: `titleCard({ title, subtitle, tag, art: (ctx, box, t, a) => ... })` puts the
+  text on the left and draws `art` inside `box` (`{ x, y, w, h }`, the right half) with fade `a`, tagged "illustration". It is
+  one picture of the core idea that a viewer takes in within two seconds, drawn for this paper, not a paper figure pasted in:
+  StreamingLLM shows its KV cache streaming (first tokens kept, the middle evicted), VideoDex a human hand and then a robot
+  hand, a diagonal state-space paper its diagonal matrix. Reuse the drawing function of the method scene when there is one,
+  so the picture comes back when the idea is explained. No numbers, no chart, at most three short words of text: the title
+  scene says what the paper is, and the explanation starts in the next scene.
   `endCard({ title, lines })` draws the credits itself from `paper/meta.json` and the job's voice: authors (never "et al." for
   two), arXiv id, paper license, "Not affiliated with the authors", narration voice. Pass only what is extra in `lines`.
   `glossary(ctx, [[term, gloss], ...], x, y, a)` is a legend that says once what the names in a scene are, at 24 px: a

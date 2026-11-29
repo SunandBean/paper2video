@@ -113,7 +113,8 @@ class Conditions(unittest.TestCase):
 
     def test_title_card_name(self):
         """A title card that shortens the method's name ("Dreamer" for DreamerV3) names a family of methods, not this paper."""
-        js = lambda t: f"export const title = () => titleCard({{ title: '{t}', subtitle: 'Mastering Diverse Domains through World Models' }});\n"
+        js = lambda t: (f"export const title = () => titleCard({{ title: '{t}', subtitle: 'Mastering Diverse Domains through World Models',\n"
+                        "  art: (ctx, box, t, a) => { ctx.fillRect(box.x, box.y, 10, 10); } });\n")
         def job(d, t):
             J = make_job(d, 'j', SCENES, [CLAIM], onscreen=END, js=js(t))
             open(os.path.join(J, 'paper', 'paper.txt'), 'a', encoding='utf-8').write('Abstract\nWe present DreamerV3, a general algorithm.\n')
@@ -126,6 +127,17 @@ class Conditions(unittest.TestCase):
                 job(d, ok)
                 _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out, ok)
         self.assertFalse(rules.name_like('Visual')); self.assertTrue(rules.name_like('TD-MPC2')); self.assertTrue(rules.name_like('MolmoAct'))
+
+    def test_title_card_picture(self):
+        """The title card carries one drawn picture of the paper's idea; a bare title or an empty `art` is a WARN."""
+        for js, warn in (("export const title = () => titleCard({ title: 'T', subtitle: 'about (it)' });\n", 'has no picture'),
+                         ("export const title = () => titleCard({ title: 'T', art: (ctx, box, t, a) => {} });\n", 'draws nothing'),
+                         ("export const title = () => titleCard({ title: 'T', art: (ctx, box, t, a) => { draw(ctx, ')'); } });\n", None)):
+            with tempfile.TemporaryDirectory() as d:
+                make_job(d, 'j', SCENES, [CLAIM], onscreen=END, js=js)
+                _, out = check(d, 'j')
+                if warn: self.assertIn(warn, out); self.assertIn('WARN 1', out)
+                else: self.assertIn('FAIL 0  WARN 0', out)
 
 
 class Explanation(unittest.TestCase):

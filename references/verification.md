@@ -52,7 +52,8 @@ the narration voice; otherwise WARN.
 
 Title card (same schema): the title (`titleCard({ title })`, or what the first scene draws at 80 px or more) is a part of
 the paper's title or contains the name the abstract introduces ("We present DreamerV3"); otherwise WARN. A shorter name
-("Dreamer") can be the family of methods or another paper.
+("Dreamer") can be the family of methods or another paper. A `titleCard` with no `art`, or an `art` that draws nothing, is a WARN too: the
+title card carries one drawn picture of the paper's core idea (`scene-authoring.md`).
 
 Load, terms and labels (same schema; error types 11 and 12). WARN for: a subtitle with more than 2 numbers (counts of
 one digit do not count) or a narration sentence of more than 28 words, unless `claims.json` `"allow_load"` excuses the
