@@ -78,6 +78,8 @@ need_job() {
 seed_job() {
   local j="$1" top="${1%%/*}"
   [ "$top" = "$j" ] || seed_job "$top"
+  # only the bundled ones: other folders in $ROOT/jobs are someone's own work, and seeding them would hand a new run a finished job
+  case "$top" in 2610.30340|_smoke|_smoke_ko) ;; *) return 0 ;; esac
   [ -d "$P2V_JOBS/$j" ] || [ ! -d "$ROOT/jobs/$j" ] && return 0
   mkdir -p "$(dirname "$P2V_JOBS/$j")" && cp -R "$ROOT/jobs/$j" "$P2V_JOBS/$j" && rm -rf "$P2V_JOBS/$j/build" "$P2V_JOBS/$j"/shorts/*/build
 }

@@ -276,6 +276,9 @@ class BenchAndRemote(unittest.TestCase):
         self.assertEqual(bench.slug('opencode:ollama-local/qwen3.8:27b-mlx'), 'opencode-ollama-local-qwen3.8-27b-mlx')
         doc = bench.last_json('thinking... {"a": 1}\nfinal: {"id": "x", "scores": {"hook": 3}, "overall": 6}\n')
         self.assertEqual(doc['overall'], 6); self.assertIsNone(bench.last_json('no json here {oops'))
+        for said in ('ERROR: You hit your spend cap set by the owner of your workspace.', "You've hit your 5-hour limit · resets 7:30pm"):
+            self.assertTrue(bench.LIMIT.search(said), said)
+        self.assertFalse(bench.LIMIT.search('the verifier asked to limit numbers per sentence'))
         argv, env = bench.harness_cmd('claude', 'sonnet', '/tmp/h', '2301.04104'); self.assertEqual(env, {'P2V_WRITER': 'sonnet'}); self.assertEqual(argv[1:], ['run', '2301.04104'])
         argv, _ = bench.harness_cmd('codex', 'gpt-6-luna', '/tmp/h', '2301.04104'); self.assertIn('workspace-write', argv); self.assertIn('gpt-6-luna', argv)
         argv, _ = bench.harness_cmd('agy', 'gemini-4-neon-high', '/tmp/h', '2301.04104')

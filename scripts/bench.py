@@ -88,6 +88,8 @@ job is at and the next command. Everything else is as before:
 
 '''
 MAX_RESUMES = 5   # a session that ends early is started again on the same files, as a person would type "go on"; counted per writer
+# a session the provider refused (a spend cap, a usage limit) says nothing about the writer: the run stops there, to be resumed
+LIMIT = re.compile(r'spend cap|usage limit|hit your [0-9-]+ ?hour limit|out of usage credits|rate limit exceeded|quota exceeded|insufficient_quota', re.I)
 
 def run_one(spec, paper, base, readers, minutes, resume=False):
     """One writer: a session, then (while the video does not exist and time is left) new sessions on the same files.
@@ -103,10 +105,12 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
         env[k] = v
     old = read_json(os.path.join(home, 'bench.json'), {}) if resume else {}
     sessions, spent = old.get('sessions', 1 if old else 0), old.get('minutes', 0) * 60
+    # a resume gets its own budget (time and restarts) on top of what was spent; the totals stay in bench.json
+    last_session, until = sessions + MAX_RESUMES - (1 if old else 0), spent + minutes * 60
     started = old.get('started') or datetime.datetime.now().isoformat(timespec='seconds'); code = old.get('exit')
     print(f'[{spec}] {"resumed" if old else "started"} in {home}', flush=True)
     with open(os.path.join(home, 'writer.log'), 'a', encoding='utf-8') as log:
-        while spent < minutes * 60 and sessions <= MAX_RESUMES:
+        while spent < until and sessions <= last_session:
             if sessions and facts(home).get('reached') == 'video': break
             if sessions:
                 J = job_of(home)
@@ -118,12 +122,16 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
                     argv, extra = harness_cmd(harness, model, home, paper, lead=pre)
                 log.write(f'\n===== session {sessions + 1} (resume) =====\n'); log.flush()
             else: argv, extra = harness_cmd(harness, model, home, paper)
-            t0 = time.time()
-            try: code = subprocess.run(argv, cwd=home, env={**env, **extra}, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=max(60, minutes * 60 - spent)).returncode
+            t0 = time.time(); mark = log.tell()
+            try: code = subprocess.run(argv, cwd=home, env={**env, **extra}, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=max(60, until - spent)).returncode
             except subprocess.TimeoutExpired: code = 'timeout'
             except OSError as e: code = f'not started ({e})'; spent += time.time() - t0; sessions += 1; break
             spent += time.time() - t0; sessions += 1
             if code == 'timeout': break
+            log.flush()
+            with open(log.name, encoding='utf-8', errors='replace') as f: f.seek(mark); said = f.read()
+            if time.time() - t0 < 120 and LIMIT.search(said):
+                code = 'limit'; print(f'[{spec}] the provider refused the session ({LIMIT.search(said).group(0)}): stopped, resume later', flush=True); break
     if server: server.terminate()
     doc = {'writer': spec, 'paper': paper, 'started': started, 'minutes': round(spent / 60, 1), 'sessions': sessions, 'exit': code, **readers}
     json.dump(doc, open(os.path.join(home, 'bench.json'), 'w'), indent=1)
