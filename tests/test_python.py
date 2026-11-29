@@ -107,7 +107,26 @@ class Checker(unittest.TestCase):
     def test_empty_quote_fails(self):
         code, out = self.run_job(scenes=[{'id': 'a', 's': [['ok', 'ok']]}],
                                  claims=[{'id': 'c1', 'kind': 'quote', 'text': 'x', 'quote': ''}])
-        self.assertEqual(code, 1); self.assertIn('too short', out)
+        self.assertEqual(code, 1); self.assertIn('has no "quote"', out)
+
+    def test_short_quote_says_how_long(self):
+        code, out = self.run_job(scenes=[{'id': 'a', 's': [['ok', 'ok']]}],
+                                 claims=[{'id': 'c1', 'kind': 'quote', 'text': 'x', 'quote': 'short'}])
+        self.assertEqual(code, 1); self.assertIn('too short', out); self.assertIn('at least 8', out)
+
+    def test_quote_messages_name_the_fix(self):
+        # the paper's words in "text" and no "quote" (what a weaker model wrote 43 times): say to move them
+        import check_claims as cc
+        raw = 'Intro\nDreamer is the first algorithm to collect diamonds in Minecraft from scratch without human data.\nIt uses experi-\nmentation a lot.\n'
+        P, paper = cc.Passages(raw), cc.norm(raw)
+        st, d = cc.quote_row({'text': 'the first algorithm to collect diamonds in Minecraft'}, paper, P)
+        self.assertEqual(st, 'FAIL'); self.assertIn('word for word', d)
+        st, d = cc.quote_row({'quote': 'Dreamer is the first method to collect diamonds in Minecraft'}, paper, P)
+        self.assertIn('line 2', d); self.assertIn('"method" where the paper has "algorithm"', d)
+        st, d = cc.quote_row({'quote': 'It uses experimentation a lots'}, paper, P)
+        self.assertIn('line 3', d); self.assertIn('experimentation', d)   # a word broken at a line end is one word
+        st, d = cc.quote_row({'quote': 'completely unrelated words about cooking pasta'}, paper, P)
+        self.assertIn('not a paraphrase', d)
 
     def test_table_value_must_stand_alone(self):
         code, out = self.run_job(scenes=[{'id': 'a', 's': [['ok', 'ok']]}],

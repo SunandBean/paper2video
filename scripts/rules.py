@@ -232,6 +232,19 @@ def onscreen_px(J):
     return out
 
 MIN_GLOSS_PX = 24   # a gloss is there to be read: no smaller than the credits of the end card (subtitles are 40)
+# Any line of text (4 characters or more; a symbol such as "Q1" or "p" in a diagram may be smaller), at the largest size
+# it is drawn at. Of 117 finished videos, 103 drew nothing under 16 px; the verifiers' "unreadable card" findings were all under it.
+MIN_TEXT_PX = 16
+
+def small_text(J, script):
+    """[(scene id, [(size, text)])]: lines of text drawn smaller than MIN_TEXT_PX, the end card left out. [] before a preview."""
+    px, last = onscreen_px(J), (script.get('scenes') or [{}])[-1].get('id')
+    out = []
+    for s in script.get('scenes', []):
+        if s['id'] == last: continue
+        tiny = sorted((p, t) for t, p in px.get(s['id'], {}).items() if 0 < p < MIN_TEXT_PX and len(t.strip()) >= 4)
+        if tiny: out.append((s['id'], tiny))
+    return out
 
 def drawn_size(gloss, strings):
     """The size of the smallest on-screen string that carries part of the gloss (the strings that together hold its
@@ -331,19 +344,27 @@ def length_gap(J, script):
     lim = script.get('seconds') if isinstance(script.get('seconds'), list) and len(script.get('seconds')) == 2 else SECONDS
     hi = float(lim[1])
     words = sum(len(tts.split()) for _, _, _, tts in sentences(script))
+    by_scene = {s['id']: sum(len(x[1].split()) for x in s.get('s', [])) for s in script.get('scenes', [])}
     tf, sf = os.path.join(J, 'build', 'timing.json'), os.path.join(J, 'script.json')
-    total = None
+    total, secs = None, {k: v / WORDS_PER_SECOND for k, v in by_scene.items()}
     if os.path.exists(tf) and os.path.exists(sf) and os.path.getmtime(tf) >= os.path.getmtime(sf):
-        try: total = max(float(t.get('start', 0)) + float(t.get('dur', 0)) for t in json.load(open(tf, encoding='utf-8')))
-        except (OSError, ValueError, TypeError): total = None
+        try:
+            tm = json.load(open(tf, encoding='utf-8'))
+            total = max(float(t.get('start', 0)) + float(t.get('dur', 0)) for t in tm)
+            secs = {t.get('id'): float(t.get('dur', 0)) for t in tm}
+        except (OSError, ValueError, TypeError, AttributeError): total = None
+    # where to cut: the longest scenes. A fix that added a sentence is paid for in its own scene first.
+    scenes = script.get('scenes', [])
+    longest = sorted((s['id'] for s in scenes[1:-1] if s['id'] in secs), key=lambda k: -secs[k])[:3]
+    where = ' Longest scenes: ' + ', '.join(f'{k} {secs[k]:.0f} s ({by_scene.get(k, 0)} words)' for k in longest) + '. A fix that added words is paid for in its own scene first' if longest else ''
     if total is not None:
         if total <= hi + SLACK: return None
         return ('WARN', f'the video is {total:.0f} s; the target is {hi:.0f} s and up to {hi + SLACK:.0f} s passes (script.json "seconds"). Cut about {max(5, round((total - hi) * words / total))} words of narration: '
-                        'move glosses and conditions from the sentence to the screen, drop a detail, or drop a scene')
+                        'move glosses and conditions from the sentence to the screen, drop a detail, or drop a scene.' + where)
     if not str(script.get('lang', 'en')).lower().startswith('en') or not words: return None
     est = words / WORDS_PER_SECOND + 5
     if est <= hi + SLACK: return None
-    return ('WARN', f'about {est:.0f} s of narration by word count ({words} words); the target is {hi:.0f} s and up to {hi + SLACK:.0f} s passes (script.json "seconds"). Cut about {round((est - hi) * WORDS_PER_SECOND)} words before running tts')
+    return ('WARN', f'about {est:.0f} s of narration by word count ({words} words); the target is {hi:.0f} s and up to {hi + SLACK:.0f} s passes (script.json "seconds"). Cut about {round((est - hi) * WORDS_PER_SECOND)} words before running tts.' + where)
 
 
 # ---------- labels of derived and opinion claims ----------
@@ -415,6 +436,10 @@ def warn_rows(J, C, script):
     for key, where, gloss, size in small_type:
         rows.append(('WARN', where, f'the gloss of "{key}" ("{gloss}") is drawn at {size:g} px: too small to read. Draw it at {MIN_GLOSS_PX} px or more '
                                     '(glossary() does; in a chart, give the legend its own line instead of squeezing it under a row label)'))
+    for sid, tiny in small_text(J, script):
+        rows.append(('WARN', f'on screen ({sid})', f'{len(tiny)} line(s) of text drawn under {MIN_TEXT_PX} px, too small to read on a phone: '
+                     + '; '.join(f'"{t[:50]}" {p:g} px' for p, t in tiny[:3]) + (' …' if len(tiny) > 3 else '')
+                     + f'. Draw them at {MIN_TEXT_PX} px or more: a larger font, fewer words on the line (a maxWidth squeezes the text), or the words to the narration'))
     lg = length_gap(J, script)
     if lg: rows.append((lg[0], 'length', lg[1]))
     for cid, lab in label_gaps(J, C, script) or []:

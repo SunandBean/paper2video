@@ -51,6 +51,8 @@ export const rig = () => {               // custom 3D scene
   `glossary(ctx, [[term, gloss], ...], x, y, a)` is a legend that says once what the names in a scene are, at 24 px: a
   gloss is there to be read, and `p2v check` refuses one drawn smaller. Give it room of its own (beside or under a chart,
   shown while the names are on screen) rather than squeezing it under a row label.
+  Any other line of text (4 characters or more) is 16 px or more at the size it settles at: `p2v check` warns below that.
+  A `maxWidth` that squeezes a long line counts (the record is the drawn size), so give a long label two lines or fewer words.
   A chart of results says which way is better: `better: 'higher' | 'lower'` in `barCompare` and `lineChart` (any other text is drawn
   as given, for a scale where neither is better), `lowerBetter: true` in `groupBars` and `hBars` (their default note is "higher is better").
 - A term's gloss or a number's condition may be drawn instead of spoken (a `chip` or `tag` in the same scene): `p2v check` reads every

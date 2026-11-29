@@ -62,7 +62,8 @@ first of them appears. WARN too for a gloss that only names the kind of thing (a
 not "another", "earlier", "model", "method" ...; naming another listed term counts), for the same gloss given to two
 entries, for a gloss that brings in another unexplained name ("pre-trained on the OXE dataset": say "on a large
 multi-robot dataset"), and for a gloss that is only drawn and drawn below 24 px (the preview records the size of every string; a
-gloss in footnote type is on screen and still not read); a `derived` or `opinion` claim whose
+gloss in footnote type is on screen and still not read); any line of text of 4 characters or more drawn under 16 px
+(a symbol such as "Q1" in a diagram may be smaller; the end card is left out); a `derived` or `opinion` claim whose
 `on_screen_label` is in no subtitle and no on-screen string of the scenes that use it (a label may describe the tag,
 "yellow tag 'our view'": then the quoted words have to be there).
 

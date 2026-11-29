@@ -181,8 +181,10 @@ class Explanation(unittest.TestCase):
             _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
         with tempfile.TemporaryDirectory() as d:      # said in the sentence: how small a repeat on screen is does not matter
             J = self.job(d, 'It beats OpenVLA, an open robot model trained on many robot types.', terms={'OpenVLA': G})
-            px(J, {'open robot model trained on many robot types': 12})
+            px(J, {'open robot model trained on many robot types': 16})
             _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+            px(J, {'open robot model trained on many robot types': 12, 'Q1': 11})   # any line under 16 px is too small; a 2-character symbol is not a line
+            _, out = check(d, 'j'); self.assertIn('1 line(s) of text drawn under 16 px', out); self.assertNotIn('"Q1"', out); self.assertIn('WARN 1', out)
         with tempfile.TemporaryDirectory() as d:      # a name that is only drawn (a chart row, an axis): a term like any other
             J = self.job(d, 'It wins on every row.', terms={})
             px(J, {'ADE (m)': 24, 'Table II': 20, 'CC BY 4.0': 20, 'NEW': 20})

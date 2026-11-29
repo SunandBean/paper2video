@@ -27,7 +27,8 @@ const STYLE = SCRIPT.style || {};
 // Template values passed as JS numbers (bar values, axis ticks) only become text here, so this is the reliable source.
 const SEEN = new Map(), PX = new Map(); let REC = true, CUR = '';
 // The size a string is drawn at, in output pixels (font size x canvas scale x the squeeze of fillText's maxWidth),
-// taken the first time it is seen: `p2v check` refuses a gloss or a condition that is on screen but too small to read.
+// the largest seen (text that grows in or zooms is read at the size it settles at): `p2v check` refuses a gloss, a
+// condition or a line of text that is on screen but too small to read.
 function drawnPx(c, s, maxW) {
   const size = parseFloat((/(\d+(?:\.\d+)?)px/.exec(c.font) || [])[1]) || 0, t = c.getTransform();
   let k = 1; if (maxW !== undefined && maxW > 0) { const w = c.measureText(s).width; if (w > maxW) k = maxW / w; }
@@ -36,7 +37,7 @@ function drawnPx(c, s, maxW) {
 for (const fn of ['fillText', 'strokeText']) {
   const orig = CanvasRenderingContext2D.prototype[fn];
   CanvasRenderingContext2D.prototype[fn] = function (s, ...a) {
-    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k && !SEEN.has(k)) { SEEN.set(k, CUR); PX.set(k, drawnPx(this, s, a[2])); } if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
+    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k) { if (!SEEN.has(k)) SEEN.set(k, CUR); const p = drawnPx(this, s, a[2]); if (!(PX.get(k) >= p)) PX.set(k, p); } if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
     return orig.call(this, s, ...a);
   };
 }

@@ -311,6 +311,18 @@ def ready_for_readers(job, J):
         print(f'not ready: no preview yet. Run: p2v tts {job} && p2v preview {job}'); sys.exit(1)
     return rows, C, script, paper
 
+def fix_note(J, used):
+    """What the writer does after FIX-AND-RERUN. In the bench, the last round's new findings were mostly made by the
+    fixes: a part deleted to clear a finding, a new footnote that was wrong, a card squeezed to fit added words."""
+    left = MAX_VERIFY_ROUNDS - used
+    return (f'Apply the required fixes of {J}/VERIFY.md ({used} of {MAX_VERIFY_ROUNDS} rounds used, {left} left' + ('; the next one is the last' if left == 1 else '') + ').\n'
+            '- Fix each one where it is: change the sentence, number, label or drawing it names. Taking out the part a fix is about is not\n'
+            '  a fix unless the fix says so: the verifier checks that the story still holds.\n'
+            '- Every new word is a new claim: a sentence, footnote or label you add is checked against the paper like the rest. Prefer\n'
+            '  correcting what is there to adding.\n'
+            '- Words added are paid for in the same scene: keep the video inside its length and the text on screen at its size.\n'
+            '- Then re-run the steps they touch (check, tts, preview), open the preview sheets of the scenes you changed, and run this again.')
+
 def cmd_verify(args):
     job = args[0] if args else sys.exit('usage: p2v verify <job>')
     J = job_dir(job)
@@ -327,7 +339,7 @@ def cmd_verify(args):
     if st['status'] in ('fix', 'blocked', 'stale') and st['open'] >= MAX_VERIFY_ROUNDS:
         print(f'{st["open"]} rounds without a PASS are used up: stop and report BLOCKED with the open items of VERIFY.md.'); return 1
     if st['status'] == 'blocked': print('The verifier needs the user: stop and report the open items of VERIFY.md.'); return 1
-    if st['status'] == 'fix': print(f'Apply the required fixes of {J}/VERIFY.md, re-run the steps they touch (check, tts, preview), then run this again.'); return 1
+    if st['status'] == 'fix': print(fix_note(J, st['open'])); return 1
     if tool:   # a command-line verifier: run it now, file its report, and say where the job stands
         n = st['rounds'] + 1
         report = run_tool(v, J, kick=VERIFY_KICK, prompt=os.path.join('build', 'VERIFY_brief.md'), who='verifier', extract=extract_verdict, log=os.path.join(J, 'build'))
@@ -341,7 +353,7 @@ def cmd_verify(args):
         if st2['status'] == 'pass': print(f'Next: p2v review {job}' if role_spec('reviewer')['via'] != 'off' else f'Next: p2v render {job}'); return 0
         if st2['status'] in ('incomplete', 'inconsistent'): print(f'The report is not accepted. Run `p2v verify {job}` again for a new one.'); return 3
         if st2['status'] == 'blocked': print('The verifier needs the user: stop and report the open items of VERIFY.md.'); return 1
-        print(f'Apply the required fixes of {J}/VERIFY.md, re-run the steps they touch (check, tts, preview), then run this again.'); return 1
+        print(fix_note(J, st2['open'])); return 1
     again = bool(st['rounds']) and st['status'] in ('stale', 'incomplete', 'inconsistent')
     if again: print('Send this to the same verifier as before, which knows what it asked for (if it is gone, a fresh subagent: the earlier rounds are in VERIFY.md):\n')
     else: print('Hand it to a fresh subagent that did not write this job' + (f', model "{v["model"]}"' if v.get('model') else ', on another model than the writer if the session offers one') + ', with this and nothing more:\n')
