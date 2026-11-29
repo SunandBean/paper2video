@@ -144,7 +144,13 @@ def last_round(text):
 # ---------- verification ----------
 def check_rows(job, J):
     paper = read(os.path.join(J, 'paper', 'paper.txt')); C = read_json(os.path.join(J, 'claims.json')); script = read_json(os.path.join(J, 'script.json'))
-    if not paper or C is None or script is None: sys.exit(f'p2v: {job} needs paper/paper.txt, claims.json and script.json first')
+    if not paper or C is None or script is None:
+        for f in ('claims.json', 'script.json'):   # a file that is there but does not parse: say where, so it is fixed, not rewritten
+            p = os.path.join(J, f)
+            if os.path.exists(p):
+                try: json.load(open(p, encoding='utf-8'))
+                except ValueError as e: sys.exit(f'p2v: {job}/{f} is not valid JSON: {e}. Fix that spot (often a trailing comma or a missing quote) and run the command again')
+        sys.exit(f'p2v: {job} needs paper/paper.txt, claims.json and script.json first')
     rows = check_claims.check(J, paper, C, script) + rules.warn_rows(J, C, script)
     return rows, C, script, paper
 

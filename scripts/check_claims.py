@@ -264,8 +264,10 @@ def main():
         import check_short
         sys.exit(check_short.check_ref(job, strict=strict))
     paper_raw = open(os.path.join(J, 'paper', 'paper.txt'), encoding='utf-8').read()
-    C = json.load(open(os.path.join(J, 'claims.json'), encoding='utf-8'))
-    script = json.load(open(os.path.join(J, 'script.json'), encoding='utf-8'))
+    def load(f):   # a file that does not parse: where, in one line, so the spot is fixed and the file is not rewritten
+        try: return json.load(open(os.path.join(J, f), encoding='utf-8'))
+        except ValueError as e: sys.exit(f'FAIL   {f} is not valid JSON: {e}. Fix that spot (often a trailing comma or a missing quote) and run p2v check again')
+    C = load('claims.json'); script = load('script.json')
     import rules   # the conditions and end-card rules of the current schema, and the sentences to rule on
     rows = check(J, paper_raw, C, script) + rules.warn_rows(J, C, script)
     sys.exit(report(job, J, rows, len(C.get('claims', [])), strict, to_rule=rules.rule_rows(J, C, script)))

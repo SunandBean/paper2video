@@ -24,7 +24,8 @@ import datetime, hashlib, json, os, random, re, shutil, subprocess, sys, threadi
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 ROOT = os.path.dirname(HERE)
-P2V = os.path.join(ROOT, 'p2v')
+SKILL = ROOT                     # the skill folder the writers are given: a clean copy of this one during `bench run`
+P2V = os.path.join(SKILL, 'p2v')
 DIMS = ['hook', 'throughline', 'jargon', 'intuition_first', 'load', 'evidence_meaning', 'visual_support', 'takeaway', 'core_idea_landed']
 
 PROMPT = '''You are running the paper2video skill with nobody watching: do not ask questions, decide and go on.
@@ -41,7 +42,7 @@ AGY_COMMANDS = 'ls cat head tail grep wc sed find mkdir echo pwd date sort uniq 
 
 def harness_cmd(harness, model, home, paper, lead=''):
     """(argv, extra environment) for one unattended run of the whole skill in `home`."""
-    prompt = lead + PROMPT.format(root=ROOT, paper=paper, jobs=os.path.join(home, 'jobs'))
+    prompt = lead + PROMPT.format(root=SKILL, paper=paper, jobs=os.path.join(home, 'jobs'))
     if harness == 'claude': return [P2V, 'run', paper], {'P2V_WRITER': model}
     if harness == 'codex':  return ['codex', 'exec', '--skip-git-repo-check', '-C', home, '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', '-m', model, prompt], {}
     if harness == 'agy':
@@ -49,7 +50,7 @@ def harness_cmd(harness, model, home, paper, lead=''):
         allow = {'permissions': {'allow': [f'command({P2V})'] + [f'command({c})' for c in AGY_COMMANDS.split()]}}
         note = (f'\n- Shell: only {P2V} and these commands are allowed: {AGY_COMMANDS.replace(" ", ", ")}. Any other command is refused and ends the run, '
                 'so do not try one (no python, no node, no rm), and run one command per call (no `;`, `&&` or `|` chains).')
-        return ['agy', '--print', prompt + note, '--model', model, '--mode', 'accept-edits', '--add-dir', ROOT, '--settings', json.dumps(allow), '--output-format', 'text'], {}
+        return ['agy', '--print', prompt + note, '--model', model, '--mode', 'accept-edits', '--add-dir', SKILL, '--settings', json.dumps(allow), '--output-format', 'text'], {}
     if harness == 'cursor': return ['cursor-agent', '-p', prompt, '--model', model, '--workspace', home, '--force', '--trust', '--output-format', 'text'], {}
     if harness == 'grok':     # headless grok runs only what a rule allows: p2v, listing files, and its own file tools inside the work folder
         rules_ = [f'Bash({P2V} *)', 'Bash(ls *)', 'Read', f'Write({home}/**)', f'Edit({home}/**)']
@@ -91,6 +92,19 @@ MAX_RESUMES = 5   # a session that ends early is started again on the same files
 # a session the provider refused (a spend cap, a usage limit) says nothing about the writer: the run stops there, to be resumed
 LIMIT = re.compile(r'spend cap|usage limit|hit your [0-9-]+ ?hour limit|out of usage credits|rate limit exceeded|quota exceeded|insufficient_quota', re.I)
 
+def skill_copy(base):
+    """A copy of the skill with only what git tracks (and new files not ignored), working-tree versions, plus a link to
+    the installed tools. The skill folder of the person running the bench also holds their own finished jobs, among
+    them often the very paper being benched; a writer that reads one is no longer writing on its own."""
+    dst = os.path.join(base, f'_skill-{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}'); os.makedirs(dst)   # one per run: a run going on keeps its own
+    files = subprocess.run(['git', '-C', ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], capture_output=True, text=True, check=True).stdout.split('\0')
+    for f in filter(None, files):
+        src = os.path.join(ROOT, f)
+        if not os.path.isfile(src): continue
+        os.makedirs(os.path.dirname(os.path.join(dst, f)), exist_ok=True); shutil.copy2(src, os.path.join(dst, f))
+    if os.path.isdir(os.path.join(ROOT, '.tools')): os.symlink(os.path.join(ROOT, '.tools'), os.path.join(dst, '.tools'))
+    return dst
+
 def run_one(spec, paper, base, readers, minutes, resume=False):
     """One writer: a session, then (while the video does not exist and time is left) new sessions on the same files.
     Every writer gets the same rule, so how often it had to be restarted is part of what is compared."""
@@ -100,7 +114,7 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
     env.update({'P2V_HOME': home, 'P2V_VERIFIER': readers['verifier'], 'P2V_REVIEWER': readers['reviewer']})
     server = None
     if harness != 'claude':   # the steps a confined shell cannot run: a server outside, for this work folder only (files: no socket needed)
-        server = subprocess.Popen([sys.executable, os.path.join(HERE, 'remote.py'), 'serve', '--dir', os.path.join(home, '.p2v-requests')], env=env, stdout=subprocess.PIPE, text=True)
+        server = subprocess.Popen([sys.executable, os.path.join(SKILL, 'scripts', 'remote.py'), 'serve', '--dir', os.path.join(home, '.p2v-requests')], env=env, stdout=subprocess.PIPE, text=True)
         k, _, v = server.stdout.readline().strip().removeprefix('export ').partition('=')
         env[k] = v
     old = read_json(os.path.join(home, 'bench.json'), {}) if resume else {}
@@ -145,6 +159,9 @@ def cmd_run(args):
     readers = {'verifier': opt('--verifier', 'claude:opus'), 'reviewer': opt('--reviewer', 'codex')}
     par, minutes = int(opt('--parallel', '3')), int(opt('--minutes', '120'))
     os.makedirs(base, exist_ok=True)
+    global SKILL, P2V
+    SKILL = skill_copy(base); P2V = os.path.join(SKILL, 'p2v')
+    print(f'skill: a clean copy in {SKILL} (no jobs of your own)')
     resume = '--resume' in args   # writers that ran before and did not reach a video get more sessions (up to MAX_RESUMES in all)
     todo = [w for w in writers if not os.path.exists(os.path.join(base, slug(w), 'bench.json'))
             or (resume and facts(os.path.join(base, slug(w))).get('reached') != 'video')]
