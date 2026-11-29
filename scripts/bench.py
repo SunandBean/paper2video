@@ -56,6 +56,7 @@ def confine(argv, home):
     q = lambda p: '"' + p.replace('\\', '\\\\').replace('"', '\\"') + '"'
     profile = ('(version 1)(allow default)'
                + ''.join(f'(deny file-read* file-write* (subpath {q(p)}))' for p in hide)
+               + ''.join(f'(allow file-read-metadata (literal {q(p)}))' for p in hide)       # a program may stat a folder it cannot open
                + ''.join(f'(allow file-read* file-write* (subpath {q(p)}))' for p in keep))   # the last rule that matches wins
     return ['sandbox-exec', '-p', profile, *argv]
 
@@ -134,7 +135,7 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
     harness, _, model = spec.partition(':')
     home = os.path.join(base, slug(spec)); os.makedirs(os.path.join(home, 'jobs'), exist_ok=True); os.makedirs(os.path.join(home, 'logs'), exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith('P2V_') or k.startswith('P2V_BENCH_')}
-    env.update({'P2V_HOME': home, 'P2V_VERIFIER': readers['verifier'], 'P2V_REVIEWER': readers['reviewer']})
+    env.update({'P2V_HOME': home, 'P2V_VERIFIER': readers['verifier'], 'P2V_REVIEWER': readers['reviewer'], 'PWD': home})   # PWD: opencode starts from it
     server = None
     if harness != 'claude':   # the steps a confined shell cannot run: a server outside, for this work folder only (files: no socket needed)
         server = subprocess.Popen([sys.executable, os.path.join(SKILL, 'scripts', 'remote.py'), 'serve', '--dir', os.path.join(home, '.p2v-requests')], env=env, stdout=subprocess.PIPE, text=True)
