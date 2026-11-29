@@ -3,7 +3,7 @@
 
     python3 tests/test_review.py        (or: ./p2v test)
 """
-import json, os, stat, subprocess, sys, tempfile, unittest
+import json, os, shutil, stat, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
@@ -275,6 +275,12 @@ class BenchAndRemote(unittest.TestCase):
 
     def test_bench_helpers(self):
         import bench
+        if sys.platform == 'darwin' and shutil.which('sandbox-exec'):   # opencode and cursor cannot read the real skill folder (the user's jobs)
+            with tempfile.TemporaryDirectory() as d:
+                home = os.path.join(d, 'w'); os.makedirs(home)
+                pre = bench.confine(['true'], home)[:-1]
+                self.assertNotEqual(subprocess.run(pre + ['cat', os.path.join(bench.ROOT, 'SKILL.md')], capture_output=True).returncode, 0)
+                self.assertEqual(subprocess.run(pre + ['ls', home], capture_output=True).returncode, 0)
         self.assertEqual(bench.slug('opencode:ollama-local/qwen3.8:27b-mlx'), 'opencode-ollama-local-qwen3.8-27b-mlx')
         doc = bench.last_json('thinking... {"a": 1}\nfinal: {"id": "x", "scores": {"hook": 3}, "overall": 6}\n')
         self.assertEqual(doc['overall'], 6); self.assertIsNone(bench.last_json('no json here {oops'))

@@ -15,8 +15,9 @@ the two scorers that grade every finished video against references/explain-rubri
 
 Harnesses differ in what they let an unattended model do. claude runs through `p2v run` (only p2v commands, edits only
 under jobs/). codex runs in its workspace sandbox (writes only in its work folder). agy runs
-with a rule that allows p2v and plain file commands only; cursor and opencode run with their own permission modes
-and are NOT confined by this script: give them a work folder you can afford to lose.
+with a rule that allows p2v and plain file commands only; cursor and opencode run with their own permission modes,
+inside sandbox-exec on macOS that hides the real skill folder and the user's jobs (elsewhere they are NOT confined:
+give them a work folder you can afford to lose).
 The steps a sandbox cannot run (browser, readers) go through scripts/remote.py, started here for every run.
 """
 import datetime, hashlib, json, os, random, re, shutil, subprocess, sys, threading, time
@@ -40,6 +41,24 @@ Work until the final report SKILL.md asks for, print it, and stop.'''
 
 AGY_COMMANDS = 'ls cat head tail grep wc sed find mkdir echo pwd date sort uniq cut tr diff true test cd'
 
+def confine(argv, home):
+    """argv run so that it cannot read or write the real skill folder and the user's work folder (their finished jobs),
+    for a harness whose own rules do not stop a shell `find` (opencode, cursor). The bench folder (this writer's work
+    folder and the clean skill copy) and the installed tools stay open. macOS only (sandbox-exec); elsewhere as is.
+    Not for codex: it sandboxes itself, and a sandbox cannot start inside another."""
+    if sys.platform != 'darwin' or not shutil.which('sandbox-exec'): return argv
+    import p2v_paths
+    real = lambda p: os.path.realpath(p)
+    hide = sorted({real(p) for p in (ROOT, p2v_paths.WORK, p2v_paths.JOBS, p2v_paths.VIDEOS)})
+    keep = sorted({real(os.path.join(ROOT, '.tools')), real(p2v_paths.TOOLS), real(os.path.dirname(home))} | ({real(SKILL)} if real(SKILL) != real(ROOT) else set()))
+    inside = [h for h in hide if any(h == k or h.startswith(k + os.sep) for k in keep)]
+    if inside: sys.exit(f'p2v bench: the bench folder {os.path.dirname(home)} holds {inside[0]}: a writer would see it. Use a --dir outside it')
+    q = lambda p: '"' + p.replace('\\', '\\\\').replace('"', '\\"') + '"'
+    profile = ('(version 1)(allow default)'
+               + ''.join(f'(deny file-read* file-write* (subpath {q(p)}))' for p in hide)
+               + ''.join(f'(allow file-read* file-write* (subpath {q(p)}))' for p in keep))   # the last rule that matches wins
+    return ['sandbox-exec', '-p', profile, *argv]
+
 def harness_cmd(harness, model, home, paper, lead=''):
     """(argv, extra environment) for one unattended run of the whole skill in `home`."""
     prompt = lead + PROMPT.format(root=SKILL, paper=paper, jobs=os.path.join(home, 'jobs'))
@@ -51,7 +70,7 @@ def harness_cmd(harness, model, home, paper, lead=''):
         note = (f'\n- Shell: only {P2V} and these commands are allowed: {AGY_COMMANDS.replace(" ", ", ")}. Any other command is refused and ends the run, '
                 'so do not try one (no python, no node, no rm), and run one command per call (no `;`, `&&` or `|` chains).')
         return ['agy', '--print', prompt + note, '--model', model, '--mode', 'accept-edits', '--add-dir', SKILL, '--settings', json.dumps(allow), '--output-format', 'text'], {}
-    if harness == 'cursor': return ['cursor-agent', '-p', prompt, '--model', model, '--workspace', home, '--force', '--trust', '--output-format', 'text'], {}
+    if harness == 'cursor': return confine(['cursor-agent', '-p', prompt, '--model', model, '--workspace', home, '--force', '--trust', '--output-format', 'text'], home), {}
     if harness == 'grok':     # headless grok runs only what a rule allows: p2v, listing files, and its own file tools inside the work folder
         rules_ = [f'Bash({P2V} *)', 'Bash(ls *)', 'Read', f'Write({home}/**)', f'Edit({home}/**)']
         note = (f'\n- Shell: every call is ONE command and nothing else: `{P2V} <subcommand> ...` or `ls <path>`. No `;`, `&&`, `|`, `echo`, `env`, '
@@ -62,15 +81,19 @@ def harness_cmd(harness, model, home, paper, lead=''):
     if harness == 'opencode':
         # a provider from the environment: P2V_BENCH_OPENAI_BASE (+ _KEY) adds "bench/<model>" served by any OpenAI-compatible
         # endpoint (a strata or vLLM server on another machine, through a tunnel), next to the user's own opencode providers
-        env = {}
+        # The task also goes into an instructions file, which opencode puts in every request: a compacted history once lost
+        # the skill folder, and the writer searched the disk for it. The user's installed skills are off (one of them is
+        # this skill, with their jobs next to it).
+        note = os.path.join(home, 'BENCH_TASK.md')
+        open(note, 'w', encoding='utf-8').write('# The task of this session\n\n' + PROMPT.format(root=SKILL, paper=paper, jobs=os.path.join(home, 'jobs')) + '\n')
+        cfg = {'compaction': {'auto': True}, 'share': 'disabled', 'autoupdate': False, 'instructions': [note], 'permission': {'skill': 'deny'}}
         if model.startswith('bench/') and os.environ.get('P2V_BENCH_OPENAI_BASE'):
             name = model.split('/', 1)[1]
             ctx = int(os.environ.get('P2V_BENCH_CONTEXT', '131072'))
-            env['OPENCODE_CONFIG_CONTENT'] = json.dumps({'compaction': {'auto': True}, 'share': 'disabled', 'autoupdate': False,
-                'provider': {'bench': {'npm': '@ai-sdk/openai-compatible', 'name': 'bench endpoint',
+            cfg['provider'] = {'bench': {'npm': '@ai-sdk/openai-compatible', 'name': 'bench endpoint',
                 'options': {'baseURL': os.environ['P2V_BENCH_OPENAI_BASE'], 'apiKey': os.environ.get('P2V_BENCH_OPENAI_KEY', 'none')},
-                'models': {name: {'name': name, 'tool_call': True, 'limit': {'context': ctx, 'input': ctx - 4096, 'output': 16384}}}}}})
-        return ['opencode', 'run', prompt, '-m', model, '--dir', home, '--auto'], env
+                'models': {name: {'name': name, 'tool_call': True, 'limit': {'context': ctx, 'input': ctx - 4096, 'output': 16384}}}}}
+        return confine(['opencode', 'run', prompt, '-m', model, '--dir', home, '--auto'], home), {'OPENCODE_CONFIG_CONTENT': json.dumps(cfg)}
     sys.exit(f'p2v bench: no harness "{harness}" (claude, codex, agy, grok, cursor, opencode)')
 
 def slug(spec): return re.sub(r'[^A-Za-z0-9.]+', '-', spec).strip('-')
