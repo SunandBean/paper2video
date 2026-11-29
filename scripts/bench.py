@@ -268,7 +268,7 @@ def cmd_report(args):
     json.dump(rows, open(os.path.join(base, 'report.json'), 'w'), indent=1)
     mean = lambda f, k: (lambda v: round(sum(v) / len(v), 1) if v else None)([s[k] for s in f['scores'].values() if isinstance(s.get(k), (int, float))])
     cols = [('writer', lambda f: f['writer']), ('reached', lambda f: f.get('reached')), ('sess', lambda f: f.get('sessions')), ('min', lambda f: f.get('minutes')), ('usd', lambda f: f.get('usd')),
-            ('verify', lambda f: f'{f.get("verify_first") or "-"} x{f.get("verify_rounds") or 0}'), ('review r1', lambda f: f'{f.get("review_first_blockers")}B {f.get("review_first_minors")}m' if f.get('review_rounds') else '-'),
+            ('verify', lambda f: f'{(f.get("verify_last") or "-")[:7]} x{f.get("verify_rounds") or 0}'), ('review r1', lambda f: f'{f.get("review_first_blockers")}B {f.get("review_first_minors")}m' if f.get('review_rounds') else '-'),
             ('review', lambda f: f'{f.get("review_last") or "-"} x{f.get("review_rounds") or 0}'), ('check', lambda f: f'{f.get("check_fail")}F {f.get("check_warn")}W' if 'check_fail' in f else '-'),
             ('sec', lambda f: f.get('seconds')), ('scenes', lambda f: f.get('scenes')), ('custom', lambda f: f.get('custom_scenes')), ('nums', lambda f: f.get('numbers_said')),
             ('overall', lambda f: mean(f, 'overall')), ('jargon', lambda f: mean(f, 'jargon')), ('load', lambda f: mean(f, 'load')), ('intuition', lambda f: mean(f, 'intuition_first')), ('visual', lambda f: mean(f, 'visual_support'))]

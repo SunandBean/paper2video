@@ -80,7 +80,8 @@ PRESETS = {
     'grok':   lambda m, k: ['grok', '--prompt-file', '{prompt}', '--cwd', '{dir}', '--permission-mode', 'dontAsk', '--no-subagents', '--disable-web-search', '--output-format', 'plain'] + (['-m', m] if m else []),
 }
 VERIFY_KICK = ('You are the verifier of one explainer video. You did not write it. Follow build/VERIFY_brief.md in the current folder exactly: read only the '
-               'files it lists, create or edit nothing. Your final answer is the report itself in the format the brief gives, ending with the overall: line.')
+               'files it lists, create or edit nothing. Your final answer is the report itself in the format the brief gives, in English, ending with the overall: line. '
+               'Do not add a verifier: or inputs: line; p2v adds them.')
 
 def parse_spec(s):
     """'agent' | 'agent:<model>' | 'off' | '<tool>' | '<tool>:<model>' | 'cmd:<command line with {dir} {prompt} {out}>'."""
