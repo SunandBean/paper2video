@@ -605,10 +605,11 @@ def warn_rows(J, C, script):
         rows.append(('WARN', u, f'condition "{cond}" of {cid} is neither in this sentence nor on screen in its scene: say it, draw it, or correct the condition'))
     for g in end_card_gaps(J, script) or []:
         rows.append(('WARN', 'end card', f'the last scene does not show {g}'))
-    for t, name, words in title_gaps(J, script):
+    scenes_done = os.path.exists(os.path.join(J, 'build', 'onscreen.json'))   # the title card is judged once scenes are written (step 8), not on the starter
+    for t, name, words in (title_gaps(J, script) if scenes_done else []):
         rows.append(('WARN', 'title card', f'the title card says "{t}", but the abstract names the method "{name}" ("{words}"), and "{t}" is not part '
                                            f'of the paper\'s title either: a shorter name can be a family of methods or another paper. Use "{name}", or the paper\'s title'))
-    for f, what in title_art_gaps(J):
+    for f, what in (title_art_gaps(J) if scenes_done else []):
         rows.append(('WARN', 'title card', f'the titleCard in {f} {what}: pass art: (ctx, box, t, a) => ... and draw the paper\'s key visual, one picture of '
                                            'its core idea (the method scene\'s drawing, when there is one). references/scene-authoring.md'))
     return rows

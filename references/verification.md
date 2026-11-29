@@ -50,7 +50,7 @@ down: whether the list is complete is the verifier's question in layer 2.
 End card (same schema): the strings of the last scene include the paper license, "not affiliated" (English jobs) and
 the narration voice; otherwise WARN.
 
-Title card (same schema): the title (`titleCard({ title })`, or what the first scene draws at 80 px or more) is a part of
+Title card (same schema, once `p2v preview` has run: the starter scene is not judged): the title (`titleCard({ title })`, or what the first scene draws at 80 px or more) is a part of
 the paper's title or contains the name the abstract introduces ("We present DreamerV3"); otherwise WARN. A shorter name
 ("Dreamer") can be the family of methods or another paper. A `titleCard` with no `art`, or an `art` that draws nothing, is a WARN too: the
 title card carries one drawn picture of the paper's core idea (`scene-authoring.md`).

@@ -6,15 +6,16 @@
     p2v bench report <DIR>
 
 A writer spec is `<harness>:<model>`: claude:sonnet, codex:gpt-6-luna, agy:gemini-4-neon-high, cursor:gpt-5.6-sol-high,
-opencode:ollama-local/qwen3.8:27b-mlx. Each writer gets a work folder of its own (DIR/<name>/, with jobs/ and videos/)
+opencode:ollama-local/qwen3.8:27b-mlx. claude:opus+sonnet splits the job: the first model does steps 1 to 5 (reading the
+paper, BRIEF.md, script and claims), the second the rest. Each writer gets a work folder of its own (DIR/<name>/, with jobs/ and videos/)
 and runs the whole skill there without anyone watching.
 
 What is held fixed, so that the writer is the only thing that differs: the paper, the skill, the verifier and the
 reviewer (command-line tools that `p2v verify` and `p2v review` run themselves; defaults claude:opus and codex), and
 the two scorers that grade every finished video against references/explain-rubric.md without knowing who wrote it.
 
-Harnesses differ in what they let an unattended model do. claude runs through `p2v run` (only p2v commands, edits only
-under jobs/). codex runs in its workspace sandbox (writes only in its work folder). agy runs
+Harnesses differ in what they let an unattended model do. claude runs `claude -p` on the clean copy (only p2v and ls,
+edits only under its jobs/, the real skill folder, the user's work folder and the installed skill denied). codex runs in its workspace sandbox (writes only in its work folder). agy runs
 with a rule that allows p2v and plain file commands only; cursor and opencode run with their own permission modes,
 inside sandbox-exec on macOS that hides the real skill folder and the user's jobs (elsewhere they are NOT confined:
 give them a work folder you can afford to lose).
@@ -63,7 +64,18 @@ def confine(argv, home):
 def harness_cmd(harness, model, home, paper, lead=''):
     """(argv, extra environment) for one unattended run of the whole skill in `home`."""
     prompt = lead + PROMPT.format(root=SKILL, paper=paper, jobs=os.path.join(home, 'jobs'))
-    if harness == 'claude': return [P2V, 'run', paper], {'P2V_WRITER': model}
+    if harness == 'claude':
+        # Not `p2v run`: its /paper2video resolves to the installed skill (often a link to the real folder, with the user's
+        # own jobs next to it). The session follows the clean copy's SKILL.md like the other harnesses; reading or editing
+        # the real folder, the user's work folder and the installed skill is denied, and so are skills and subagents.
+        import p2v_paths
+        real, jobs = os.path.realpath, os.path.join(home, 'jobs')
+        hidden = sorted({real(x) for x in (ROOT, p2v_paths.WORK, p2v_paths.JOBS, p2v_paths.VIDEOS, os.path.expanduser('~/.claude/skills/paper2video'))})
+        if any(real(home).startswith(h + os.sep) for h in hidden): sys.exit(f'p2v bench: {home} is inside {hidden}: use a --dir outside it')
+        allow = [f'Bash({P2V} *)', f'Bash({real(P2V)} *)', 'Bash(ls *)', 'Read', 'Glob', 'Grep'] + [f'Edit(/{j}/**)' for j in sorted({jobs, real(jobs)})]
+        deny = ['Skill', 'Task', 'Agent'] + [f'{t}(/{h}/**)' for h in hidden for t in ('Read', 'Edit')]
+        return ['claude', '-p', prompt, '--model', model, '--permission-mode', 'dontAsk', '--allowedTools', ','.join(allow),
+                '--disallowedTools', ','.join(deny), '--add-dir', SKILL, '--output-format', 'json'], {}
     if harness == 'codex':  return ['codex', 'exec', '--skip-git-repo-check', '-C', home, '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', '-m', model, prompt], {}
     if harness == 'agy':
         # headless agy refuses a command it has no rule for, and that ends the run: p2v and plain file commands are allowed, nothing else
@@ -112,6 +124,23 @@ before the video existed. Carry on from where it is, do not start over. Run `{p2
 job is at and the next command. Everything else is as before:
 
 '''
+# A writer spec may name two models: claude:opus+sonnet. The first writes steps 1 to 5 (the paper read, BRIEF.md, the
+# script and the claims, checked to FAIL 0 WARN 0), the second everything after (scenes, narration, preview, verification
+# and its fixes, review, render), so a strong model is paid only where reading the paper decides the video.
+PLAN = '''This session does steps 1 to 5 of SKILL.md only: fetch, read the paper and fill BRIEF.md, write script.json and
+claims.json, and run `{p2v} check {job}` until it says FAIL 0 WARN 0. Then stop and print a short note of what you left.
+Another writer continues from step 6 with only the files you leave, so make BRIEF.md complete: the outline, the shot
+list, the mechanism rows and the title card picture, each concrete enough to build without reading the whole paper
+again. Do not write scenes.js and do not run tts, preview, verify, review or render. If the job already exists, carry
+on from where it is. This replaces the last line of the instructions below.
+
+'''
+HANDOFF = '''The paper2video job for {paper} under {jobs} was started by another writer, who did steps 1 to 5: BRIEF.md (outline,
+shot list, mechanism rows, title card picture), script.json and claims.json, checked to FAIL 0 WARN 0. Carry on from
+step 6 (scenes) to the end. Read BRIEF.md first and build what it plans; change the script or the claims only where a
+check or the verifier asks for it. `{p2v} status {job}` says the next command. Everything else is as before:
+
+'''
 MAX_RESUMES = 5   # a session that ends early is started again on the same files, as a person would type "go on"; counted per writer
 # a session the provider refused (a spend cap, a usage limit) says nothing about the writer: the run stops there, to be resumed
 LIMIT = re.compile(r'spend cap|usage limit|hit your [0-9-]+ ?hour limit|out of usage credits|rate limit exceeded|quota exceeded|insufficient_quota', re.I)
@@ -133,6 +162,7 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
     """One writer: a session, then (while the video does not exist and time is left) new sessions on the same files.
     Every writer gets the same rule, so how often it had to be restarted is part of what is compared."""
     harness, _, model = spec.partition(':')
+    models = model.split('+') if harness == 'claude' else [model]
     home = os.path.join(base, slug(spec)); os.makedirs(os.path.join(home, 'jobs'), exist_ok=True); os.makedirs(os.path.join(home, 'logs'), exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith('P2V_') or k.startswith('P2V_BENCH_')}
     env.update({'P2V_HOME': home, 'P2V_VERIFIER': readers['verifier'], 'P2V_REVIEWER': readers['reviewer'], 'PWD': home})   # PWD: opencode starts from it
@@ -146,25 +176,33 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
     # a resume gets its own budget (time and restarts) on top of what was spent; the totals stay in bench.json
     last_session, until = sessions + MAX_RESUMES - (1 if old else 0), spent + minutes * 60
     started = old.get('started') or datetime.datetime.now().isoformat(timespec='seconds'); code = old.get('exit')
+    handed = old.get('handed_over_after')       # two models: the session after which the second one took over
+    phase_sessions = dict(old.get('phase_sessions') or {})
     print(f'[{spec}] {"resumed" if old else "started"} in {home}', flush=True)
     with open(os.path.join(home, 'writer.log'), 'a', encoding='utf-8') as log:
         while spent < until and sessions <= last_session:
             if sessions and facts(home).get('reached') == 'video': break
-            if sessions:
-                J = job_of(home)
-                base_prompt = harness_cmd(harness, model, home, paper)
-                job = os.path.basename(J) if J else paper
-                if harness == 'claude': argv, extra = base_prompt            # `p2v run` again: the skill starts by reading the job's state
-                else:
-                    pre = RESUME.format(paper=paper, jobs=os.path.join(home, 'jobs'), p2v=P2V, job=job)
-                    argv, extra = harness_cmd(harness, model, home, paper, lead=pre)
-                log.write(f'\n===== session {sessions + 1} (resume) =====\n'); log.flush()
-            else: argv, extra = harness_cmd(harness, model, home, paper)
+            J = job_of(home); job = os.path.basename(J) if J else paper
+            fmt = dict(paper=paper, jobs=os.path.join(home, 'jobs'), p2v=P2V, job=job)
+            if len(models) > 1 and handed is None and sessions and planned(home): handed = sessions
+            m = models[0] if len(models) == 1 or handed is None else models[1]
+            if len(models) > 1 and handed is None: lead = PLAN.format(**fmt)
+            elif len(models) > 1 and handed == sessions: lead = HANDOFF.format(**fmt)
+            elif sessions: lead = RESUME.format(**fmt)
+            else: lead = ''
+            argv, extra = harness_cmd(harness, m, home, paper, lead=lead)
+            log.write(f'\n===== session {sessions + 1}{" (resume)" if sessions else ""}{f" [{m}]" if len(models) > 1 else ""} =====\n'); log.flush()
+            # claude prints one JSON document (result, cost, tokens): kept per session, its result text goes to the log
+            out = open(os.path.join(home, 'logs', f'session-{sessions + 1}-{slug(m)}.json'), 'w', encoding='utf-8') if harness == 'claude' else log
             t0 = time.time(); mark = log.tell()
-            try: code = subprocess.run(argv, cwd=home, env={**env, **extra}, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=max(60, until - spent)).returncode
+            try: code = subprocess.run(argv, cwd=home, env={**env, **extra}, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT if out is log else log, timeout=max(60, until - spent)).returncode
             except subprocess.TimeoutExpired: code = 'timeout'
             except OSError as e: code = f'not started ({e})'; spent += time.time() - t0; sessions += 1; break
-            spent += time.time() - t0; sessions += 1
+            finally:
+                if out is not log:
+                    out.close(); res = read_json(out.name, {}) or {}
+                    log.write(str(res.get('result') or read(out.name)[-2000:]) + '\n'); log.flush()
+            spent += time.time() - t0; sessions += 1; phase_sessions[m] = phase_sessions.get(m, 0) + 1
             if code == 'timeout': break
             log.flush()
             with open(log.name, encoding='utf-8', errors='replace') as f: f.seek(mark); said = f.read()
@@ -172,6 +210,7 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
                 code = 'limit'; print(f'[{spec}] the provider refused the session ({LIMIT.search(said).group(0)}): stopped, resume later', flush=True); break
     if server: server.terminate()
     doc = {'writer': spec, 'paper': paper, 'started': started, 'minutes': round(spent / 60, 1), 'sessions': sessions, 'exit': code, **readers}
+    if len(models) > 1: doc.update(handed_over_after=handed, phase_sessions=phase_sessions)
     json.dump(doc, open(os.path.join(home, 'bench.json'), 'w'), indent=1)
     print(f'[{spec}] finished: {facts(home).get("reached")}, {sessions} session(s), {doc["minutes"]} min', flush=True)
 
@@ -200,6 +239,11 @@ def cmd_run(args):
 
 
 # ---------- what a run left behind ----------
+def planned(home):
+    """Steps 1 to 5 are done: a script with scenes, claims, and `p2v check` at FAIL 0 WARN 0."""
+    f = facts(home)
+    return f.get('reached') not in (None, 'nothing', 'fetch') and (f.get('claims') or 0) > 0 and f.get('check_fail') == 0 and f.get('check_warn') == 0
+
 def job_of(home):
     J = os.path.join(home, 'jobs')
     ids = [d for d in (os.listdir(J) if os.path.isdir(J) else []) if not d.startswith('_') and os.path.isdir(os.path.join(J, d))]
@@ -237,8 +281,14 @@ def facts(home):
             rows = check_claims.check(J, read(os.path.join(J, 'paper', 'paper.txt')), C, script) + rules.warn_rows(J, C, script)
             out.update(check_fail=sum(x[0] == 'FAIL' for x in rows), check_warn=sum(x[0] == 'WARN' for x in rows))
         except Exception as e: out['check_error'] = str(e)[:80]
-    log = read_json(os.path.join(home, 'logs', f'{job}.json'))     # `p2v run` (claude) records cost and tokens
-    if log: out.update(usd=round(log.get('total_cost_usd') or 0, 2), output_tokens=sum((m.get('outputTokens') or 0) for m in (log.get('modelUsage') or {}).values()))
+    L = os.path.join(home, 'logs')    # claude records cost and tokens: one JSON per session (or `p2v run`'s <job>.json from before)
+    logs = [x for x in (read_json(os.path.join(L, f)) for f in sorted(os.listdir(L)) if f.endswith('.json')) if isinstance(x, dict)] if os.path.isdir(L) else []
+    if logs:
+        by = {}
+        for x in logs:
+            for k, u in (x.get('modelUsage') or {}).items(): by[k] = by.get(k, 0) + (u.get('costUSD') or 0)
+        out.update(usd=round(sum(x.get('total_cost_usd') or 0 for x in logs), 2), usd_by_model={k: round(v, 2) for k, v in by.items()},
+                   output_tokens=sum((u.get('outputTokens') or 0) for x in logs for u in (x.get('modelUsage') or {}).values()))
     m = re.findall(r'tokens used[:\s]*([\d,]+)', read(os.path.join(home, 'writer.log')), re.I)
     if m: out['tokens_used'] = int(m[-1].replace(',', ''))
     return out

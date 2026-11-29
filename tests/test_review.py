@@ -165,6 +165,9 @@ class Conditions(unittest.TestCase):
                 _, out = check(d, 'j')
                 if warn: self.assertIn(warn, out); self.assertIn('WARN 1', out)
                 else: self.assertIn('FAIL 0  WARN 0', out)
+        with tempfile.TemporaryDirectory() as d:      # step 5, before any scene is written: the starter title card is not judged yet
+            make_job(d, 'j', SCENES, [CLAIM], js="export const title = () => titleCard({ title: 'Paper title', art: (ctx, box, t, a) => {} });\n")
+            _, out = check(d, 'j'); self.assertNotIn('title card', out)
 
 
 class Explanation(unittest.TestCase):
@@ -360,7 +363,10 @@ class BenchAndRemote(unittest.TestCase):
         for said in ('ERROR: You hit your spend cap set by the owner of your workspace.', "You've hit your 5-hour limit · resets 7:30pm"):
             self.assertTrue(bench.LIMIT.search(said), said)
         self.assertFalse(bench.LIMIT.search('the verifier asked to limit numbers per sentence'))
-        argv, env = bench.harness_cmd('claude', 'sonnet', '/tmp/h', '2301.04104'); self.assertEqual(env, {'P2V_WRITER': 'sonnet'}); self.assertEqual(argv[1:], ['run', '2301.04104'])
+        argv, env = bench.harness_cmd('claude', 'sonnet', '/tmp/h', '2301.04104')   # the clean copy, not /paper2video (the installed skill)
+        self.assertEqual(argv[:2], ['claude', '-p']); self.assertIn('SKILL.md', argv[2]); self.assertEqual(argv[argv.index('--model') + 1], 'sonnet')
+        deny = argv[argv.index('--disallowedTools') + 1]
+        self.assertIn(f'Read(/{os.path.realpath(ROOT)}/**)', deny); self.assertIn('Skill', deny.split(','))
         argv, _ = bench.harness_cmd('codex', 'gpt-6-luna', '/tmp/h', '2301.04104'); self.assertIn('workspace-write', argv); self.assertIn('gpt-6-luna', argv)
         argv, _ = bench.harness_cmd('agy', 'gemini-4-neon-high', '/tmp/h', '2301.04104')
         allow = json.loads(argv[argv.index('--settings') + 1])['permissions']['allow']
