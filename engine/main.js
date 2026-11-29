@@ -25,7 +25,9 @@ const STYLE = SCRIPT.style || {};
 
 // Record every string actually drawn (scripts/check_claims.py checks the numbers in it against claims.json).
 // Template values passed as JS numbers (bar values, axis ticks) only become text here, so this is the reliable source.
-const SEEN = new Map(), PX = new Map(); let REC = true, CUR = '';
+// SEEN keeps where a string first showed: its scene and the time into that scene (`p2v check` compares it with the
+// sentence that first names it, so a label does not get ahead of the narration).
+const SEEN = new Map(), PX = new Map(); let REC = true, CUR = '', CURT = 0;
 // The size a string is drawn at, in output pixels (font size x canvas scale x the squeeze of fillText's maxWidth),
 // the largest seen (text that grows in or zooms is read at the size it settles at): `p2v check` refuses a gloss, a
 // condition or a line of text that is on screen but too small to read.
@@ -37,11 +39,11 @@ function drawnPx(c, s, maxW) {
 for (const fn of ['fillText', 'strokeText']) {
   const orig = CanvasRenderingContext2D.prototype[fn];
   CanvasRenderingContext2D.prototype[fn] = function (s, ...a) {
-    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k) { if (!SEEN.has(k)) SEEN.set(k, CUR); const p = drawnPx(this, s, a[2]); if (!(PX.get(k) >= p)) PX.set(k, p); } if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
+    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k) { if (!SEEN.has(k)) SEEN.set(k, [CUR, CURT]); const p = drawnPx(this, s, a[2]); if (!(PX.get(k) >= p)) PX.set(k, p); } if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
     return orig.call(this, s, ...a);
   };
 }
-window.onscreenText = () => [...SEEN].map(([text, scene]) => ({ text, scene, px: PX.get(text) || 0 }));
+window.onscreenText = () => [...SEEN].map(([text, [scene, t]]) => ({ text, scene, t: Math.round(t * 100) / 100, px: PX.get(text) || 0 }));
 // Portrait jobs only: every string drawn on the output canvas must lie inside SAFE, because platform UI covers the rest.
 // Checked on every call (text can move), with the canvas transform and fillText's maxWidth applied. One record per
 // string and scene keeps the largest overshoot in pixels. Shapes are not checked here: the verifier looks at the
@@ -221,7 +223,7 @@ function caption(sc, t, top) {
 window.captionTimes = () => [0, ...TIMING.flatMap(s => s.sents.flatMap(x => chunkBounds(x).map(c => s.start + x.start + x.dur * (c.a + (c.b - c.a) * .6))))];
 export function renderAt(T) {
   let i = TIMING.findIndex(s => T >= s.start && T < s.start + s.dur); if (i < 0) i = TIMING.length - 1;
-  const sc = TIMING[i], t = T - sc.start, obj = built[sc.id]; CUR = sc.id;
+  const sc = TIMING[i], t = T - sc.start, obj = built[sc.id]; CUR = sc.id; CURT = t;
   if (PORTRAIT) { AT0 = T === 0; globalThis.__p2vCover = []; }
   const S = {
     t, dur: sc.dur, sents: sc.sents,
@@ -307,7 +309,7 @@ window.sheet = (Ts, cols = 2, w = 960, { safe = false } = {}) => {
   return c.toDataURL('image/jpeg', .82);
 };
 // Render every `step`-th frame without encoding and return the on-screen strings (fast text audit).
-window.scanText = (step = 3) => { for (let f = 0; f < window.NFRAMES; f += step) { renderAt(f / FPS); if (PORTRAIT && f % (step * 5) === 0) measureFill(f / FPS); } return window.onscreenText(); };
+window.scanText = (step = 3) => { SEEN.clear(); for (let f = 0; f < window.NFRAMES; f += step) { renderAt(f / FPS); if (PORTRAIT && f % (step * 5) === 0) measureFill(f / FPS); } return window.onscreenText(); };
 const postText = (mode, items) => VARIANT !== 'shorts' ? Promise.resolve() : fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items, ...(window.textAudit() || {}) }) });
 window.READY = true;
 

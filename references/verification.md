@@ -83,7 +83,9 @@ To rule on. `build/VERIFY_auto.md` ends with rows `R-3fa9`, `R-0c21`, ... (the i
 text, so it changes when the sentence does): sentences and on-screen strings that contain an
 absolute (best, first, the only, beats, state of the art ...), a phrase whose kind of number is easy to get wrong
 ("40% better", "3 times faster", "succeeded 75%"), a lower-is-better metric next to a direction word, or a chart with
-no note on which way is better. They never
+no note on which way is better, or a label of a picture built step by step that comes in a sentence before the
+narration first names it (rule `reveal`: "Encoder" drawn while the narration still says "three networks"; the
+preview records when each string first shows). They never
 count as FAIL or WARN, and most are fine. The writer reads each against the paper before step 6; the verifier gives
 each id a verdict.
 

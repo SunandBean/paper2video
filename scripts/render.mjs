@@ -195,12 +195,13 @@ clearInterval(timer); tick();
 const tCap = (Date.now() - t0) / 1000;
 // Every string any page drew, for check_claims.py. Keep the earliest scene for a string seen in several.
 const order = Object.fromEntries((await page.evaluate(() => window.TIMING.map(s => s.id))).map((id, i) => [id, i]));
-const seen = new Map();   // text -> {scene, px}: the size is kept with it, so `p2v check` judges a rendered job's type as it does a preview's
+const seen = new Map();   // text -> {scene, t, px}: where it first showed, and the size, so `p2v check` judges a rendered job as it does a preview
 for (const p of pages) for (const it of await p.evaluate(() => window.onscreenText())) {
   const old = seen.get(it.text), px = Math.max(it.px || 0, old ? old.px : 0);
-  seen.set(it.text, { scene: !old || order[it.scene] < order[old.scene] ? it.scene : old.scene, px });
+  const first = !old || order[it.scene] < order[old.scene] || (it.scene === old.scene && (it.t ?? 0) < (old.t ?? 0));
+  seen.set(it.text, { scene: first ? it.scene : old.scene, t: first ? it.t : old.t, px });
 }
-const items = [...seen].map(([text, v]) => ({ text, scene: v.scene, px: v.px })).sort((x, y) => order[x.scene] - order[y.scene]);
+const items = [...seen].map(([text, v]) => ({ text, scene: v.scene, t: v.t, px: v.px })).sort((x, y) => order[x.scene] - order[y.scene]);
 const audit = mergeAudit(await Promise.all(pages.map(p => p.evaluate(() => window.textAudit()))));
 if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit }, null, 1));   // a variant differs only in its end card: the first render's audit stands
 await browser.close();

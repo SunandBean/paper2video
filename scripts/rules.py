@@ -17,6 +17,7 @@ types, and most of them start from a sentence that can be found mechanically. Th
                with the gloss; the gloss has to be said or shown where the term first appears.
   label        the `on_screen_label` of a derived or opinion claim is really on screen where the claim is used
   chart        a chart with no "higher is better" / "lower is better" note (type 13)
+  reveal       a label of a picture built step by step that shows up a sentence before the narration names it
 
 `warn_rows` are WARN rows of `p2v check` for jobs whose claims.json says "schema": 2 (every job made from the
 current template): the writer fixes them before verification. `rule_rows` never count as FAIL or WARN: they are the
@@ -232,6 +233,60 @@ def title_gaps(J, script):
     for t in title_texts(J, script):
         if _inside(t, meta.get('title', '')) or any(_inside(n, t) for n, _ in names): continue
         gaps.append((t, names[0][0], names[0][1]))
+    return gaps
+
+
+# ---------- reveal order: a label does not get ahead of the narration ----------
+REVEAL_SLACK = 0.3   # seconds: a label may come in this much before its sentence starts
+REVEAL_PIECE = 3     # labels that come in together, at most, for them to be a piece of a picture built step by step
+
+def _literals(src, name):
+    """String literals inside every `name(...)` call: a where strip names the steps on purpose before they are explained."""
+    return {m.group(2) for args in _calls(src, name) for m in re.finditer(r"(['\"`])((?:\\.|(?!\1).)*)\1", args)}
+
+def reveal_gaps(J, script):
+    """[(scene id, label, drawn in sentence k, first named in sentence m)] with m > k: a short label (1 to 3 words) that
+    appears on screen a sentence or more before the narration first names it, in the scene it first shows in ("Encoder"
+    and "Decoder" drawn while the narration still says "three networks"). The viewer reads a word nobody has said yet.
+    Needs onscreen.json with times (a preview made by this version); the title card, the end card, where strips and
+    scene labels are left out. None when the times are not known."""
+    try:
+        items = json.load(open(os.path.join(J, 'build', 'onscreen.json'), encoding='utf-8')).get('items', [])
+        timing = json.load(open(os.path.join(J, 'build', 'timing.json'), encoding='utf-8'))
+    except (OSError, ValueError): return None
+    if not items or any('t' not in it for it in items) or not isinstance(timing, list): return None
+    scenes = script.get('scenes', [])
+    if len(scenes) < 3: return []
+    skip_scene = {scenes[0].get('id'), scenes[-1].get('id')}
+    skip_text = {str(s.get('label', '')).strip() for s in scenes}
+    for f in sorted(os.listdir(J)):
+        if f.endswith('.js'):
+            try: src = open(os.path.join(J, f), encoding='utf-8').read()
+            except OSError: continue
+            for fn in ('whereStrip', 'seriesStrip'): skip_text |= _literals(src, fn)
+    said = {s.get('id'): [' \n '.join(map(str, x)) for x in s.get('s', [])] for s in scenes}
+    subs = [str(x[0]).strip() for s in scenes for x in s.get('s', []) if x]   # a caption wraps: its short last line is drawn too
+    starts = {t.get('id'): [x.get('start', 0) for x in t.get('sents', [])] for t in timing if isinstance(t, dict)}
+    # Only a scene that builds its picture sentence by sentence: there a piece that comes in early stands alone ahead of
+    # the narration. A chart or a grid that appears whole and is then walked through is fine, so a piece counts only
+    # when at most REVEAL_PIECE labels came in with it.
+    labels = {}
+    for it in items:
+        sid, text, t = str(it.get('scene')), str(it.get('text', '')).strip(), it.get('t')
+        if sid in skip_scene or text in skip_text or sid not in said or sid not in starts or not isinstance(t, (int, float)): continue
+        if any(u.endswith(text) for u in subs): continue
+        words = _words(text)
+        if not 1 <= len(words) <= 3 or not any(len(w) >= 3 and w.isalpha() for w in words): continue
+        k = max([i for i, s0 in enumerate(starts[sid]) if s0 <= t + REVEAL_SLACK] or [0])
+        labels.setdefault(sid, []).append((text, t, k))
+    gaps = []
+    for sid, ls in labels.items():
+        if len({k for _, _, k in ls}) < 2: continue            # everything came in at once
+        for text, t, k in ls:
+            with_it = sum(1 for _, t2, _ in ls if abs(t2 - t) <= 0.5)
+            if with_it > REVEAL_PIECE: continue
+            m = next((j for j, s in enumerate(said[sid]) if condition_present(text, s)), None)
+            if m is not None and m > k: gaps.append((sid, text, k, m))
     return gaps
 
 
@@ -644,6 +699,10 @@ def rule_rows(J, C, script):
         glossed = [f'{", ".join(ms)} = {g}' for ms, g in term_entries(script) if g.lower() != 'common']
         if glossed: add('terms', 'script.json', 'glosses: ' + '; '.join(glossed), 'is each gloss true to the paper, and does it tell this viewer what the thing is, not only what kind of thing? Is a group really one kind?')
         if C.get('allow_load'): add('load', 'claims.json', 'excused from the load limit: ' + '; '.join(f'{k} ({v})' for k, v in C['allow_load'].items()), 'can each of these really not be split?')
+    for sid, label, k, m in reveal_gaps(J, script) or []:
+        add('reveal', f'on screen ({sid}.{k})', label,
+            f'drawn during sentence {sid}.{k}, but first said in {sid}.{m}: the viewer reads a word nobody has said yet. Does it come in with '
+            f'that sentence (S.P({m}))? Fine only when the picture is meant to be seen whole first (the panels of a comparison).')
     gaps = end_card_gaps(J, script)
     if gaps and schema_of(C) < SCHEMA: add('end card', f"on screen ({script['scenes'][-1]['id']})", 'the last scene', 'it does not show ' + '; '.join(gaps))
     # An id names the rule, the place and the text, so it stays the same from one round of verification to the next

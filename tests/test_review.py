@@ -128,6 +128,33 @@ class Conditions(unittest.TestCase):
                 _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out, ok)
         self.assertFalse(rules.name_like('Visual')); self.assertTrue(rules.name_like('TD-MPC2')); self.assertTrue(rules.name_like('MolmoAct'))
 
+    def test_reveal_order(self):
+        """A piece of a picture built step by step that shows up a sentence before the narration names it is a row to rule on;
+        a chart that comes in whole, the title card and a caption's short last line are not."""
+        scenes = [{'id': 'title', 's': [['DreamerV3.', 'DreamerV3.']]},
+                  {'id': 'm', 's': [['It trains three networks.', 'It trains three networks.'], ['The encoder reads each frame.', 'The encoder reads each frame.'],
+                                    ['The critic scores the paths.', 'The critic scores the paths.']]},
+                  {'id': 'end', 's': [['Thanks for watching.', 'Thanks for watching.']]}]
+        timing = [{'id': 'title', 'start': 0, 'dur': 3, 'sents': [{'start': .5, 'dur': 2}]},
+                  {'id': 'm', 'start': 3, 'dur': 12, 'sents': [{'start': .5, 'dur': 3}, {'start': 4, 'dur': 3}, {'start': 8, 'dur': 3}]},
+                  {'id': 'end', 'start': 15, 'dur': 4, 'sents': [{'start': .5, 'dur': 2}]}]
+        on = [{'text': 'DreamerV3', 'scene': 'title', 't': .2}, {'text': 'Encoder', 'scene': 'm', 't': .1}, {'text': 'networks.', 'scene': 'm', 't': .5},
+              {'text': 'Critic', 'scene': 'm', 't': 8.1}] + [{**e, 't': .5} for e in END]
+        with tempfile.TemporaryDirectory() as d:
+            J = make_job(d, 'j', scenes, [], onscreen=on)
+            open(os.path.join(J, 'build', 'timing.json'), 'w').write(json.dumps(timing))
+            sc = json.load(open(os.path.join(J, 'script.json')))
+            self.assertEqual(rules.reveal_gaps(J, sc), [('m', 'Encoder', 0, 1)])
+            rows = [r for r in rules.rule_rows(J, {'claims': []}, sc) if r['rule'] == 'reveal']
+            self.assertEqual(len(rows), 1); self.assertIn('first said in m.1', rows[0]['ask'])
+            # the same label in a chart that comes in whole with five other rows: walked through, not ahead
+            whole = on + [{'text': f'row {c}', 'scene': 'm', 't': .1} for c in 'abcd']
+            open(os.path.join(J, 'build', 'onscreen.json'), 'w').write(json.dumps({'items': whole}))
+            self.assertEqual(rules.reveal_gaps(J, sc), [])
+            # a preview made before times were recorded: nothing is known
+            open(os.path.join(J, 'build', 'onscreen.json'), 'w').write(json.dumps({'items': [{k: v for k, v in i.items() if k != 't'} for i in on]}))
+            self.assertIsNone(rules.reveal_gaps(J, sc))
+
     def test_title_card_picture(self):
         """The title card carries one drawn picture of the paper's idea; a bare title or an empty `art` is a WARN."""
         for js, warn in (("export const title = () => titleCard({ title: 'T', subtitle: 'about (it)' });\n", 'has no picture'),

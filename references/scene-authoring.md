@@ -46,6 +46,9 @@ export const rig = () => {               // custom 3D scene
   with an optional second line), `whereStrip` (where in the pipeline this scene is), `tag`, `wrapText`.
   Write a new helper only for something these do not draw, and list it as a template candidate in BRIEF.md.
 - Templates (templates.js): `titleCard`, `bulletCards`, `barCompare`, `lineChart`, `flow`, `endCard` (long titles shrink to fit), `stack`.
+- A picture built step by step brings each piece in with the sentence that names it (`S.P(k)`): a label that shows up a
+  sentence early is a word the viewer reads before anyone says it. A chart or a set of panels may come in whole and be
+  walked through. `p2v check` lists the early ones to rule on (rule `reveal`).
 - The title card carries the paper's key visual: `titleCard({ title, subtitle, tag, art: (ctx, box, t, a) => ... })` puts the
   text on the left and draws `art` inside `box` (`{ x, y, w, h }`, the right half) with fade `a`, tagged "illustration". It is
   one picture of the core idea that a viewer takes in within two seconds, drawn for this paper, not a paper figure pasted in:
