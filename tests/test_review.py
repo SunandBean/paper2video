@@ -16,7 +16,7 @@ END = [{'text': 'Paper license: CC BY 4.0', 'scene': 'end'}, {'text': 'Not affil
        {'text': 'Narration: Kokoro af_heart (Apache-2.0)', 'scene': 'end'}]
 
 
-def make_job(base, name, scenes, claims, schema=2, onscreen=None, js='export const a = () => ({});\n'):
+def make_job(base, name, scenes, claims, schema=2, onscreen=None, js='export const a = () => ({});\n', settings={}):
     J = os.path.join(base, name)
     os.makedirs(os.path.join(J, 'paper')); os.makedirs(os.path.join(J, 'build'))
     w = lambda f, s: open(os.path.join(J, f), 'w', encoding='utf-8').write(s)
@@ -25,6 +25,7 @@ def make_job(base, name, scenes, claims, schema=2, onscreen=None, js='export con
     w('script.json', json.dumps({'lang': 'en', 'scenes': scenes}))
     doc = {'claims': claims, 'allow_numbers': {'4.0': 'license version', '2.0': 'license version'}}
     if schema: doc['schema'] = schema
+    if settings is not None: doc['settings'] = settings
     w('claims.json', json.dumps(doc)); w('scenes.js', js); w('BRIEF.md', '# BRIEF: j\n\n## 0. License\n- Paper license: CC BY 4.0\n')
     if onscreen is not None:
         w('build/onscreen.json', json.dumps({'items': onscreen})); w('build/preview_01.jpg', 'x'); w('build/timing.json', '[]')
@@ -168,6 +169,23 @@ class Conditions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:      # step 5, before any scene is written: the starter title card is not judged yet
             make_job(d, 'j', SCENES, [CLAIM], js="export const title = () => titleCard({ title: 'Paper title', art: (ctx, box, t, a) => {} });\n")
             _, out = check(d, 'j'); self.assertNotIn('title card', out)
+
+    def test_settings(self):
+        """A result on a benchmark carries that benchmark's settings (claims.json "settings"); a job that reports numbers
+        lists them at all; each setting quotes the paper."""
+        st = {'ImageNet': {'quote': 'reaches 60.9 accuracy on the ImageNet validation set with the base model', 'conditions': ['base model']}}
+        bare = {**CLAIM, 'conditions': ['ImageNet validation']}
+        for settings, claim, warn in ((None, CLAIM, 'claims.json has no "settings"'),
+                                      (st, bare, 'is about ImageNet, but its "conditions" leave out the ImageNet setting "base model"'),
+                                      (st, CLAIM, None),
+                                      (st, {**bare, 'setting_exceptions': {'base model': 'measured on the large model'}}, None),
+                                      (st, {**bare, 'benchmark': []}, None),
+                                      ({'ImageNet': {'quote': 'the large model reaches 99 on ImageNet', 'conditions': []}}, CLAIM, 'is not in paper.txt word for word')):
+            with tempfile.TemporaryDirectory() as d:
+                make_job(d, 'j', SCENES, [claim], onscreen=END, settings=settings)
+                _, out = check(d, 'j')
+                if warn: self.assertIn(warn, out); self.assertIn('WARN 1', out)
+                else: self.assertIn('FAIL 0  WARN 0', out)
 
     def test_pops(self):
         """Something that appears out of empty background in one frame is a WARN; a highlight that switches, a small mark,

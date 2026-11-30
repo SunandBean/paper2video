@@ -98,6 +98,9 @@ export const rig = () => {               // custom 3D scene
   with a threshold (`pick > .5 ? green : purple`) read as glitches; give each its own short fade (`seg(g, .8, 1)` as alpha,
   `lerp` between the colours). `p2v preview` records every frame where something appears out of empty background
   (onscreen.json `pops`) and `p2v check` lists them. A highlight that switches on something already drawn is not listed.
+- An example object moves like itself or stays still. A brick game whose ball rode on the paddle, swaying with it
+  (`sin(t)` for both) and never touching a brick, and a maze dot that slid through walls and jumped back, were called
+  "weird" by the viewer. One real step of the thing (ball up, brick gone; dot along a corridor) or a still icon.
 - Unexplained marks read as stray lines: a viewer asked what the diagonal strokes on a "huge" bar were (a broken-axis mark).
   Label every arrow, slash or icon, or leave it out; in an illustration, scale the bars so they fit instead of breaking one.
 

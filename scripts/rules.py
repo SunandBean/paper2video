@@ -131,6 +131,63 @@ def condition_gaps(J, C, script):
     return missing, (absent if on is not None else None), unlisted
 
 
+# ---------- settings per benchmark ----------
+# claims.json "settings": {"Atari": {"aka": ["Atari 200M"], "quote": "We use the sticky action simulator setting",
+#                                    "conditions": ["sticky actions", "200M model"]}, ...}
+# What the paper fixes for every result on a benchmark (model size, environment variant, difficulty, step budget). Written
+# once while reading the paper's setup section, so a claim about that benchmark cannot leave them out: the reviewers
+# found exactly these missing ("the 12M model", "sticky actions", "hard difficulty") after the checks had passed.
+SETTING_FIELDS = ('text', 'quote', 'table', 'row', 'benchmark')
+
+def settings_of(C):
+    s = (C or {}).get('settings')
+    return s if isinstance(s, dict) else None
+
+def benchmarks_of(c, settings):
+    """The settings keys a claim reports a result on: its `benchmark` field ("Atari", a list, or [] for none), else the one
+    or two keys (or "aka" names) its text, quote, table or row names. A claim naming three or more is an overview."""
+    if 'benchmark' in c:
+        named = c.get('benchmark'); named = [named] if isinstance(named, str) else (named or [])
+        return [b for b in named if b in settings]
+    hay = ' '.join(norm(str(c.get(f) or '')) for f in SETTING_FIELDS)
+    out = []
+    for key, v in settings.items():
+        names = [key] + ([a for a in (v.get('aka') or []) if isinstance(a, str)] if isinstance(v, dict) else [])
+        if any(re.search(r'(?<![a-z0-9])' + re.escape(norm(n)) + r'(?![a-z0-9])', hay) for n in names if n.strip()): out.append(key)
+    return out if len(out) <= 2 else []
+
+def setting_gaps(J, C, script):
+    """(none, unquoted, left_out): whether the video reports numbers with no "settings" at all; settings whose quote is not
+    in paper.txt; and (claim id, benchmark, condition) for every setting a claim about that benchmark does not list."""
+    by_key = {k for k, _, _, _ in sentences(script)}
+    settings = settings_of(C)
+    if settings is None: return bool(number_sentences(C, script)), [], []
+    try: paper = norm(open(os.path.join(J, 'paper', 'paper.txt'), encoding='utf-8').read())
+    except OSError: paper = ''
+    unquoted = []
+    for key, v in settings.items():
+        qs = (v or {}).get('quote') if isinstance(v, dict) else None
+        qs = [qs] if isinstance(qs, str) else (qs or [])
+        if not qs or not isinstance(v.get('conditions'), list): unquoted.append((key, 'needs "quote" (the paper\'s words that fix it) and "conditions" (a list)')); continue
+        for q in qs:
+            if paper and norm(q) not in paper: unquoted.append((key, f'quote "{q[:80]}" is not in paper.txt word for word'))
+    # a result: a claim whose sentence says one of its numbers, or one that names its benchmark itself; not the setting's own quote
+    said = number_sentences(C, script)
+    own = {norm(q) for v in settings.values() if isinstance(v, dict) for q in ([v.get('quote')] if isinstance(v.get('quote'), str) else (v.get('quote') or []))}
+    left_out = []
+    for c in C.get('claims', []):
+        if c.get('kind') == 'opinion' or not any(u in by_key for u in c.get('used_in', [])): continue
+        if c.get('id') not in said and 'benchmark' not in c: continue
+        if isinstance(c.get('quote'), str) and norm(c['quote']) in own: continue
+        mine = ' | '.join(conditions_of(c) or [])
+        for b in benchmarks_of(c, settings):
+            conds = settings[b].get('conditions') if isinstance(settings[b], dict) else None
+            other = c.get('setting_exceptions') if isinstance(c.get('setting_exceptions'), dict) else {}   # {"200M model": "this one is the 12M model"}
+            for cond in conds if isinstance(conds, list) else []:
+                if str(cond) not in other and not condition_present(cond, mine): left_out.append((c.get('id'), b, str(cond)))
+    return False, unquoted, left_out
+
+
 # ---------- end card ----------
 VOICES = ('kokoro', 'supertonic')
 
@@ -620,6 +677,19 @@ def warn_rows(J, C, script):
                                            'description the paper attaches nothing to'))
     for u, cid, cond in absent or []:
         rows.append(('WARN', u, f'condition "{cond}" of {cid} is neither in this sentence nor on screen in its scene: say it, draw it, or correct the condition'))
+    none, unquoted, left_out = setting_gaps(J, C, script)
+    if none:
+        rows.append(('WARN', 'settings', 'claims.json has no "settings". For every benchmark or environment whose results the video reports, read the paper\'s '
+                                         'setup (Methods, Experiments, the appendix on benchmarks) and list what it fixes for all results there: model size, '
+                                         'environment variant (sticky actions, difficulty, level set), step budget, data. '
+                                         '"settings": {"Atari": {"quote": "<the paper\'s words>", "conditions": ["sticky actions", "200M model"]}}; '
+                                         '{} when the paper runs one setup and the claims already say it'))
+    for key, what in unquoted:
+        rows.append(('WARN', 'settings', f'"{key}" {what}'))
+    for cid, b, cond in left_out:
+        rows.append(('WARN', cid, f'is about {b}, but its "conditions" leave out the {b} setting "{cond}" (claims.json "settings"): add it, so the '
+                                  'sentence or the screen says it. A result measured otherwise (another model size) lists its own condition and '
+                                  f'"setting_exceptions": {{"{cond}": "why"}}'))
     for g in end_card_gaps(J, script) or []:
         rows.append(('WARN', 'end card', f'the last scene does not show {g}'))
     scenes_done = os.path.exists(os.path.join(J, 'build', 'onscreen.json'))   # the title card is judged once scenes are written (step 8), not on the starter

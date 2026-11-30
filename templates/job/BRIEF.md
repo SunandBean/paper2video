@@ -11,6 +11,12 @@
 
 Title card picture (the key visual): what it shows of the core idea, and which scene's drawing it reuses.
 
+### Settings per benchmark (→ claims.json "settings")
+For every benchmark or environment whose results the video reports: what the paper fixes for all results there (model size,
+environment variant such as sticky actions or difficulty, step budget, data), from its setup section and appendix.
+| benchmark | settings | the paper's words (section) |
+|---|---|---|
+
 ## 2. Audience + angle
 Who is this for, what do they already know, what is the "so what" (industry relevance).
 

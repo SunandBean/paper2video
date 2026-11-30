@@ -47,6 +47,18 @@ listed in one WARN. For every sentence in the claim's `used_in`, each condition 
 drawn on screen in the same scene (known after `p2v preview`); otherwise WARN. The check only finds a missing condition the writer wrote
 down: whether the list is complete is the verifier's question in layer 2.
 
+Settings per benchmark (`"settings"` in claims.json). What the paper fixes for every result on a benchmark sits in its
+setup section, far from the results: model size ("Dreamer uses the 200M model size by default", 12M on the control
+suites), environment variant (sticky actions, hard difficulty, unlimited levels, a block-breaking helper), step budget.
+The writer lists it once, with the paper's words:
+`"settings": {"Atari": {"quote": "We use the sticky action simulator setting", "conditions": ["sticky actions", "200M"]}}`
+(`"aka"` adds other names the claims use). Every claim whose sentence says one of its numbers, and that names one or two
+of these benchmarks in its text, quote, table or row (or in a `benchmark` field: a name, a list, or `[]` for none), must
+list each of the benchmark's conditions; a result measured otherwise says so in its own conditions and
+`"setting_exceptions": {"200M": "this one is the 12M model"}`. A job that reports numbers and has no `settings` is a
+WARN (`{}` when the paper runs one setup the claims already state), and so is a setting whose quote is not in paper.txt.
+The second reviewers kept finding these missing after every check had passed.
+
 End card (same schema): the strings of the last scene include the paper license, "not affiliated" (English jobs) and
 the narration voice; otherwise WARN.
 
