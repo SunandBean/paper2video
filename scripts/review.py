@@ -231,6 +231,8 @@ def verify_brief(job, J, C, script, rule_rows, d, st, layer1, tool=False):
             '  (what the method does, not a generic picture), with no explanation yet (no chart, numbers or list).',
             '- The row `screen` covers names as well as layout: the title card and every label call the method, its parts and the baselines what',
             '  the paper calls them (the name the abstract introduces, not its family or an older version: "DreamerV3", not "Dreamer").',
+            '- The row `screen` also covers marks: every arrow, slash, break in a bar, tick or icon on the sheets is explained by a label or the',
+            '  sentence. A mark a first-time viewer cannot read (two diagonal strokes across a bar, an unlabelled arrow) is a NO.',
             '- Recompute every `derived` claim. Check that every `opinion` is marked as the video\'s view on screen.',
             '- The row `viewer`: go through the script as someone who knows basic ML but not this subfield, and who hears every sentence once',
             '  without pausing. Note (a) every term used before anyone says what it is, (b) every sentence that carries more than a listener can',
@@ -397,7 +399,8 @@ Check, in this order:
 4. Licensing: paper figures only if meta.json allows reuse; the end card shows the license, "not affiliated with the
    authors" and the narration voice credit.
 5. On-screen text: typos, cut-off strings, wrong terms, and names: the title card and every label call the method, its
-   parts and the baselines what the paper calls them (the abstract's name for the method, not its family or an older version).{public_item}
+   parts and the baselines what the paper calls them (the abstract's name for the method, not its family or an older version);
+   and marks: an arrow, slash, break in a bar or icon that no label or sentence explains reads as a stray line.{public_item}
 Do not report style preferences. Do not rewrite the script.
 
 {types}

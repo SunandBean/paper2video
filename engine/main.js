@@ -310,6 +310,51 @@ window.sheet = (Ts, cols = 2, w = 960, { safe = false } = {}) => {
 };
 // Render every `step`-th frame without encoding and return the on-screen strings (fast text audit).
 window.scanText = (step = 3) => { SEEN.clear(); for (let f = 0; f < window.NFRAMES; f += step) { renderAt(f / FPS); if (PORTRAIT && f % (step * 5) === 0) measureFill(f / FPS); } return window.onscreenText(); };
+// Pops: a part of the picture that is still, changes completely from one frame to the next, and is still again, with
+// nothing changing right next to it before or after (a bar growing or a line being drawn changes its neighbours: that
+// is motion, not a pop). Read at quarter size, captions, the label chip and the progress bar left out.
+window.scanPops = (opt = {}) => {
+  const k = 4, w = W / k, h = H / k, n = w * h, JUMP = opt.jump || 60, STILL = opt.still || 12, MIN = opt.min || 24;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true });
+  const top = PORTRAIT ? 0 : Math.round(130 / k), bottom = Math.round((PORTRAIT ? SAFE.y + SAFE.h - CAPTION_BAND : 870) / k);
+  const lum = () => { g.drawImage(out, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, L = new Uint8Array(n); for (let i = 0, j = 0; j < n; i += 4, j++) L[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; return L; };
+  const buf = [], found = [], mask = new Uint8Array(n);
+  const was = REC; REC = false;
+  for (let f = 0; f < window.NFRAMES; f++) {
+    const T = f / FPS; renderAt(T);
+    buf.push({ id: CUR, t: CURT, L: lum() }); if (buf.length > 7) buf.shift();
+    if (buf.length < 7) continue;
+    const [b0, b1, b2, b3, b4, b5, b6] = buf, sc = TIMING.find(s => s.id === b3.id);
+    if (buf.some(b => b.id !== b3.id) || b0.t < .6 || b6.t > sc.dur - .4) continue;
+    let cnt = 0, x0 = w, y0 = h, x1 = 0, y1 = 0, fromBg = 0, toBg = 0; mask.fill(0);
+    // the background: the most common brightness of the frame before
+    const hist = new Uint32Array(64); for (let p = top * w; p < bottom * w; p += 3) hist[b2.L[p] >> 2]++;
+    const bg = (hist.indexOf(Math.max(...hist)) << 2) + 2;
+    for (let y = top; y < bottom; y++) for (let x = 0, p = y * w; x < w; x++, p++) {
+      const v = b3.L[p], u = b2.L[p];
+      if (Math.abs(v - u) < JUMP) continue;
+      if (Math.abs(u - b0.L[p]) >= STILL || Math.abs(u - b1.L[p]) >= STILL || Math.abs(v - b4.L[p]) >= STILL || Math.abs(v - b6.L[p]) >= STILL) continue;
+      mask[p] = 1; cnt++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (Math.abs(u - bg) < 10) fromBg++; if (Math.abs(v - bg) < 10) toBg++;
+    }
+    if (cnt < MIN) continue;
+    // the ring of pixels around what jumped: if it moves too (before or after), the jump is the edge of something moving
+    let ring = 0, moved = 0;
+    for (let y = Math.max(top, y0 - 2); y <= Math.min(bottom - 1, y1 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(w - 1, x1 + 2); x++) {
+      const p = y * w + x; if (mask[p]) continue;
+      let near = false; for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) { const q = p + dy * w + dx; if (q >= 0 && q < n && mask[q]) { near = true; break; } }
+      if (!near) continue; ring++;
+      if (Math.abs(b6.L[p] - b3.L[p]) >= JUMP || Math.abs(b2.L[p] - b0.L[p]) >= JUMP) moved++;
+    }
+    if (moved > ring * (opt.cont || .15)) continue;
+    const last = found[found.length - 1], at = Math.round((b3.t) * 100) / 100, box = [x0 * k, y0 * k, (x1 - x0 + 1) * k, (y1 - y0 + 1) * k];
+    const r2 = v => Math.round(100 * v) / 100;
+    if (last && last.scene === b3.id && at - last.t < .3) { last.px += cnt * k * k; continue; }
+    // from_bg: share that was empty background before (something appears), to_bg: share that is background after (it vanishes)
+    found.push({ scene: b3.id, t: at, px: cnt * k * k, box, moved: ring ? r2(moved / ring) : 0, from_bg: r2(fromBg / cnt), to_bg: r2(toBg / cnt) });
+  }
+  REC = was; return found;
+};
 const postText = (mode, items) => VARIANT !== 'shorts' ? Promise.resolve() : fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items, ...(window.textAudit() || {}) }) });
 window.READY = true;
 

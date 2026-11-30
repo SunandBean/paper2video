@@ -219,6 +219,23 @@ def title_art_gaps(J):
             elif re.search(r'\bart\s*:\s*(?:null|undefined|\([^)]*\)\s*=>\s*\{\s*\})', args): gaps.append((f, 'has an `art` that draws nothing'))
     return gaps
 
+POP_PX = 600       # at least this many pixels (of 1920 x 1080) appear at once: a small mark that pops is not seen as one
+POP_FROM_BG = .6   # this share of them was empty background the frame before: something appeared, not a highlight switched
+
+def pop_gaps(J, C):
+    """[(scene, [t, ...])]: things that appear out of empty background from one frame to the next, mid-scene, with no
+    fade or growth (build/onscreen.json "pops", written by `p2v preview`). A highlight that switches (a border turning
+    green, a dim row lighting up) is not listed: the thing was there before. None before the first preview."""
+    try: on = json.load(open(os.path.join(J, 'build', 'onscreen.json'), encoding='utf-8'))
+    except (OSError, ValueError): return None
+    if not isinstance(on, dict) or 'pops' not in on: return None
+    allow = (C or {}).get('allow_pop') or {}
+    by = {}
+    for p in on['pops']:
+        if p.get('px', 0) >= POP_PX and p.get('from_bg', 0) >= POP_FROM_BG and p.get('scene') not in allow:
+            by.setdefault(p['scene'], []).append(p['t'])
+    return sorted(by.items(), key=lambda kv: kv[1][0])
+
 def title_gaps(J, script):
     """[(title, name, the abstract's words)]: a title card that is neither a part of the paper's title nor contains the
     name the abstract gives the method. A shorter name is the family of methods or another paper ("Dreamer" is V1 to V3)."""
@@ -612,6 +629,11 @@ def warn_rows(J, C, script):
     for f, what in (title_art_gaps(J) if scenes_done else []):
         rows.append(('WARN', 'title card', f'the titleCard in {f} {what}: pass art: (ctx, box, t, a) => ... and draw the paper\'s key visual, one picture of '
                                            'its core idea (the method scene\'s drawing, when there is one). references/scene-authoring.md'))
+    for sid, ts in pop_gaps(J, C) or []:
+        rows.append(('WARN', f'on screen ({sid})', f'{len(ts)} thing(s) pop up from one frame to the next, at {", ".join(f"{t:g} s" for t in ts[:6])}{" …" if len(ts) > 6 else ""} '
+                                                  'into the scene: nothing there, then all of it. Bring each in: fade it (alpha over 0.2-0.4 s), grow it, '
+                                                  'or draw it along its path; a shape that is drawn only once its line arrives (`if (g >= 1)`) fades in instead. '
+                                                  'A cut that is the point (a counter ticking): claims.json "allow_pop": {"' + sid + '": "why"}'))
     return rows
 
 

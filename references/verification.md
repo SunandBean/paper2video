@@ -115,6 +115,10 @@ Verdict per claim: `ok` / `missing-qualifier` / `misleading` / `wrong`.
   the baselines what the paper calls them (the abstract's name for the method, not the name of its family or an older
   version). A wrong name is `wrong` even when no number is involved.
 - Approximations and opinions carry the `on_screen_label` shown in claims.json.
+- Every mark is explained: an arrow, slash, break in a bar, tick or icon has a label or a sentence that says what it means.
+  Two diagonal strokes across a bar with nothing saying "cut off" read as a stray line.
+- Motion is not on the sheets. What appears out of empty background in a single frame is found by `p2v preview`
+  (onscreen.json `pops`) and listed by `p2v check` before anyone reads the job.
 - Text does not overflow panels, collide, or sit under subtitles; nothing important is off-frame.
 - Every mechanism scene has a location cue first.
 

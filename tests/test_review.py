@@ -169,6 +169,25 @@ class Conditions(unittest.TestCase):
             make_job(d, 'j', SCENES, [CLAIM], js="export const title = () => titleCard({ title: 'Paper title', art: (ctx, box, t, a) => {} });\n")
             _, out = check(d, 'j'); self.assertNotIn('title card', out)
 
+    def test_pops(self):
+        """Something that appears out of empty background in one frame is a WARN; a highlight that switches, a small mark,
+        a scene in "allow_pop", or a preview from before pops were looked for is not."""
+        pops = [{'scene': 'a', 't': 1.5, 'px': 1400, 'from_bg': .9, 'to_bg': 0},     # rings popping in
+                {'scene': 'a', 't': 3.0, 'px': 1200, 'from_bg': .8, 'to_bg': 0},
+                {'scene': 'a', 't': 4.5, 'px': 4000, 'from_bg': 0, 'to_bg': 0},      # a branch turning green
+                {'scene': 'a', 't': 6.0, 'px': 300, 'from_bg': 1, 'to_bg': 0}]       # a dot
+        for extra, allow, warn in (({'pops': pops}, None, '2 thing(s) pop up from one frame to the next, at 1.5 s, 3 s'),
+                                   ({'pops': pops}, {'a': 'a counter ticking'}, None), ({'pops': pops[2:]}, None, None), ({}, None, None)):
+            with tempfile.TemporaryDirectory() as d:
+                J = make_job(d, 'j', SCENES, [CLAIM], onscreen=END)
+                json.dump({'items': END, **extra}, open(os.path.join(J, 'build', 'onscreen.json'), 'w'))
+                if allow:
+                    c = json.load(open(os.path.join(J, 'claims.json'))); c['allow_pop'] = allow; json.dump(c, open(os.path.join(J, 'claims.json'), 'w'))
+                    os.utime(os.path.join(J, 'build', 'onscreen.json'))
+                _, out = check(d, 'j')
+                if warn: self.assertIn(warn, out); self.assertIn('WARN 1', out)
+                else: self.assertIn('FAIL 0  WARN 0', out)
+
 
 class Explanation(unittest.TestCase):
     """Load, terms, labels and charts: what a first-time viewer stumbles over (error types 11 to 13)."""

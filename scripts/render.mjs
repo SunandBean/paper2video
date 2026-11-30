@@ -148,8 +148,10 @@ if (preview) try {
   // On-screen text audit for check_claims.py (every 3rd frame, no encoding).
   const items = await page.evaluate(() => window.scanText(3));
   const audit = mergeAudit([await page.evaluate(() => window.textAudit())]);
-  fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items, ...audit }, null, 1));
-  console.log(`wrote ${path.join(B, 'onscreen.json')} (${items.length} strings)`);
+  // Pops (a part of the picture that appears or changes in a single frame): every frame, at quarter size.
+  const pops = await page.evaluate(() => window.scanPops());
+  fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items, ...audit, pops }, null, 1));
+  console.log(`wrote ${path.join(B, 'onscreen.json')} (${items.length} strings, ${pops.length} pop(s))`);
   await browser.close(); srv.close(); process.exit(0);
 } catch (e) { bail('preview failed: ' + String(e.message || e).split('\n')[0]); }   // e.g. a template refusing its input
 
@@ -203,7 +205,9 @@ for (const p of pages) for (const it of await p.evaluate(() => window.onscreenTe
 }
 const items = [...seen].map(([text, v]) => ({ text, scene: v.scene, t: v.t, px: v.px })).sort((x, y) => order[x.scene] - order[y.scene]);
 const audit = mergeAudit(await Promise.all(pages.map(p => p.evaluate(() => window.textAudit()))));
-if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit }, null, 1));   // a variant differs only in its end card: the first render's audit stands
+// the pops come from the last preview (render does not look for them); `p2v check` already says when that preview is older than the files
+let pops; try { const o = JSON.parse(fs.readFileSync(path.join(B, 'onscreen.json'), 'utf8')); if (o.mode === 'scan' && Array.isArray(o.pops)) pops = o.pops; } catch {}
+if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit, ...(pops ? { pops } : {}) }, null, 1));   // a variant differs only in its end card: the first render's audit stands
 await browser.close();
 const t1 = Date.now();
 let r;

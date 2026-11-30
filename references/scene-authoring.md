@@ -94,6 +94,12 @@ export const rig = () => {               // custom 3D scene
 - Long English labels overflow cards: keep chip text under ~45 characters, use `maxW`.
 - Viewers need a location cue before a mechanism (where on the car / which part of the pipeline).
 - Keep the subtitle band (bottom ~170 px) clear of content.
+- Nothing pops in mid-scene. Nodes that appear when their line arrives (`if (g >= 1) ring(...)`) and branches that switch colour
+  with a threshold (`pick > .5 ? green : purple`) read as glitches; give each its own short fade (`seg(g, .8, 1)` as alpha,
+  `lerp` between the colours). `p2v preview` records every frame where something appears out of empty background
+  (onscreen.json `pops`) and `p2v check` lists them. A highlight that switches on something already drawn is not listed.
+- Unexplained marks read as stray lines: a viewer asked what the diagonal strokes on a "huge" bar were (a broken-axis mark).
+  Label every arrow, slash or icon, or leave it out; in an illustration, scale the bars so they fit instead of breaking one.
 
 ## Portrait scenes (shorts)
 A short (`jobs/<id>/shorts/<slug>/`) has `"format": { "w": 1080, "h": 1920, "fps": 30 }` in its script.json, and `W`, `H`
