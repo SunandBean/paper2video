@@ -21,7 +21,7 @@ Checks jobs/<job>/claims.json against paper/paper.txt and the script/scenes:
                  (scripts/rules.py, references/error-types.md); they never count as FAIL or WARN
 Writes build/VERIFY_auto.md. Exit code 1 if anything FAILs. WARNs go to the verifier for judgment.
 """
-import json, os, re, sys, unicodedata
+import bisect, difflib, json, os, re, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from p2v_paths import JOBS  # noqa: E402
@@ -119,6 +119,81 @@ def string_literals(js):
         if re.match(r'^\s*(#|rgba?\(|hsla?\(|/|\.|[\d.]+\s*(px|em|%)?\s*$)', s) or 'px ' in s or 'http' in s: continue
         yield s
 
+MIN_QUOTE = 8   # characters after normalising: shorter than this, a match proves nothing
+
+class Passages:
+    """The paper's words with their line numbers, to name the passage closest to a quote that is not in the paper.
+    A word broken at a line end ("experi-\\nmentation") is one word, as norm() reads it."""
+    def __init__(self, raw):
+        raw = unicodedata.normalize('NFKC', raw).replace('−', '-').replace('–', '-').replace('—', '-').replace('­', '')
+        nl = [m.start() for m in re.finditer('\n', raw)]
+        self.words, self.keys, self.line, self.at = [], [], [], {}
+        toks = list(re.finditer(r'\S+', raw))
+        i = 0
+        while i < len(toks):
+            m, w = toks[i], toks[i].group()
+            while w.endswith('-') and i + 1 < len(toks) and '\n' in raw[toks[i].end():toks[i + 1].start()]:
+                i += 1; w = w[:-1] + toks[i].group()
+            k = key(w)
+            if k:
+                self.at.setdefault(k, []).append(len(self.keys))
+                self.words.append(w); self.keys.append(k); self.line.append(1 + bisect.bisect_left(nl, m.start()))
+            i += 1
+
+    def closest(self, text):
+        """(line, share alike 0-1, the paper's words, where they first differ in words) or None."""
+        mine_words = [w for w in text.split() if key(w)]; q = [key(w) for w in mine_words]
+        if not q: return None
+        votes = {}
+        for i, w in enumerate(q):
+            hits = self.at.get(w, [])
+            if len(hits) > 150: continue       # "the", "of": no help in finding the place
+            for p in hits: votes[p - i] = votes.get(p - i, 0) + 1 / (1 + len(hits) ** .5)
+        if not votes: return None
+        best = None
+        for s0 in sorted(votes, key=votes.get, reverse=True)[:5]:
+            for s in range(max(0, s0 - 3), s0 + 4):
+                for n in range(max(1, len(q) - 3), len(q) + 4):
+                    win = self.keys[s:s + n]
+                    if not win: continue
+                    r = difflib.SequenceMatcher(None, ' '.join(q), ' '.join(win), autojunk=False).ratio()
+                    if not best or r > best[0]: best = (r, s, n)
+        r, s, n = best
+        diff = None
+        for op, a0, a1, b0, b1 in difflib.SequenceMatcher(None, q, self.keys[s:s + n], autojunk=False).get_opcodes():
+            if op != 'equal':
+                mine, theirs = ' '.join(mine_words[a0:a1][:3]),' '.join(self.words[s + b0:s + b1][:3])
+                diff = (f'"{mine}" is not in the paper\'s words' if op == 'delete' else f'the paper has "{theirs}" there, which the quote leaves out' if op == 'insert'
+                        else f'"{mine}" where the paper has "{theirs}"'); break
+        return self.line[s], r, ' '.join(self.words[s:s + n]), diff
+
+def key(w): return re.sub(r'[^\w]', '', w.lower())
+
+def quote_row(c, paper, passages):
+    """(status, detail) for a kind=quote claim: found, or what is wrong and what to put there instead."""
+    raw = c.get('quote', '')
+    if not isinstance(raw, str) or not raw.strip():
+        said = c.get('text') if isinstance(c.get('text'), str) else ''
+        where = ''
+        if said and len(norm(said)) >= MIN_QUOTE and norm(said) in paper:
+            where = ' Its "text" is in paper.txt word for word: copy it into "quote" (and let "text" say what the video says).'
+        elif said:
+            near = passages.closest(said)
+            if near and near[1] >= .5: where = f' The paper passage closest to its "text" is at paper.txt line {near[0]}: "{near[2][:160]}". Copy the words that back the claim from there.'
+        return 'FAIL', ('kind "quote" has no "quote": put the paper\'s own words there, copied from paper.txt ("text" is what the video says, in its own words).' + where)
+    q = norm(raw)
+    if len(q) < MIN_QUOTE:
+        return 'FAIL', f'quote "{raw}" is {len(q)} characters: too short to prove anything. Copy at least {MIN_QUOTE} characters from paper.txt, a phrase or the sentence that says it'
+    if q in paper: return 'PASS', 'quote found'
+    near = passages.closest(raw)
+    if not near or near[1] < .5:
+        return 'FAIL', (f'quote NOT found: "{raw[:90]}". Nothing in paper.txt is close: a quote is the paper\'s own words, not a paraphrase. '
+                        'Search paper.txt for the sentence that says it and copy it (math glyphs often differ: quote the prose around them)')
+    line, r, words, diff = near
+    d = f' First difference: {diff}.' if diff else ''
+    return 'FAIL', (f'quote NOT found: "{raw[:90]}". Closest is paper.txt line {line} ({r:.0%} alike): "{words[:200]}".{d} '
+                    'Copy the paper\'s words exactly (a shorter piece of them is fine)')
+
 def claim_numbers(c):
     """Every number a claim vouches for (values, and the numbers in its quote, text, row, derivation and table)."""
     ns = set()
@@ -140,25 +215,32 @@ def check(J, paper_raw, C, script):
         elif c['id'] in seen_ids: rows.append(('FAIL', c['id'], 'duplicate claim id'))
         seen_ids.add(c['id'])
     ids = {c['id'] for c in claims}
+    passages = None
     for c in claims:
         k, cid = c.get('kind'), c.get('id')
         bad_refs = [u for u in c.get('used_in', []) if u not in sent_keys]
-        if bad_refs: rows.append(('WARN', cid, f'used_in refers to unknown sentence(s) {bad_refs}'))
+        if bad_refs:
+            scenes = {s['id']: len(s['s']) for s in script['scenes']}
+            hint = '; '.join(f'{u}: scene "{u.rsplit(".", 1)[0]}" has sentences 0-{scenes[u.rsplit(".", 1)[0]] - 1}' if u.rsplit('.', 1)[0] in scenes
+                             else f'{u}: no scene "{u.rsplit(".", 1)[0]}"' for u in bad_refs[:3])
+            rows.append(('WARN', cid, f'used_in refers to unknown sentence(s) {bad_refs} ({hint}). A key is <scene id>.<sentence index from 0> of script.json: point it at the sentence that says this'))
         if k == 'quote':
-            q = norm(c.get('quote', ''))
-            if len(q) < 8: rows.append(('FAIL', cid, 'quote missing or too short to verify')); continue
-            ok = q in paper
-            rows.append(('PASS' if ok else 'FAIL', cid, 'quote found' if ok else f'quote NOT found: "{c.get("quote", "")[:90]}"'))
+            passages = passages or Passages(paper_raw)
+            st, detail = quote_row(c, paper, passages)
+            rows.append((st, cid, detail))
         elif k == 'table':
             cap = norm(c.get('table', ''))
             # "Table 2:" (most styles), "Table 2." (CVPR), a glyph separator ("Table 2 ⋃︀ ...", some LaTeX classes)
             # or "Table 2 Results ..." at a line start (no separator)
             is_cap = lambda l: re.match(re.escape(cap) + CAPSEP, l) or re.match(re.escape(cap) + r' [a-z]', l)
-            if not re.search(re.escape(cap) + CAPSEP, paper) and not any(is_cap(l) for l in lines):
-                rows.append(('FAIL', cid, f'caption "{c.get("table")}" not found')); continue
+            if not cap or not re.search(re.escape(cap) + CAPSEP, paper) and not any(is_cap(l) for l in lines):
+                have = sorted({m.group(1) for l in lines for m in [re.match(r'(table [0-9ivxlc]+(?:\.[0-9]+)*)(?:' + CAPSEP + r'| [a-z])', l)] if m},
+                              key=lambda t: (len(t), t))
+                rows.append(('FAIL', cid, f'caption "{c.get("table", "")}" not found. "table" is the caption\'s label as paper.txt writes it'
+                                          + (f'; paper.txt has: {", ".join(have[:12])}' if have else '; paper.txt has no "Table N" caption: use kind "quote" with the sentence that gives the number'))); continue
             row, vals = norm(c.get('row', '')), [norm(str(v)) for v in c.get('values', [])]
-            if not row or not vals or not cap:
-                rows.append(('FAIL', cid, 'table claim needs table, row and values')); continue
+            if not row or not vals:
+                rows.append(('FAIL', cid, f'table claim needs "table", "row" and "values" (missing: {", ".join(f for f, v in (("row", row), ("values", vals)) if not v)})')); continue
             # search only the cited table: between the previous and the next table caption around it
             # (captions sit above or below their table depending on the template)
             # every caption line (Arabic or Roman numbering, any repeat such as a list of tables) is a boundary;
@@ -172,17 +254,33 @@ def check(J, paper_raw, C, script):
                 scopes.append(lines[lo:hi])
             scope = [l for sc in scopes for l in sc] if scopes else lines
             # a value must stand alone: "60" must not match inside "60.9" or "160"
-            hit = [l for l in scope if row in l and all(re.search(r'(?<![\d.])' + re.escape(v) + r'(?![\d]|\.\d)', l) for v in vals)]
-            rows.append(('PASS' if hit else 'FAIL', cid, f'{c.get("table")} row "{c.get("row")}" = {c.get("values")}' + ('' if hit else '  NOT matched on one line')))
+            has = lambda l, v: re.search(r'(?<![\d.])' + re.escape(v) + r'(?![\d]|\.\d)', l)
+            hit = [l for l in scope if row in l and all(has(l, v) for v in vals)]
+            detail = f'{c.get("table")} row "{c.get("row")}" = {c.get("values")}'
+            if not hit:
+                with_row = [l for l in scope if row in l]
+                if with_row:
+                    l = max(with_row, key=lambda l: sum(bool(has(l, v)) for v in vals))
+                    miss = [v for v in vals if not has(l, v)]
+                    detail += (f'  NOT matched on one line. The line with "{c.get("row")}" in {c.get("table")} reads: "{l[:160]}"; it lacks {miss}. '
+                               'Put in "values" only numbers of that line, as written there (a row split over two lines: quote it instead)')
+                else:
+                    detail += (f'  NOT matched: no line of {c.get("table")} has "{c.get("row")}". "row" is the row label as paper.txt writes it '
+                               '(often abbreviated); search the table in paper.txt and copy it')
+            rows.append(('PASS' if hit else 'FAIL', cid, detail))
         elif k == 'derived':
             miss = [f for f in ('from', 'derivation', 'on_screen_label') if not c.get(f)]
             unk = [f for f in c.get('from', []) if f not in ids]
             st = 'WARN' if (miss or unk) else 'REVIEW'
-            rows.append((st, cid, f'derived: {c.get("derivation", "")[:80]}' + (f'  missing {miss}' if miss else '') + (f'  unknown ids {unk}' if unk else '')))
+            rows.append((st, cid, f'derived: {c.get("derivation", "")[:80]}' + (f'  missing {miss}: "from" lists the claim ids it is computed from, "derivation" the arithmetic, '
+                                                                                 '"on_screen_label" the words the screen shows to mark it as computed (e.g. "our estimate")' if miss else '')
+                                                                             + (f'  unknown ids {unk}: "from" takes ids of claims in this file' if unk else '')))
         elif k == 'opinion':
-            rows.append(('REVIEW' if c.get('on_screen_label') else 'WARN', cid, 'opinion' + ('' if c.get('on_screen_label') else ': not labeled on screen')))
+            rows.append(('REVIEW' if c.get('on_screen_label') else 'WARN', cid, 'opinion' + ('' if c.get('on_screen_label') else
+                         ': no "on_screen_label". Add the words the screen shows to mark it as the video\'s view (e.g. "our view"), and draw them in the scene')))
         else:
-            rows.append(('FAIL', cid, f'unknown kind {k}'))
+            rows.append(('FAIL', cid, f'unknown kind {k!r}: kind is one of "quote" (the paper\'s words), "table" (a value of a table row), '
+                                      '"derived" (computed from other claims), "opinion" (the video\'s view)'))
     # coverage
     allowed = set()
     for k in C.get('allow_numbers', {}):
@@ -211,7 +309,9 @@ def check(J, paper_raw, C, script):
             for n in sorted(set(nums(sub)) | set(spoken)):
                 small = re.fullmatch(r'\d', n) or n == '10'   # small counts ("four views", "two stages") need no used_in link
                 if n in covered and n not in allowed and not small and n not in by_sent.get(key, set()):
-                    rows.append(('WARN', key, f'{n} is covered by a claim, but not by one whose used_in lists {key} (is it the same quantity?)'))
+                    owners = [c['id'] for c in claims if c['id'] not in failed and n in claim_numbers(c)]
+                    rows.append(('WARN', key, f'{n} is covered by a claim, but not by one whose used_in lists {key}. If it is the same quantity, add "{key}" to '
+                                              f'"used_in" of {", ".join(owners[:3]) or "that claim"}; if it is another one, add a claim for it'))
 
     onscreen = os.path.join(J, 'build', 'onscreen.json')
     if os.path.exists(onscreen):
@@ -230,7 +330,9 @@ def check(J, paper_raw, C, script):
     for n, where in shown:
         if n not in covered: unc.setdefault(n, []).append(where)
     for n, w in sorted(unc.items(), key=lambda x: x[0]):
-        rows.append(('WARN', f'num {n}', f'not covered by any claim; shown at {w[:3]}' + (' …' if len(w) > 3 else '')))
+        rows.append(('WARN', f'num {n}', f'not covered by any claim; shown at {w[:3]}' + (' …' if len(w) > 3 else '')
+                     + '. A number from the paper: a claim whose quote, row or values hold it. Not data (a year, a step label, an axis tick): '
+                       f'claims.json "allow_numbers": {{"{n}": "why"}}. A typo: correct it where it is shown'))
     return rows
 
 def report(job, J, rows, n_claims, strict=False, to_rule=None, quiet=False):
@@ -264,8 +366,10 @@ def main():
         import check_short
         sys.exit(check_short.check_ref(job, strict=strict))
     paper_raw = open(os.path.join(J, 'paper', 'paper.txt'), encoding='utf-8').read()
-    C = json.load(open(os.path.join(J, 'claims.json'), encoding='utf-8'))
-    script = json.load(open(os.path.join(J, 'script.json'), encoding='utf-8'))
+    def load(f):   # a file that does not parse: where, in one line, so the spot is fixed and the file is not rewritten
+        try: return json.load(open(os.path.join(J, f), encoding='utf-8'))
+        except ValueError as e: sys.exit(f'FAIL   {f} is not valid JSON: {e}. Fix that spot (often a trailing comma or a missing quote) and run p2v check again')
+    C = load('claims.json'); script = load('script.json')
     import rules   # the conditions and end-card rules of the current schema, and the sentences to rule on
     rows = check(J, paper_raw, C, script) + rules.warn_rows(J, C, script)
     sys.exit(report(job, J, rows, len(C.get('claims', [])), strict, to_rule=rules.rule_rows(J, C, script)))

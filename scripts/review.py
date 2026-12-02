@@ -27,7 +27,7 @@ from p2v_paths import JOBS, ROOT, VIDEOS, WORK  # noqa: E402
 import check_claims  # noqa: E402
 import rules  # noqa: E402
 
-MAX_VERIFY_ROUNDS, MAX_REVIEW_ROUNDS = 3, 2
+MAX_VERIFY_ROUNDS, MAX_REVIEW_ROUNDS = 3, 3   # review: the report, the check of the fixes, and one more when those fixes were themselves incomplete
 BAD_VERDICTS = ('missing-qualifier', 'misleading', 'wrong', 'unclear')
 FIXED_ROWS = ('flow', 'viewer', 'screen', 'licensing')
 P2V = os.path.join(ROOT, 'p2v')
@@ -71,13 +71,29 @@ CONFIG = os.path.join(WORK, 'p2v.config.json')
 ROLES = {'verifier': 'agent', 'reviewer': 'agent', 'writer': ''}
 KICK = ('You are the second reviewer of one explainer video. Follow PROMPT.md in the current folder exactly: read only the '
         'files in this folder, create or edit nothing. Your final answer is the report itself, ending with the review: line.')
+# Headless agy refuses any shell command it has no rule for and then returns nothing (a model that starts with `ls` ends there):
+# allow the commands that only read.
+AGY_READ = json.dumps({'permissions': {'allow': [f'command({c})' for c in 'ls cat head tail grep wc find sort uniq cut tr pwd echo file stat'.split()]}})
 # How each tool is run without a terminal, in the packet folder, reading only. {out} is a file the tool writes its last message to.
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+
+def claude_model(m):
+    """The claude CLI's --model and --effort flags for a model name that may end in an effort, as Antigravity's names do:
+    'claude-opus-5-5-high' -> ['--model', 'claude-opus-5-5', '--effort', 'high']; 'sonnet' -> ['--model', 'sonnet']."""
+    base, _, effort = (m or '').rpartition('-')
+    if base and effort in EFFORTS: return ['--model', base, '--effort', effort]
+    return ['--model', m] if m else []
+
 PRESETS = {
-    'claude': lambda m: ['claude', '-p', KICK, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--output-format', 'text'] + (['--model', m] if m else []) + ['--tools', 'Read,Glob,Grep'],
-    'codex':  lambda m: ['codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '-C', '{dir}', '-o', '{out}'] + (['-m', m] if m else []) + [KICK],
-    'gemini': lambda m: ['gemini', '-p', KICK, '-o', 'text', '--skip-trust'] + (['-m', m] if m else []),
-    'grok':   lambda m: ['grok', '--prompt-file', 'PROMPT.md', '--cwd', '{dir}', '--permission-mode', 'dontAsk', '--no-subagents', '--disable-web-search', '--output-format', 'plain'] + (['-m', m] if m else []),
+    'claude': lambda m, k: ['claude', '-p', k, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--output-format', 'text'] + claude_model(m) + ['--tools', 'Read,Glob,Grep'],
+    'codex':  lambda m, k: ['codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '-C', '{dir}', '-o', '{out}'] + (['-m', m] if m else []) + [k],
+    'gemini': lambda m, k: ['gemini', '-p', k, '-o', 'text', '--skip-trust'] + (['-m', m] if m else []),
+    'agy':    lambda m, k: ['agy', '--print', k, '--mode', 'plan', '--settings', AGY_READ, '--output-format', 'text'] + (['--model', m] if m else []),
+    'grok':   lambda m, k: ['grok', '--prompt-file', '{prompt}', '--cwd', '{dir}', '--permission-mode', 'dontAsk', '--no-subagents', '--disable-web-search', '--output-format', 'plain'] + (['-m', m] if m else []),
 }
+VERIFY_KICK = ('You are the verifier of one explainer video. You did not write it. Follow build/VERIFY_brief.md in the current folder exactly: read only the '
+               'files it lists, create or edit nothing. Your final answer is the report itself in the format the brief gives, in English, ending with the overall: line. '
+               'Do not add a verifier: or inputs: line; p2v adds them.')
 
 def parse_spec(s):
     """'agent' | 'agent:<model>' | 'off' | '<tool>' | '<tool>:<model>' | 'cmd:<command line with {dir} {prompt} {out}>'."""
@@ -102,19 +118,21 @@ def cmd_models(args):
         for a in args:
             role, eq, val = a.partition('=')
             if not eq or role not in ROLES: sys.exit(f'usage: p2v models [verifier=<spec>] [reviewer=<spec>] [writer=<model>]   (got "{a}")')
-            if role == 'verifier' and not (parse_spec(val) or {}).get('via') == 'agent': sys.exit('the verifier is a subagent of the session (it opens the preview sheets and runs p2v check): verifier=agent or verifier=agent:<model>')
+            if role == 'verifier' and (not parse_spec(val) or parse_spec(val)['via'] == 'off'): sys.exit(f'verifier "{val}" is not understood (agent, agent:<model>, {", ".join(PRESETS)}, <tool>:<model>, cmd:<command>); verification is never off')
+            if role == 'verifier' and parse_spec(val)['via'] == 'cli' and not shutil.which(parse_spec(val)['name']): sys.exit(f'"{parse_spec(val)["name"]}" is not on PATH')
             if role == 'reviewer' and not parse_spec(val): sys.exit(f'reviewer "{val}" is not understood (agent, agent:<model>, off, {", ".join(PRESETS)}, <tool>:<model>, cmd:<command>)')
             if role == 'reviewer' and parse_spec(val)['via'] == 'cli' and not shutil.which(parse_spec(val)['name']): sys.exit(f'"{parse_spec(val)["name"]}" is not on PATH')
             doc[role] = val.strip()
         os.makedirs(WORK, exist_ok=True)
         with open(CONFIG, 'w', encoding='utf-8') as f: json.dump(doc, f, indent=1); f.write('\n')
     v, r, w = role_spec('verifier'), role_spec('reviewer'), role_spec('writer')
-    print('writer    ' + (w['spec'] + '   (used by `p2v run`)' if w['spec'] else "the session's model   (`p2v run` passes no --model; set writer=<model> to change that)"))
-    print(f'verifier  {v["spec"]}' + ('' if v.get('model') else '   (a subagent; pick another model than the writer where the session offers one)'))
+    print('writer    ' + (w['spec'] + '   (used by `p2v run`)' if w['spec'] else "the session's model   (`p2v run` passes no --model; set writer=<model>, or writer=agy:<model> for a headless Antigravity session)"))
+    print(f'verifier  {v["spec"]}' + ('' if v['via'] != 'agent' or v.get('model') else '   (a subagent; pick another model than the writer where the session offers one)'))
     print(f'reviewer  {r["spec"]}' + ('' if r['via'] != 'agent' or r.get('model') else '   (a subagent; pick another model than the writer and the verifier where the session offers one)'))
     found = [n for n in PRESETS if shutil.which(n)]
     print(f'\ntools on this machine that can review: {", ".join(found) or "none"}')
-    print(f'set with: p2v models reviewer=<agent[:model] | {"|".join(PRESETS)}[:model] | cmd:<command> | off>   verifier=agent[:model]   writer=<model>')
+    print(f'set with: p2v models reviewer=<agent[:model] | {"|".join(PRESETS)}[:model] | cmd:<command> | off>   verifier=<the same, never off>   writer=<[harness:]model>'
+          '\n  a claude model may end in an effort (low, medium, high, xhigh, max), e.g. reviewer=claude:claude-opus-5-5-high')
     print(f'file: {CONFIG}' + ('' if os.path.exists(CONFIG) else ' (not written yet: defaults)') + '. P2V_REVIEWER, P2V_VERIFIER and P2V_WRITER override it for one run.')
     print('A reviewer earns its cost by being a different model from the writer and the verifier: a second pass by the same model mostly agrees with the first.')
     return 0
@@ -139,7 +157,13 @@ def last_round(text):
 # ---------- verification ----------
 def check_rows(job, J):
     paper = read(os.path.join(J, 'paper', 'paper.txt')); C = read_json(os.path.join(J, 'claims.json')); script = read_json(os.path.join(J, 'script.json'))
-    if not paper or C is None or script is None: sys.exit(f'p2v: {job} needs paper/paper.txt, claims.json and script.json first')
+    if not paper or C is None or script is None:
+        for f in ('claims.json', 'script.json'):   # a file that is there but does not parse: say where, so it is fixed, not rewritten
+            p = os.path.join(J, f)
+            if os.path.exists(p):
+                try: json.load(open(p, encoding='utf-8'))
+                except ValueError as e: sys.exit(f'p2v: {job}/{f} is not valid JSON: {e}. Fix that spot (often a trailing comma or a missing quote) and run the command again')
+        sys.exit(f'p2v: {job} needs paper/paper.txt, claims.json and script.json first')
     rows = check_claims.check(J, paper, C, script) + rules.warn_rows(J, C, script)
     return rows, C, script, paper
 
@@ -181,7 +205,10 @@ def verify_state(job, J, C=None, script=None):
     if bad: return {**st, 'status': 'inconsistent', 'why': f'VERIFY.md says PASS but its last round still has a failing verdict for: {", ".join(bad[:10])}'}
     return {**st, 'status': 'pass', 'why': f'VERIFY.md: overall PASS for inputs {d}'}
 
-def verify_brief(job, J, C, script, rule_rows, d, st, layer1):
+def verify_brief(job, J, C, script, rule_rows, d, st, layer1, tool=False):
+    """tool: the verifier is a command-line tool that p2v runs: it reads only, and its answer is the report."""
+    R = os.path.join(J, 'build', 'refs'); os.makedirs(R, exist_ok=True)     # the references, where a reader confined to the job folder can open them
+    for f in ('verification.md', 'error-types.md', 'mechanism-scenes.md'): shutil.copy(os.path.join(ROOT, 'references', f), R)
     said = rules.number_sentences(C, script)
     by_key = {k: sub for k, _, sub, _ in rules.sentences(script)}
     need = required_rows(C, script, rule_rows)
@@ -190,15 +217,15 @@ def verify_brief(job, J, C, script, rule_rows, d, st, layer1):
     this_round = list(need) if first else round_ids(J, C, script, need, seen)
     out = [f'# Verification brief: {job}', '',
            'You are the independent verifier of an explainer video. You did not write it, and its writer does not grade it.',
-           f'Follow {ROOT}/references/verification.md (layers 1 to 5) and use {ROOT}/references/error-types.md as the list of what goes wrong.',
+           f'Follow {R}/verification.md (layers 1 to 5) and use {R}/error-types.md as the list of what goes wrong.',
            'Read only these files:', f'- {J}/paper/paper.txt and {J}/paper/meta.json', f'- {J}/script.json, {J}/claims.json and the scene files ({", ".join(f for f in source_files(J) if f.endswith(".js")) or "none yet"})',
            f'- {J}/BRIEF.md (section 0, the license block, only)', f'- {J}/build/VERIFY_auto.md, {J}/build/onscreen.json, {J}/build/timing.json', f'- every {J}/build/preview_*.jpg (open each sheet)',
-           f'- {ROOT}/references/verification.md and {ROOT}/references/error-types.md (read both before you start)', '',
+           f'- {R}/verification.md, {R}/error-types.md and {R}/mechanism-scenes.md (read them before you start)', '',
            f'Layer 1 (`p2v check {job}`) was run when this brief was written: {layer1}. Its rows are in build/VERIFY_auto.md.',
-           f'Read and search these files with any tool; run nothing that changes a file, and edit no file but {J}/VERIFY.md.', '']
-    if first: out += [f'Write {J}/VERIFY.md in the format at the end of this brief.']
+           'Read and search these files with any tool; run nothing that changes a file' + ('. Create or edit no file: your final answer is the report.' if tool else f', and edit no file but {J}/VERIFY.md.'), '']
+    if first: out += ['Your final answer is the report, in the format at the end of this brief.' if tool else f'Write {J}/VERIFY.md in the format at the end of this brief.']
     else:
-        out += [f'This is round {st["rounds"] + 1}. {J}/VERIFY.md holds the earlier round(s): keep them and append a `## Round {st["rounds"] + 1}` section.',
+        out += [f'This is round {st["rounds"] + 1}. {J}/VERIFY.md holds the earlier round(s): read them. ' + (f'Your final answer is the `## Round {st["rounds"] + 1}` section only.' if tool else f'Keep them and append a `## Round {st["rounds"] + 1}` section.'),
                 'Confirm every fix the last round required, and rule again on every claim, sentence and scene that changed since then.',
                 'Rows of an earlier round stand for what did not change: this round needs a row only for what changed and for every fix it confirms.']
         ch = changed_since(J, C, script, seen)
@@ -210,12 +237,25 @@ def verify_brief(job, J, C, script, rule_rows, d, st, layer1):
             '- For every claim that backs a number (table below): write down the conditions the paper attaches to that number (what exactly was',
             '  measured, benchmark and split, model and size, setting, comparison set, tuning, seeds, hardware), then check that the sentence which',
             '  says the number, or a label on screen in the same scene, keeps each one that changes how the number reads.',
+            '- claims.json "settings" lists what the paper fixes per benchmark (model size, environment variant, difficulty, step budget), and',
+            '  `p2v check` makes every result on that benchmark carry it. Read the paper\'s setup section and appendix: a setting that changes',
+            '  how a result reads and is missing from "settings" (or wrong there) is a NO on the claims that report that benchmark.',
+            '- A result without a number has conditions too (column "other sentences"): "every technique helps" may hold "on 14 tasks", "larger',
+            '  models score higher" "on two tasks". Check those sentences the same way.',
             '- A number can be exact and still be about the wrong thing (another row, another model size, a subset stated as the whole). Check which.',
+            '- The row `screen` also covers the title card: next to the title, one drawn picture of the paper\'s core idea, true to the paper',
+            '  (what the method does, not a generic picture), with no explanation yet (no chart, numbers or list).',
+            '- The row `screen` covers names as well as layout: the title card and every label call the method, its parts and the baselines what',
+            '  the paper calls them (the name the abstract introduces, not its family or an older version: "DreamerV3", not "Dreamer").',
+            '- The row `screen` also covers marks: every arrow, slash, break in a bar, tick or icon on the sheets is explained by a label or the',
+            '  sentence. A mark a first-time viewer cannot read (two diagonal strokes across a bar, an unlabelled arrow) is a NO.',
             '- Recompute every `derived` claim. Check that every `opinion` is marked as the video\'s view on screen.',
             '- The row `viewer`: go through the script as someone who knows basic ML but not this subfield, and who hears every sentence once',
             '  without pausing. Note (a) every term used before anyone says what it is, (b) every sentence that carries more than a listener can',
             '  hold, (c) every result that does not say what is compared with what, or which way is better. The verdict is `unclear` when one of',
             '  these stands between that viewer and the paper\'s main claim or its headline result; otherwise `ok`, with the rest as a note.',
+            f'  For each scene that shows how something works ({R}/mechanism-scenes.md): one idea, a concrete case, and a change',
+            '  one can see on the preview sheets? Name the scenes where the idea is a list of terms or of numbers.',
             '- PASS only when layer 1 is FAIL 0 WARN 0 and no row is `missing-qualifier`, `misleading`, `wrong` or `unclear`. When unsure, it is not `ok`.', '',
             '## Claims and the sentences that use them', '',
             '| claim | kind | the paper (quote, or table row and values) | conditions the writer recorded | says a number in | other sentences |', '|---|---|---|---|---|---|']
@@ -295,6 +335,18 @@ def ready_for_readers(job, J):
         print(f'not ready: no preview yet. Run: p2v tts {job} && p2v preview {job}'); sys.exit(1)
     return rows, C, script, paper
 
+def fix_note(J, used):
+    """What the writer does after FIX-AND-RERUN. In the bench, the last round's new findings were mostly made by the
+    fixes: a part deleted to clear a finding, a new footnote that was wrong, a card squeezed to fit added words."""
+    left = MAX_VERIFY_ROUNDS - used
+    return (f'Apply the required fixes of {J}/VERIFY.md ({used} of {MAX_VERIFY_ROUNDS} rounds used, {left} left' + ('; the next one is the last' if left == 1 else '') + ').\n'
+            '- Fix each one where it is: change the sentence, number, label or drawing it names. Taking out the part a fix is about is not\n'
+            '  a fix unless the fix says so: the verifier checks that the story still holds.\n'
+            '- Every new word is a new claim: a sentence, footnote or label you add is checked against the paper like the rest. Prefer\n'
+            '  correcting what is there to adding.\n'
+            '- Words added are paid for in the same scene: keep the video inside its length and the text on screen at its size.\n'
+            '- Then re-run the steps they touch (check, tts, preview), open the preview sheets of the scenes you changed, and run this again.')
+
 def cmd_verify(args):
     job = args[0] if args else sys.exit('usage: p2v verify <job>')
     J = job_dir(job)
@@ -305,12 +357,27 @@ def cmd_verify(args):
     rr = rules.rule_rows(J, C, script); v = role_spec('verifier')
     layer1 = f'FAIL 0 WARN 0, PASS {sum(r[0] == "PASS" for r in rows)}, REVIEW {sum(r[0] == "REVIEW" for r in rows)}'
     check_claims.report(job, J, rows, len(C.get('claims', [])), to_rule=rr, quiet=True)   # the VERIFY_auto.md the brief points to is this run's
-    brief = verify_brief(job, J, C, script, rr, st['digest'], st, layer1)
+    tool = v['via'] in ('cli', 'cmd')
+    brief = verify_brief(job, J, C, script, rr, st['digest'], st, layer1, tool=tool)
     print(f'not verified: {st["why"]}.')
     if st['status'] in ('fix', 'blocked', 'stale') and st['open'] >= MAX_VERIFY_ROUNDS:
         print(f'{st["open"]} rounds without a PASS are used up: stop and report BLOCKED with the open items of VERIFY.md.'); return 1
     if st['status'] == 'blocked': print('The verifier needs the user: stop and report the open items of VERIFY.md.'); return 1
-    if st['status'] == 'fix': print(f'Apply the required fixes of {J}/VERIFY.md, re-run the steps they touch (check, tts, preview), then run this again.'); return 1
+    if st['status'] == 'fix': print(fix_note(J, st['open'])); return 1
+    if tool:   # a command-line verifier: run it now, file its report, and say where the job stands
+        n = st['rounds'] + 1
+        report = run_tool(v, J, kick=VERIFY_KICK, prompt=os.path.join('build', 'VERIFY_brief.md'), who='verifier', extract=extract_verdict, log=os.path.join(J, 'build'))
+        if not report: print(f'Run `p2v verify {job}` once more. If it fails again, use a subagent for this job: P2V_VERIFIER=agent p2v verify {job}'); return 3
+        if n > 1 and st['status'] in ('incomplete', 'inconsistent'):   # the round that was not accepted is replaced, not counted twice
+            old = read(os.path.join(J, 'VERIFY.md')); marks = [m.start() for m in re.finditer(r'^## Round \d+', old, re.M)]
+            open(os.path.join(J, 'VERIFY.md'), 'w', encoding='utf-8').write(old[:marks[-1]].rstrip() + '\n' if marks else ''); n = (len(marks) or 1)
+        file_verify_round(job, J, report, st['digest'], n, v['spec'])
+        st2 = verify_state(job, J, C, script)
+        print(f'verification round {n} by {v["spec"]}: {st2["why"]}')
+        if st2['status'] == 'pass': print(f'Next: p2v review {job}' if role_spec('reviewer')['via'] != 'off' else f'Next: p2v render {job}'); return 0
+        if st2['status'] in ('incomplete', 'inconsistent'): print(f'The report is not accepted. Run `p2v verify {job}` again for a new one.'); return 3
+        if st2['status'] == 'blocked': print('The verifier needs the user: stop and report the open items of VERIFY.md.'); return 1
+        print(fix_note(J, st2['open'])); return 1
     again = bool(st['rounds']) and st['status'] in ('stale', 'incomplete', 'inconsistent')
     if again: print('Send this to the same verifier as before, which knows what it asked for (if it is gone, a fresh subagent: the earlier rounds are in VERIFY.md):\n')
     else: print('Hand it to a fresh subagent that did not write this job' + (f', model "{v["model"]}"' if v.get('model') else ', on another model than the writer if the session offers one') + ', with this and nothing more:\n')
@@ -339,12 +406,17 @@ Check, in this order:
 1. Numbers: every number in narration, subtitles and on-screen strings{public} matches the paper, WITH its conditions
    (dataset or benchmark and split, model and size, setting, baseline, units, the rounding stated in claims.json).
    Open the paper at each number: is it the row, the model and the setting the sentence says it is?
+   A condition is kept when it is said in the sentence OR drawn on screen in the same scene (onscreen.json lists what
+   each scene draws: a chart heading, a footnote, a label). The video is watched, not only heard, so do not ask for a
+   condition to be repeated in the narration when the scene shows it. It is missing when it is in neither.
 2. Claims: no overclaim. "best", "first", "only", "beats", "state of the art" need the paper's qualifiers (among which
    methods, on which benchmark, under which setting). Mechanism explanations must match the paper.
 3. Opinions ("our take", practitioner angle) are labelled as the video's view on screen.
 4. Licensing: paper figures only if meta.json allows reuse; the end card shows the license, "not affiliated with the
    authors" and the narration voice credit.
-5. On-screen text: typos, cut-off strings, clearly wrong terms.{public_item}
+5. On-screen text: typos, cut-off strings, wrong terms, and names: the title card and every label call the method, its
+   parts and the baselines what the paper calls them (the abstract's name for the method, not its family or an older version);
+   and marks: an arrow, slash, break in a bar or icon that no label or sentence explains reads as a stray line.{public_item}
 Do not report style preferences. Do not rewrite the script.
 
 {types}
@@ -458,23 +530,42 @@ def file_round(job, J, report, d, n, spec, paper):
     with open(f, 'w', encoding='utf-8') as fh: fh.write((old.rstrip() + '\n\n' if old.strip() else f'# Review: {job}\n\n') + '\n'.join(sec))
     return verdict, nb, nm, weak
 
-def run_tool(spec, P):
-    out = os.path.join(P, 'last_message.txt')
-    argv = PRESETS[spec['name']](spec.get('model')) if spec['via'] == 'cli' else shlex.split(spec['cmd'])
-    argv = [a.replace('{dir}', P).replace('{out}', out).replace('{prompt}', os.path.join(P, 'PROMPT.md')).replace('{kick}', KICK) for a in argv]
-    if not shutil.which(argv[0]): print(f'the reviewer tool "{argv[0]}" is not on PATH'); return None
+def run_tool(spec, P, kick=KICK, prompt='PROMPT.md', who='reviewer', extract=None, log=None):
+    """Run a reader that is another command-line tool, in folder P, reading only; returns its report or None."""
+    extract = extract or extract_report; log = log or P
+    out = os.path.join(log, f'{who}_last_message.txt')
+    if os.path.exists(out): os.remove(out)
+    argv = PRESETS[spec['name']](spec.get('model'), kick) if spec['via'] == 'cli' else shlex.split(spec['cmd'])
+    argv = [a.replace('{dir}', P).replace('{out}', out).replace('{prompt}', os.path.join(P, prompt)).replace('{kick}', kick) for a in argv]
+    if not shutil.which(argv[0]): print(f'the {who} tool "{argv[0]}" is not on PATH'); return None
     timeout = int(os.environ.get('P2V_REVIEW_TIMEOUT', '1500'))
-    print(f'running the reviewer ({spec["spec"]}); this takes a few minutes ...', flush=True)
+    print(f'running the {who} ({spec["spec"]}); this takes a few minutes ...', flush=True)
     try: r = subprocess.run(argv, cwd=P, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired: print(f'the reviewer did not finish in {timeout} s (P2V_REVIEW_TIMEOUT)'); return None
-    with open(os.path.join(P, 'session.txt'), 'w', encoding='utf-8') as f: f.write((r.stdout or '') + ('\n--- stderr ---\n' + r.stderr if r.stderr else ''))
+    except subprocess.TimeoutExpired: print(f'the {who} did not finish in {timeout} s (P2V_REVIEW_TIMEOUT)'); return None
+    with open(os.path.join(log, f'{who}_session.txt'), 'w', encoding='utf-8') as f: f.write((r.stdout or '') + ('\n--- stderr ---\n' + r.stderr if r.stderr else ''))
     text = read(out) or r.stdout or ''
-    rep = extract_report(text) or extract_report(r.stdout or '')
+    rep = extract(text) or extract(r.stdout or '')
     if not rep:
         err = [l.strip() for l in (r.stderr or '').splitlines() if l.strip()]
-        print(f'the reviewer returned no report in the required format (exit {r.returncode}; its output: {os.path.join(P, "session.txt")})'
+        print(f'the {who} returned no report in the required format (exit {r.returncode}; its output: {os.path.join(log, who + "_session.txt")})'
               + (f'\n  it said: {err[0][:300]}' if err else ''))
     return rep
+
+def extract_verdict(text):
+    """A verifier's report inside a tool's output: from its last heading ("# Verification", "## Round") to the last overall: line."""
+    i = max(text.rfind('# Verification'), text.rfind('## Round '))
+    body = text[i:] if i >= 0 else text
+    m = list(re.finditer(r'^\s*overall:\s*(PASS|FIX-AND-RERUN|BLOCKED)\b.*$', body, re.M | re.I))
+    if not m or not table_rows(body): return None
+    return body[:m[-1].end()].strip()
+
+def file_verify_round(job, J, report, d, n, spec):
+    """Append a round a command-line verifier reported to VERIFY.md, stamped with the files it was given."""
+    body = re.sub(r'^\s*inputs:.*$\n?', '', report, flags=re.M | re.I)
+    body = re.sub(r'^(# Verification[^\n]*|## Round[^\n]*)\n', '', body, count=1).strip()
+    head = f'# Verification: {job}' if n == 1 else f'## Round {n}'
+    f = os.path.join(J, 'VERIFY.md'); old = read(f) if n > 1 else ''
+    with open(f, 'w', encoding='utf-8') as fh: fh.write((old.rstrip() + '\n\n' if old.strip() else '') + f'{head}\nverifier: {spec}, {datetime.date.today().isoformat()}\ninputs: {d}\n{body}\n')
 
 def cmd_review(args):
     flags = [a for a in args if a.startswith('--')]; pos = [a for a in args if not a.startswith('--')]
@@ -511,7 +602,7 @@ def cmd_review(args):
                   '  Follow PROMPT.md there exactly: read only the files in that folder, and write your report to REPORT.md in that\n  folder (create that one file, change nothing else). Reply with the review: line; if you cannot write the file,\n  reply with the whole report instead.\n')
             print(f'If the reply carries the report instead of the file, save it unchanged as {P}/REPORT.md.\nThen run: p2v review {job}')
             return 5
-        report = run_tool(spec, P)
+        report = run_tool(spec, P)   # in the packet folder, with its PROMPT.md
         if not report:
             print(f'Run `p2v review {job}` once more. If it fails again, use a subagent for this job: P2V_REVIEWER=agent p2v review {job}'); return 3
     verdict, nb, nm, weak = file_round(job, J, report, d, n, spec['spec'], paper)

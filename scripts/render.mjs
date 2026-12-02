@@ -111,7 +111,10 @@ const openPage = async () => {
   return page;
 };
 const start = async l => {
-  browser = await chromium.launch({ headless: true, args: l.args, env: { ...process.env, ...l.env } });
+  // P2V_BROWSER_NO_SANDBOX=1: for a caller that is itself sandboxed (an agent harness that confines its shell). Chromium
+  // cannot start its own sandbox inside another one; the outer sandbox is then what confines it.
+  const extra = /^(1|true|yes)$/i.test(process.env.P2V_BROWSER_NO_SANDBOX || '') ? ['--no-sandbox', '--disable-setuid-sandbox'] : [];
+  browser = await chromium.launch({ headless: true, args: [...l.args, ...extra], env: { ...process.env, ...l.env } });
   const page = await openPage();
   return [page, await page.evaluate(() => window.gpuInfo())];
 };
@@ -145,8 +148,10 @@ if (preview) try {
   // On-screen text audit for check_claims.py (every 3rd frame, no encoding).
   const items = await page.evaluate(() => window.scanText(3));
   const audit = mergeAudit([await page.evaluate(() => window.textAudit())]);
-  fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items, ...audit }, null, 1));
-  console.log(`wrote ${path.join(B, 'onscreen.json')} (${items.length} strings)`);
+  // Pops (a part of the picture that appears or changes in a single frame): every frame, at quarter size.
+  const pops = await page.evaluate(() => window.scanPops());
+  fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items, ...audit, pops }, null, 1));
+  console.log(`wrote ${path.join(B, 'onscreen.json')} (${items.length} strings, ${pops.length} pop(s))`);
   await browser.close(); srv.close(); process.exit(0);
 } catch (e) { bail('preview failed: ' + String(e.message || e).split('\n')[0]); }   // e.g. a template refusing its input
 
@@ -192,12 +197,17 @@ clearInterval(timer); tick();
 const tCap = (Date.now() - t0) / 1000;
 // Every string any page drew, for check_claims.py. Keep the earliest scene for a string seen in several.
 const order = Object.fromEntries((await page.evaluate(() => window.TIMING.map(s => s.id))).map((id, i) => [id, i]));
-const seen = new Map();
-for (const p of pages) for (const it of await p.evaluate(() => window.onscreenText()))
-  if (!seen.has(it.text) || order[it.scene] < order[seen.get(it.text)]) seen.set(it.text, it.scene);
-const items = [...seen].map(([text, scene]) => ({ text, scene })).sort((x, y) => order[x.scene] - order[y.scene]);
+const seen = new Map();   // text -> {scene, t, px}: where it first showed, and the size, so `p2v check` judges a rendered job as it does a preview
+for (const p of pages) for (const it of await p.evaluate(() => window.onscreenText())) {
+  const old = seen.get(it.text), px = Math.max(it.px || 0, old ? old.px : 0);
+  const first = !old || order[it.scene] < order[old.scene] || (it.scene === old.scene && (it.t ?? 0) < (old.t ?? 0));
+  seen.set(it.text, { scene: first ? it.scene : old.scene, t: first ? it.t : old.t, px });
+}
+const items = [...seen].map(([text, v]) => ({ text, scene: v.scene, t: v.t, px: v.px })).sort((x, y) => order[x.scene] - order[y.scene]);
 const audit = mergeAudit(await Promise.all(pages.map(p => p.evaluate(() => window.textAudit()))));
-if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit }, null, 1));   // a variant differs only in its end card: the first render's audit stands
+// the pops come from the last preview (render does not look for them); `p2v check` already says when that preview is older than the files
+let pops; try { const o = JSON.parse(fs.readFileSync(path.join(B, 'onscreen.json'), 'utf8')); if (o.mode === 'scan' && Array.isArray(o.pops)) pops = o.pops; } catch {}
+if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit, ...(pops ? { pops } : {}) }, null, 1));   // a variant differs only in its end card: the first render's audit stands
 await browser.close();
 const t1 = Date.now();
 let r;

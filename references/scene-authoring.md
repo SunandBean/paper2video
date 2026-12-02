@@ -1,5 +1,8 @@
 # Writing scenes
 
+What a scene that explains a mechanism has to do is decided before any code: `references/mechanism-scenes.md` (one
+idea, one concrete case, a change one can see). This page is how to draw it.
+
 `jobs/<id>/scenes.js` exports one factory per scene id in `script.json`:
 
 ```js
@@ -43,11 +46,23 @@ export const rig = () => {               // custom 3D scene
   with an optional second line), `whereStrip` (where in the pipeline this scene is), `tag`, `wrapText`.
   Write a new helper only for something these do not draw, and list it as a template candidate in BRIEF.md.
 - Templates (templates.js): `titleCard`, `bulletCards`, `barCompare`, `lineChart`, `flow`, `endCard` (long titles shrink to fit), `stack`.
+- A picture built step by step brings each piece in with the sentence that names it (`S.P(k)`): a label that shows up a
+  sentence early is a word the viewer reads before anyone says it. A chart or a set of panels may come in whole and be
+  walked through. `p2v check` lists the early ones to rule on (rule `reveal`).
+- The title card carries the paper's key visual: `titleCard({ title, subtitle, tag, art: (ctx, box, t, a) => ... })` puts the
+  text on the left and draws `art` inside `box` (`{ x, y, w, h }`, the right half) with fade `a`, tagged "illustration". It is
+  one picture of the core idea that a viewer takes in within two seconds, drawn for this paper, not a paper figure pasted in:
+  StreamingLLM shows its KV cache streaming (first tokens kept, the middle evicted), VideoDex a human hand and then a robot
+  hand, a diagonal state-space paper its diagonal matrix. Reuse the drawing function of the method scene when there is one,
+  so the picture comes back when the idea is explained. No numbers, no chart, at most three short words of text: the title
+  scene says what the paper is, and the explanation starts in the next scene.
   `endCard({ title, lines })` draws the credits itself from `paper/meta.json` and the job's voice: authors (never "et al." for
   two), arXiv id, paper license, "Not affiliated with the authors", narration voice. Pass only what is extra in `lines`.
   `glossary(ctx, [[term, gloss], ...], x, y, a)` is a legend that says once what the names in a scene are, at 24 px: a
   gloss is there to be read, and `p2v check` refuses one drawn smaller. Give it room of its own (beside or under a chart,
   shown while the names are on screen) rather than squeezing it under a row label.
+  Any other line of text (4 characters or more) is 16 px or more at the size it settles at: `p2v check` warns below that.
+  A `maxWidth` that squeezes a long line counts (the record is the drawn size), so give a long label two lines or fewer words.
   A chart of results says which way is better: `better: 'higher' | 'lower'` in `barCompare` and `lineChart` (any other text is drawn
   as given, for a scale where neither is better), `lowerBetter: true` in `groupBars` and `hBars` (their default note is "higher is better").
 - A term's gloss or a number's condition may be drawn instead of spoken (a `chip` or `tag` in the same scene): `p2v check` reads every
@@ -79,6 +94,15 @@ export const rig = () => {               // custom 3D scene
 - Long English labels overflow cards: keep chip text under ~45 characters, use `maxW`.
 - Viewers need a location cue before a mechanism (where on the car / which part of the pipeline).
 - Keep the subtitle band (bottom ~170 px) clear of content.
+- Nothing pops in mid-scene. Nodes that appear when their line arrives (`if (g >= 1) ring(...)`) and branches that switch colour
+  with a threshold (`pick > .5 ? green : purple`) read as glitches; give each its own short fade (`seg(g, .8, 1)` as alpha,
+  `lerp` between the colours). `p2v preview` records every frame where something appears out of empty background
+  (onscreen.json `pops`) and `p2v check` lists them. A highlight that switches on something already drawn is not listed.
+- An example object moves like itself or stays still. A brick game whose ball rode on the paddle, swaying with it
+  (`sin(t)` for both) and never touching a brick, and a maze dot that slid through walls and jumped back, were called
+  "weird" by the viewer. One real step of the thing (ball up, brick gone; dot along a corridor) or a still icon.
+- Unexplained marks read as stray lines: a viewer asked what the diagonal strokes on a "huge" bar were (a broken-axis mark).
+  Label every arrow, slash or icon, or leave it out; in an illustration, scale the bars so they fit instead of breaking one.
 
 ## Portrait scenes (shorts)
 A short (`jobs/<id>/shorts/<slug>/`) has `"format": { "w": 1080, "h": 1920, "fps": 30 }` in its script.json, and `W`, `H`

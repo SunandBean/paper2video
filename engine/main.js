@@ -25,9 +25,12 @@ const STYLE = SCRIPT.style || {};
 
 // Record every string actually drawn (scripts/check_claims.py checks the numbers in it against claims.json).
 // Template values passed as JS numbers (bar values, axis ticks) only become text here, so this is the reliable source.
-const SEEN = new Map(), PX = new Map(); let REC = true, CUR = '';
+// SEEN keeps where a string first showed: its scene and the time into that scene (`p2v check` compares it with the
+// sentence that first names it, so a label does not get ahead of the narration).
+const SEEN = new Map(), PX = new Map(); let REC = true, CUR = '', CURT = 0;
 // The size a string is drawn at, in output pixels (font size x canvas scale x the squeeze of fillText's maxWidth),
-// taken the first time it is seen: `p2v check` refuses a gloss or a condition that is on screen but too small to read.
+// the largest seen (text that grows in or zooms is read at the size it settles at): `p2v check` refuses a gloss, a
+// condition or a line of text that is on screen but too small to read.
 function drawnPx(c, s, maxW) {
   const size = parseFloat((/(\d+(?:\.\d+)?)px/.exec(c.font) || [])[1]) || 0, t = c.getTransform();
   let k = 1; if (maxW !== undefined && maxW > 0) { const w = c.measureText(s).width; if (w > maxW) k = maxW / w; }
@@ -36,11 +39,11 @@ function drawnPx(c, s, maxW) {
 for (const fn of ['fillText', 'strokeText']) {
   const orig = CanvasRenderingContext2D.prototype[fn];
   CanvasRenderingContext2D.prototype[fn] = function (s, ...a) {
-    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k && !SEEN.has(k)) { SEEN.set(k, CUR); PX.set(k, drawnPx(this, s, a[2])); } if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
+    if (REC && this.globalAlpha > 0.02) { const k = String(s).trim(); if (k) { if (!SEEN.has(k)) SEEN.set(k, [CUR, CURT]); const p = drawnPx(this, s, a[2]); if (!(PX.get(k) >= p)) PX.set(k, p); } if (k && PORTRAIT) auditText(this, k, s, a[0], a[1], a[2]); }
     return orig.call(this, s, ...a);
   };
 }
-window.onscreenText = () => [...SEEN].map(([text, scene]) => ({ text, scene, px: PX.get(text) || 0 }));
+window.onscreenText = () => [...SEEN].map(([text, [scene, t]]) => ({ text, scene, t: Math.round(t * 100) / 100, px: PX.get(text) || 0 }));
 // Portrait jobs only: every string drawn on the output canvas must lie inside SAFE, because platform UI covers the rest.
 // Checked on every call (text can move), with the canvas transform and fillText's maxWidth applied. One record per
 // string and scene keeps the largest overshoot in pixels. Shapes are not checked here: the verifier looks at the
@@ -220,7 +223,7 @@ function caption(sc, t, top) {
 window.captionTimes = () => [0, ...TIMING.flatMap(s => s.sents.flatMap(x => chunkBounds(x).map(c => s.start + x.start + x.dur * (c.a + (c.b - c.a) * .6))))];
 export function renderAt(T) {
   let i = TIMING.findIndex(s => T >= s.start && T < s.start + s.dur); if (i < 0) i = TIMING.length - 1;
-  const sc = TIMING[i], t = T - sc.start, obj = built[sc.id]; CUR = sc.id;
+  const sc = TIMING[i], t = T - sc.start, obj = built[sc.id]; CUR = sc.id; CURT = t;
   if (PORTRAIT) { AT0 = T === 0; globalThis.__p2vCover = []; }
   const S = {
     t, dur: sc.dur, sents: sc.sents,
@@ -306,7 +309,52 @@ window.sheet = (Ts, cols = 2, w = 960, { safe = false } = {}) => {
   return c.toDataURL('image/jpeg', .82);
 };
 // Render every `step`-th frame without encoding and return the on-screen strings (fast text audit).
-window.scanText = (step = 3) => { for (let f = 0; f < window.NFRAMES; f += step) { renderAt(f / FPS); if (PORTRAIT && f % (step * 5) === 0) measureFill(f / FPS); } return window.onscreenText(); };
+window.scanText = (step = 3) => { SEEN.clear(); for (let f = 0; f < window.NFRAMES; f += step) { renderAt(f / FPS); if (PORTRAIT && f % (step * 5) === 0) measureFill(f / FPS); } return window.onscreenText(); };
+// Pops: a part of the picture that is still, changes completely from one frame to the next, and is still again, with
+// nothing changing right next to it before or after (a bar growing or a line being drawn changes its neighbours: that
+// is motion, not a pop). Read at quarter size, captions, the label chip and the progress bar left out.
+window.scanPops = (opt = {}) => {
+  const k = 4, w = W / k, h = H / k, n = w * h, JUMP = opt.jump || 60, STILL = opt.still || 12, MIN = opt.min || 24;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true });
+  const top = PORTRAIT ? 0 : Math.round(130 / k), bottom = Math.round((PORTRAIT ? SAFE.y + SAFE.h - CAPTION_BAND : 870) / k);
+  const lum = () => { g.drawImage(out, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, L = new Uint8Array(n); for (let i = 0, j = 0; j < n; i += 4, j++) L[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; return L; };
+  const buf = [], found = [], mask = new Uint8Array(n);
+  const was = REC; REC = false;
+  for (let f = 0; f < window.NFRAMES; f++) {
+    const T = f / FPS; renderAt(T);
+    buf.push({ id: CUR, t: CURT, L: lum() }); if (buf.length > 7) buf.shift();
+    if (buf.length < 7) continue;
+    const [b0, b1, b2, b3, b4, b5, b6] = buf, sc = TIMING.find(s => s.id === b3.id);
+    if (buf.some(b => b.id !== b3.id) || b0.t < .6 || b6.t > sc.dur - .4) continue;
+    let cnt = 0, x0 = w, y0 = h, x1 = 0, y1 = 0, fromBg = 0, toBg = 0; mask.fill(0);
+    // the background: the most common brightness of the frame before
+    const hist = new Uint32Array(64); for (let p = top * w; p < bottom * w; p += 3) hist[b2.L[p] >> 2]++;
+    const bg = (hist.indexOf(Math.max(...hist)) << 2) + 2;
+    for (let y = top; y < bottom; y++) for (let x = 0, p = y * w; x < w; x++, p++) {
+      const v = b3.L[p], u = b2.L[p];
+      if (Math.abs(v - u) < JUMP) continue;
+      if (Math.abs(u - b0.L[p]) >= STILL || Math.abs(u - b1.L[p]) >= STILL || Math.abs(v - b4.L[p]) >= STILL || Math.abs(v - b6.L[p]) >= STILL) continue;
+      mask[p] = 1; cnt++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (Math.abs(u - bg) < 10) fromBg++; if (Math.abs(v - bg) < 10) toBg++;
+    }
+    if (cnt < MIN) continue;
+    // the ring of pixels around what jumped: if it moves too (before or after), the jump is the edge of something moving
+    let ring = 0, moved = 0;
+    for (let y = Math.max(top, y0 - 2); y <= Math.min(bottom - 1, y1 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(w - 1, x1 + 2); x++) {
+      const p = y * w + x; if (mask[p]) continue;
+      let near = false; for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) { const q = p + dy * w + dx; if (q >= 0 && q < n && mask[q]) { near = true; break; } }
+      if (!near) continue; ring++;
+      if (Math.abs(b6.L[p] - b3.L[p]) >= JUMP || Math.abs(b2.L[p] - b0.L[p]) >= JUMP) moved++;
+    }
+    if (moved > ring * (opt.cont || .15)) continue;
+    const last = found[found.length - 1], at = Math.round((b3.t) * 100) / 100, box = [x0 * k, y0 * k, (x1 - x0 + 1) * k, (y1 - y0 + 1) * k];
+    const r2 = v => Math.round(100 * v) / 100;
+    if (last && last.scene === b3.id && at - last.t < .3) { last.px += cnt * k * k; continue; }
+    // from_bg: share that was empty background before (something appears), to_bg: share that is background after (it vanishes)
+    found.push({ scene: b3.id, t: at, px: cnt * k * k, box, moved: ring ? r2(moved / ring) : 0, from_bg: r2(fromBg / cnt), to_bg: r2(toBg / cnt) });
+  }
+  REC = was; return found;
+};
 const postText = (mode, items) => VARIANT !== 'shorts' ? Promise.resolve() : fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items, ...(window.textAudit() || {}) }) });
 window.READY = true;
 

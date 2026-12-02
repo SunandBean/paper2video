@@ -43,9 +43,15 @@
 #   p2v smoke [--ko] [--short]  end-to-end toolchain test (--short also renders the portrait fixture _smoke/shorts/demo;
 #                             with --ko as well, the Korean portrait fixture _smoke_ko/shorts/demo)
 #   p2v test                  fast regression tests (no tools or network needed)
-#   p2v run <link> [overrides]  unattended run through `claude -p` (log in <work>/logs/)
+#   p2v run <link> [overrides] [--writer <spec>]  unattended run (log in <work>/logs/). The writer: claude:<model> or a
+#                             bare model runs `claude -p`; agy:<model> a headless Antigravity session (scripts/writer.py),
+#                             which needs command-line readers (p2v models). Default: "writer" in p2v.config.json.
+#                             A claude model may end in an effort: claude:opus-high (also for the readers)
 #   p2v run short <job> [slug]  unattended short of a finished job (one angle: the slug, or the one the run picks)
-#   p2v run --selftest        check that an unattended session can write under the jobs folder and not in the skill
+#   p2v run --selftest [--writer <spec>]  check that an unattended session can write under the jobs folder and not in the skill
+#   p2v bench run <arxiv id> --writers claude:sonnet,codex:gpt-6-luna,agy:gemini-4-neon-high[,...] [--dir DIR]
+#                             make the same paper's video with each writer model, under the same verifier and reviewer
+#   p2v bench score <DIR> | p2v bench report <DIR>   grade every video blind (references/explain-rubric.md), then the table
 #   p2v paths                 print the resolved folders as export lines
 #
 # Folders (details in scripts/p2v_paths.py): code stays in the skill folder, tools in P2V_TOOLS,
@@ -75,6 +81,8 @@ need_job() {
 seed_job() {
   local j="$1" top="${1%%/*}"
   [ "$top" = "$j" ] || seed_job "$top"
+  # only the bundled ones: other folders in $ROOT/jobs are someone's own work, and seeding them would hand a new run a finished job
+  case "$top" in 2610.30340|_smoke|_smoke_ko) ;; *) return 0 ;; esac
   [ -d "$P2V_JOBS/$j" ] || [ ! -d "$ROOT/jobs/$j" ] && return 0
   mkdir -p "$(dirname "$P2V_JOBS/$j")" && cp -R "$ROOT/jobs/$j" "$P2V_JOBS/$j" && rm -rf "$P2V_JOBS/$j/build" "$P2V_JOBS/$j"/shorts/*/build
 }
@@ -207,8 +215,20 @@ unattended_flags() {
   UNATTENDED=(--permission-mode dontAsk --allowedTools "$allow" --disallowedTools "${deny#,}" --add-dir "$ROOT" --output-format json)
 }
 run_unattended() {
-  [ $# -ge 1 ] || { echo "usage: p2v run <arxiv link or id> [overrides] | p2v run short <job id> [slug] | p2v run --selftest"; exit 2; }
+  # the writer: --writer <spec>, else P2V_WRITER, else "writer" in <work>/p2v.config.json, else the claude CLI's default model.
+  # claude:<model> or a bare model runs `claude -p` below; agy:<model> (another harness) runs scripts/writer.py
+  local writer="" rest=()
+  while [ $# -gt 0 ]; do
+    case "$1" in --writer) writer="${2:-}"; shift; [ $# -gt 0 ] && shift ;; --writer=*) writer="${1#--writer=}"; shift ;; *) rest+=("$1"); shift ;; esac
+  done
+  set -- ${rest[@]+"${rest[@]}"}
+  [ $# -ge 1 ] || { echo "usage: p2v run <arxiv link or id> [overrides] [--writer <harness:model>] | p2v run short <job id> [slug] | p2v run --selftest [--writer ...]"; exit 2; }
   need_tools
+  [ -n "$writer" ] || writer="${P2V_WRITER:-$("$SYSPY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("writer") or "")' "$P2V_HOME/p2v.config.json" 2>/dev/null || true)}"
+  case "$writer" in
+    claude:*) writer="${writer#claude:}" ;;
+    *:*) exec "$PY" "$ROOT/scripts/writer.py" "$writer" "$@" ;;
+  esac
   command -v claude >/dev/null || { echo "p2v run needs the claude CLI on PATH"; exit 1; }
   unattended_flags
   local id log
@@ -229,14 +249,21 @@ run_unattended() {
     mkdir -p "$P2V_HOME/logs"; log="$P2V_HOME/logs/$id.json"
   fi
   echo "paper2video: $id  (log: $log)"
-  # the writer's model: P2V_WRITER or "writer" in <work>/p2v.config.json (none: the claude CLI's default)
-  local writer; writer="${P2V_WRITER:-$("$SYSPY" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("writer") or "")' "$P2V_HOME/p2v.config.json" 2>/dev/null || true)}"
-  [ -z "$writer" ] || { UNATTENDED+=(--model "$writer"); echo "writer model: $writer"; }
+  if [ -n "$writer" ]; then   # a name may end in an effort, as Antigravity's do: opus-high runs --model opus --effort high
+    echo "writer model: $writer"
+    case "$writer" in
+      ?*-low|?*-medium|?*-high|?*-xhigh|?*-max) UNATTENDED+=(--model "${writer%-*}" --effort "${writer##*-}") ;;
+      *) UNATTENDED+=(--model "$writer") ;;
+    esac
+  fi
   (cd "$P2V_HOME" && claude -p "/paper2video $*" "${UNATTENDED[@]}" < /dev/null > "$log")
   "$SYSPY" -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('result','')); sys.exit(1 if d.get('is_error') else 0)" "$log"
 }
 
 CMD="${1:-help}"; shift || true
+# A sandboxed agent cannot use the tools folder, start the browser or run the readers: with P2V_REMOTE set, those steps are
+# run by `scripts/remote.py serve` outside the sandbox (it accepts nothing else).
+if [ -n "${P2V_REMOTE:-}" ]; then case "$CMD" in doctor|fetch|check|status|tts|preview|render|verify|review) exec "$SYSPY" "$ROOT/scripts/remote.py" call "$CMD" "$@" ;; esac; fi
 case "$CMD" in
   setup)   setup ;;
   doctor)  doctor ;;
@@ -250,6 +277,7 @@ case "$CMD" in
            exec node "$ROOT/scripts/render.mjs" "${ARGS[@]}" ;;
   verify|review|status) need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/review.py" "$CMD" "$@" ;;
   models)  exec "$SYSPY" "$ROOT/scripts/review.py" models "$@" ;;
+  bench)   need_tools; exec "$PY" "$ROOT/scripts/bench.py" "$@" ;;
   frames)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/frames.mjs" "$@" ;;
   short)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v short <job> --plan | p2v short <job> <slug>"; exit 2; }; need_job "$1"
            P2V_PY="$PY" exec node "$ROOT/scripts/short.mjs" "$@" ;;

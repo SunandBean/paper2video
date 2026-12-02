@@ -14,7 +14,8 @@ factor or the whole change, one scene or the full benchmark. Two table rows are 
 
 **2. Missing condition: the number is right, a qualifier that changes its meaning is gone** (9). Baseline, model,
 batch size, date, budget, "simulated", "zero-shot", "after fine-tuning", hardware and input size. The condition
-travels with the number everywhere it appears: narration, on-screen label, and any title or description.
+travels with the number: said in the sentence, or drawn on screen in the same scene (a chart heading, a footnote, a
+label), and again in any title or description that repeats the number. It need not be said when the scene shows it.
 - "Cerebras needs 22.89% of an H100's time per token." → "At low batch, Cerebras needs 22.89% of an H100's time per token."
 - "One analytic example bounds MinionS at 4.75 times the cloud-only latency." → "One analytic example, a small local model with a large server model over one round, bounds MinionS at 4.75 times the cloud-only latency."
 
@@ -41,9 +42,12 @@ is a claim and needs the same support as a sentence.
 - bar label "RT-2-X (second best)" → "RT-2-X" (the table's own column ranks another method second).
 
 **7. Unit and kind of number** (4). Percent versus percentage points, success rate versus task progress, a time
-reduction versus a speedup, "within" / "over" / "about", and the paper's own name for an aggregate.
+reduction versus a speedup, "within" / "over" / "about", and the paper's own name for an aggregate. A cost (GPU days,
+FLOPs, dollars) says what it is per: one run, one seed, one task or game, or the whole benchmark. A table of a benchmark
+suite usually gives it per agent, so "ProcGen took 16.1 GPU days" reads as the suite and is 16 times too small.
 - "Drawing a path succeeded 75% of the time, over 15 trials." → "Drawing a path reached about 75% average task progress, over 15 trials."
 - "33% better" → "33 points higher"
+- "Each ProcGen run (16 games) took 16.1 GPU days" → "Each of the 16 ProcGen games took 16.1 GPU days on one A100" (two writers of DreamerV3, both caught by the reviewer)
 
 **8. Direction: which way is better is reversed** (2). An accuracy read out as an error count; "highest" on a
 lower-is-better metric; a "gain" where the metric got worse.

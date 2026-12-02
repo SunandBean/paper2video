@@ -37,16 +37,35 @@ Coverage: every number in subtitles and on-screen string literals must appear in
 `values`/`quote`/`text`/`row`/`table`/`derivation`, or in `allow_numbers` with a reason.
 Rounded display values go in the claim `text` next to the exact value ("31.26 (≈31)").
 
-Conditions (`"schema": 2` in claims.json, which every job made from the current template has). A claim that backs a
-number said in a subtitle or the narration has a `conditions` list: what the paper attaches to that number, each as a
+Conditions (`"schema": 2` in claims.json, which every job made from the current template has). Every claim the video
+uses (opinions aside) has a `conditions` list: what the paper attaches to that number or result, each as a
 few words the video actually uses (`"ImageNet validation"`, `"86M base predictor"`, `"zero-shot|without fine-tuning"`,
-where `|` separates wordings that count as the same). `[]` says the paper attaches none. For every sentence in the
-claim's `used_in` that says one of its numbers, each condition must be in that sentence or in a string drawn on screen
-in the same scene (known after `p2v preview`); otherwise WARN. The check only finds a missing condition the writer wrote
+where `|` separates wordings that count as the same). `[]` says the paper attaches none. A result without a number
+has conditions too: "every technique helps" was measured "on 14 tasks", "larger models score higher" "on Crafter and
+one DMLab task". A claim that says a number and has no list is a WARN of its own; the other claims without one are
+listed in one WARN. For every sentence in the claim's `used_in`, each condition must be in that sentence or in a string
+drawn on screen in the same scene (known after `p2v preview`); otherwise WARN. The check only finds a missing condition the writer wrote
 down: whether the list is complete is the verifier's question in layer 2.
+
+Settings per benchmark (`"settings"` in claims.json). What the paper fixes for every result on a benchmark sits in its
+setup section, far from the results: model size ("Dreamer uses the 200M model size by default", 12M on the control
+suites), environment variant (sticky actions, hard difficulty, unlimited levels, a block-breaking helper), step budget.
+The writer lists it once, with the paper's words:
+`"settings": {"Atari": {"quote": "We use the sticky action simulator setting", "conditions": ["sticky actions", "200M"]}}`
+(`"aka"` adds other names the claims use). Every claim whose sentence says one of its numbers, and that names one or two
+of these benchmarks in its text, quote, table or row (or in a `benchmark` field: a name, a list, or `[]` for none), must
+list each of the benchmark's conditions; a result measured otherwise says so in its own conditions and
+`"setting_exceptions": {"200M": "this one is the 12M model"}`. A job that reports numbers and has no `settings` is a
+WARN (`{}` when the paper runs one setup the claims already state), and so is a setting whose quote is not in paper.txt.
+The second reviewers kept finding these missing after every check had passed.
 
 End card (same schema): the strings of the last scene include the paper license, "not affiliated" (English jobs) and
 the narration voice; otherwise WARN.
+
+Title card (same schema, once `p2v preview` has run: the starter scene is not judged): the title (`titleCard({ title })`, or what the first scene draws at 80 px or more) is a part of
+the paper's title or contains the name the abstract introduces ("We present DreamerV3"); otherwise WARN. A shorter name
+("Dreamer") can be the family of methods or another paper. A `titleCard` with no `art`, or an `art` that draws nothing, is a WARN too: the
+title card carries one drawn picture of the paper's core idea (`scene-authoring.md`).
 
 Load, terms and labels (same schema; error types 11 and 12). WARN for: a subtitle with more than 2 numbers (counts of
 one digit do not count) or a narration sentence of more than 28 words, unless `claims.json` `"allow_load"` excuses the
@@ -62,7 +81,8 @@ first of them appears. WARN too for a gloss that only names the kind of thing (a
 not "another", "earlier", "model", "method" ...; naming another listed term counts), for the same gloss given to two
 entries, for a gloss that brings in another unexplained name ("pre-trained on the OXE dataset": say "on a large
 multi-robot dataset"), and for a gloss that is only drawn and drawn below 24 px (the preview records the size of every string; a
-gloss in footnote type is on screen and still not read); a `derived` or `opinion` claim whose
+gloss in footnote type is on screen and still not read); any line of text of 4 characters or more drawn under 16 px
+(a symbol such as "Q1" in a diagram may be smaller; the end card is left out); a `derived` or `opinion` claim whose
 `on_screen_label` is in no subtitle and no on-screen string of the scenes that use it (a label may describe the tag,
 "yellow tag 'our view'": then the quoted words have to be there).
 
@@ -75,7 +95,9 @@ To rule on. `build/VERIFY_auto.md` ends with rows `R-3fa9`, `R-0c21`, ... (the i
 text, so it changes when the sentence does): sentences and on-screen strings that contain an
 absolute (best, first, the only, beats, state of the art ...), a phrase whose kind of number is easy to get wrong
 ("40% better", "3 times faster", "succeeded 75%"), a lower-is-better metric next to a direction word, or a chart with
-no note on which way is better. They never
+no note on which way is better, or a label of a picture built step by step that comes in a sentence before the
+narration first names it (rule `reveal`: "Encoder" drawn while the narration still says "three networks"; the
+preview records when each string first shows). They never
 count as FAIL or WARN, and most are fine. The writer reads each against the paper before step 6; the verifier gives
 each id a verdict.
 
@@ -101,7 +123,14 @@ Verdict per claim: `ok` / `missing-qualifier` / `misleading` / `wrong`.
 
 ## Layer 4. Screen (verifier, with `build/preview_*.jpg` or `contact.jpg`)
 - On-screen numbers = subtitles = claims (same rounding everywhere).
+- On-screen names are the paper's names: the title card, labels, chart rows and legends call the method, its parts and
+  the baselines what the paper calls them (the abstract's name for the method, not the name of its family or an older
+  version). A wrong name is `wrong` even when no number is involved.
 - Approximations and opinions carry the `on_screen_label` shown in claims.json.
+- Every mark is explained: an arrow, slash, break in a bar, tick or icon has a label or a sentence that says what it means.
+  Two diagonal strokes across a bar with nothing saying "cut off" read as a stray line.
+- Motion is not on the sheets. What appears out of empty background in a single frame is found by `p2v preview`
+  (onscreen.json `pops`) and listed by `p2v check` before anyone reads the job.
 - Text does not overflow panels, collide, or sit under subtitles; nothing important is off-frame.
 - Every mechanism scene has a location cue first.
 
@@ -148,6 +177,10 @@ What it reads: a copy of the job in `build/review/r<N>/` (`paper.txt`, `meta.jso
 `onscreen.json`, the preview sheets, and `UPLOAD.md` / `upload.json` when a publishing add-on wrote them) with
 `PROMPT.md`, the brief. It does not get `VERIFY.md`, the scene code or this folder.
 
+A command-line verifier (`verifier=claude:<model>`, `codex`, `agy`, ...): `p2v verify` runs it in the job folder with
+`build/VERIFY_brief.md`, read-only, files its answer as a round of VERIFY.md with the `inputs:` line, and holds it to the
+same rules (a row for every id, no failing row under a PASS). The references it needs are copied to `build/refs/`.
+
 Who it is: `p2v models` (`reviewer=`). A subagent (`agent`, `agent:<model>`): the command stops with exit 5 and
 prints the prompt; the subagent writes `REPORT.md` in the packet; run the command again. Another command-line tool
 (`claude:<model>`, `codex`, `gemini`, `grok`, `cmd:<command>`): the command runs it in the packet folder, read-only,
@@ -172,7 +205,8 @@ What the writer does with it:
   it in the next round instead of comparing the new wording with the paper's prose and asking for the old one back.
 - The two readers require opposite changes to the same sentence, or the paper's prose contradicts its own table → do
   not pick a side: stop and report BLOCKED (needs user) with both passages.
-- Still BLOCKER after 2 rounds → stop and report BLOCKED (needs user) with the open rows. After the user decided:
+- Still BLOCKER after 3 rounds (the report, the check of the fixes, and one more) → stop and report BLOCKED (needs
+  user) with the open rows. After the user decided:
   `p2v review <id> --again`.
 
 `p2v render` refuses a job on the current schema until `REVIEW.md` ends in OK or MINOR for the files as they are now

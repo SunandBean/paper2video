@@ -26,7 +26,7 @@ All visuals are generated; every on-screen number traces back to a quote or tabl
 
 ## Install
 
-I tried several models while building it, but I wasn't happy with most of the results, so I only run it with Claude Opus 5.5 at medium effort.
+Interactive runs were built and tested with Claude Opus 5.5 at medium effort. Unattended runs can be written by another model, checked by the same two readers: see [Which models](#which-models).
 
 Requires Claude Code, git, Node 18+, Python 3.10-3.13 and about 1 GB of disk (Option B also uses curl). macOS or Linux; Korean videos on Linux need Noto Sans CJK.
 
@@ -74,15 +74,19 @@ Everything the skill does is also a terminal command, `p2v` in the skill folder:
 p2v doctor                 # folders and what is installed
 p2v smoke [--ko] [--short] # toolchain test, should end with ALL PASS (--short also renders a portrait fixture)
 p2v test                   # fast regression tests for the checker, the local server, frames, clean and shorts
-p2v run <arxiv link>       # unattended run through `claude -p` (for cron or another bot)
+p2v run <arxiv link> [--writer agy:gemini-4-neon-high]
+                           # unattended run (for cron or another bot): `claude -p`, or a headless Antigravity session
 p2v run short <job id>     # unattended vertical short of a finished job
-p2v run --selftest         # check that an unattended session writes under the jobs folder and nowhere in the skill
+p2v run --selftest [--writer ...]  # check that an unattended session writes under the jobs folder and nowhere in the skill
 p2v status <job>           # which step a job is at, and the next command
 p2v models                 # who writes, verifies and reviews, and which tools on this machine can review
-p2v models reviewer=codex  # the second reviewer: agent[:model] (a subagent), claude[:model], codex, gemini, grok,
-                           # cmd:<command>, or off; also verifier=agent[:model] and writer=<model> (for `p2v run`)
+p2v models reviewer=codex  # the second reviewer: agent[:model] (a subagent), claude[:model], codex, gemini, agy[:model],
+                           # grok, cmd:<command>, or off; also verifier=<the same> and writer=<model> | agy:<model> (for `p2v run`)
 p2v verify <job>           # verifier brief, then accepts VERIFY.md only for the files as they are now
 p2v review <job>           # second review by the chosen model -> jobs/<job>/REVIEW.md (OK, MINOR or BLOCKER)
+p2v bench run <arxiv id> --writers claude:sonnet,codex:gpt-6-luna,agy:gemini-4-neon-high
+                           # the same paper made by each writer model (any harness), same verifier and reviewer
+p2v bench score <dir>; p2v bench report <dir>   # grade every video blind, then one table: cost, rounds, checks, scores
 # a channel mark on shorts: <work folder>/brand/brand.json { "name", "logo", "position" } + the logo file (references/shorts.md)
 p2v render <job> [--workers N] [--gpu auto|cpu]   # GPU (Metal on macOS, Vulkan on Linux) and parallel pages by default
                            # build/frames is deleted once the MP4 checks out; --keep-frames keeps it
@@ -96,6 +100,37 @@ p2v figures <job> [--page N]   # list the images inside paper.pdf, or write thos
 p2v gpus                   # Linux: list GPUs; pick one with --gpu-device <n> (or P2V_GPU_DEVICE)
 p2v help                   # every command and option (fetch, check, tts, preview, collect, setup, paths, ...)
 ```
+
+## Which models
+
+Three roles, and each can be a different model: the **writer** reads the paper and makes the video, the **verifier**
+checks every claim against the paper, the **reviewer** reads the verified job once more, adversarially. `p2v models`
+shows who does what; the readers can be a subagent or another command-line tool on your machine.
+
+- `/paper2video` in Claude Code writes with the session's model.
+- `p2v run` writes without anyone watching: `--writer claude:<model>` (or a bare model) runs `claude -p`;
+  `--writer agy:<model>` runs the unmodified Antigravity CLI headless (`agy -p`), in the jobs folder, reading the skill
+  and denied every other write (`p2v run --selftest --writer agy:<model>` checks that). Its readers have to be
+  command-line tools, since such a session has no subagents to hand them to.
+
+What the checks and the readers are for is that the writer matters less. In blind comparisons on two papers (DreamerV3
+and DPO), the videos written by Gemini 4 Neon through Antigravity, verified by Claude Sonnet and reviewed by Gemini 4
+Carbon were judged ready to publish and ranked first, ahead of videos of the same papers made with earlier versions of
+this skill. That setup:
+
+```bash
+p2v models writer=agy:gemini-4-neon-high verifier=claude:sonnet reviewer=agy:gemini-4-carbon-high
+p2v run https://arxiv.org/abs/2305.18290
+```
+
+- Antigravity's quota is per account: two videos at once used it up in about an hour, and Claude models inside
+  Antigravity draw on a smaller separate quota. A run that hits it stops; the same command carries on after the reset,
+  as it does after Ctrl-C. To keep that quota for writing, read with Claude instead:
+  `reviewer=claude:claude-opus-5-5-high` (a claude model may end in an effort, which becomes `--effort`).
+- A run takes about an hour. On a Mac it keeps the machine awake (`caffeinate`), but a closed lid may still put it to
+  sleep, which stalls everything: keep it open.
+- `p2v bench run <arxiv id> --writers ...` makes the same paper with several writers under the same readers, to try
+  another model.
 
 ## What's inside
 
