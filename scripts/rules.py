@@ -723,6 +723,12 @@ UNIT = [
     (re.compile(r'\b(?:succe\w+|solve[sd]?)\b[^.;]{0,40}?\d[\d.,]*\s*(?:%|percent)|\d[\d.,]*\s*(?:%|percent)\s+of the time', re.I),
      'a success rate, or a score / task progress the paper names differently?'),
     (re.compile(r'\bgeometric mean\b', re.I), 'is "geometric mean" the paper\'s own name for this aggregate?'),
+    # a cost read as the cost of the whole benchmark when the paper's table gives it per game, per seed, per run (both writers of the
+    # same paper did it: "each ProcGen run took 16.1 GPU days", for 16 games at 16.1 each)
+    (re.compile(r'\d[\d.,]*\s*(?:(?:[ATHV]\d{2,3}|TPU(?:\s?v\d)?|GPU|accelerator|chip)s?[- ]?)+(?:days?|hours?|hrs?|weeks?|months?|years?)\b'
+                r'|\b\d[\d.,]*\s*(?:[ATHV]\d{2,3}\s*)?(?:GPUs?|TPUs?|chips?)\s+(?:for|over|in)\s+(?:about\s+)?\d[\d.,]*\s*(?:days?|hours?|weeks?)\b'
+                r'|\d[\d.,]*\s*(?:[kMGTPE]?FLOPs|(?:peta|exa|zetta)flops?|kWh|MWh)\b|\$\s?\d|\b\d[\d.,]*\s*(?:dollars|USD)\b', re.I),
+     'a cost: per what (one run, one seed, one task or game, one GPU) or in total, as the paper\'s table gives it? Does the sentence or the screen say so?'),
 ]
 LOWER_BETTER = re.compile(r'\b(error|loss|nll|perplexity|fid|collisions?|latency|wer|cer|rmse|mae|ade|fde|regret|failure rate|cost|violations?)\b', re.I)
 DIRECTION = re.compile(r'\b(highest|higher|lowest|lower|best|worst|better|worse|gains?|improv\w+|drop(?:s|ped)?|rises?|rose|increase[sd]?|decrease[sd]?)\b', re.I)

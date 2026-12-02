@@ -397,7 +397,8 @@ class BenchAndRemote(unittest.TestCase):
         self.assertEqual(bench.slug('opencode:ollama-local/qwen3.8:27b-mlx'), 'opencode-ollama-local-qwen3.8-27b-mlx')
         doc = bench.last_json('thinking... {"a": 1}\nfinal: {"id": "x", "scores": {"hook": 3}, "overall": 6}\n')
         self.assertEqual(doc['overall'], 6); self.assertIsNone(bench.last_json('no json here {oops'))
-        for said in ('ERROR: You hit your spend cap set by the owner of your workspace.', "You've hit your 5-hour limit · resets 7:30pm"):
+        for said in ('ERROR: You hit your spend cap set by the owner of your workspace.', "You've hit your 5-hour limit · resets 7:30pm",
+                     'error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h49m44s.'):
             self.assertTrue(bench.LIMIT.search(said), said)
         self.assertFalse(bench.LIMIT.search('the verifier asked to limit numbers per sentence'))
         argv, env = bench.harness_cmd('claude', 'sonnet', '/tmp/h', '2301.04104')   # the clean copy, not /paper2video (the installed skill)
@@ -408,6 +409,18 @@ class BenchAndRemote(unittest.TestCase):
         argv, _ = bench.harness_cmd('agy', 'gemini-4-neon-high', '/tmp/h', '2301.04104')
         allow = json.loads(argv[argv.index('--settings') + 1])['permissions']['allow']
         self.assertIn(f'command({bench.P2V})', allow); self.assertFalse(any('python' in a or 'rm' == a[8:-1] for a in allow))
+        # the agy reader: headless agy ends with no output at the first shell command it has no rule for, so reading ones are allowed
+        import review
+        argv = review.PRESETS['agy']('gemini-4-carbon-high', 'kick')
+        allow = json.loads(argv[argv.index('--settings') + 1])['permissions']['allow']
+        self.assertIn('command(ls)', allow); self.assertIn('plan', argv)
+        self.assertFalse(any(c[8:-1] in ('rm', 'mv', 'cp', 'sed', 'python', 'p2v') for c in allow))
+        with tempfile.TemporaryDirectory() as home:   # a session that changes nothing leaves the same progress
+            os.makedirs(os.path.join(home, 'jobs', 'x')); p0 = bench.progress(home)
+            open(os.path.join(home, 'jobs', 'x', 'build.log'), 'w').write('a reader failed')
+            self.assertEqual(bench.progress(home), p0)
+            open(os.path.join(home, 'jobs', 'x', 'script.json'), 'w').write('{}')
+            self.assertNotEqual(bench.progress(home), p0)
 
 
 class RuleRows(unittest.TestCase):
@@ -423,6 +436,12 @@ class RuleRows(unittest.TestCase):
         self.assertEqual(kinds('Drawing a path succeeded 75% of the time.'), ['unit'])
         self.assertEqual(kinds('That is 33% better than steering with new wording.'), ['unit'])
         self.assertEqual(kinds('It is 3 times faster.'), ['unit'])
+        for cost in ('Each ProcGen run took 16.1 GPU days on one A100.', 'Training takes 16.1 A100 GPU days on ProcGen.',
+                     'It learns diamonds using 1 GPU for 9 days.', 'Pretraining used 3.1e23 FLOPs.', 'The run cost $4,600 on TPU v3-8 chips.',
+                     'It trains in 12 TPUv4 chip-hours.'):
+            self.assertEqual(kinds(cost), ['unit'], cost)
+        for no_cost in ('It runs for 9 days of game time in 36,000 steps.', 'The agent sees 64 frames per step.', 'They used 8 GPUs.'):
+            self.assertEqual(kinds(no_cost), [], no_cost)
         self.assertEqual(kinds('It has the highest error of all compared methods.'), ['absolute', 'direction'])
         self.assertEqual(kinds('Stage one uses captions only, and text is decoded only when needed.'), [])
         self.assertEqual(kinds('There is no guarantee the path is correct; it is not always factual.'), [])

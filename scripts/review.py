@@ -71,12 +71,15 @@ CONFIG = os.path.join(WORK, 'p2v.config.json')
 ROLES = {'verifier': 'agent', 'reviewer': 'agent', 'writer': ''}
 KICK = ('You are the second reviewer of one explainer video. Follow PROMPT.md in the current folder exactly: read only the '
         'files in this folder, create or edit nothing. Your final answer is the report itself, ending with the review: line.')
+# Headless agy refuses any shell command it has no rule for and then returns nothing (a model that starts with `ls` ends there):
+# allow the commands that only read.
+AGY_READ = json.dumps({'permissions': {'allow': [f'command({c})' for c in 'ls cat head tail grep wc find sort uniq cut tr pwd echo file stat'.split()]}})
 # How each tool is run without a terminal, in the packet folder, reading only. {out} is a file the tool writes its last message to.
 PRESETS = {
     'claude': lambda m, k: ['claude', '-p', k, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--output-format', 'text'] + (['--model', m] if m else []) + ['--tools', 'Read,Glob,Grep'],
     'codex':  lambda m, k: ['codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '-C', '{dir}', '-o', '{out}'] + (['-m', m] if m else []) + [k],
     'gemini': lambda m, k: ['gemini', '-p', k, '-o', 'text', '--skip-trust'] + (['-m', m] if m else []),
-    'agy':    lambda m, k: ['agy', '--print', k, '--mode', 'plan', '--output-format', 'text'] + (['--model', m] if m else []),
+    'agy':    lambda m, k: ['agy', '--print', k, '--mode', 'plan', '--settings', AGY_READ, '--output-format', 'text'] + (['--model', m] if m else []),
     'grok':   lambda m, k: ['grok', '--prompt-file', '{prompt}', '--cwd', '{dir}', '--permission-mode', 'dontAsk', '--no-subagents', '--disable-web-search', '--output-format', 'plain'] + (['-m', m] if m else []),
 }
 VERIFY_KICK = ('You are the verifier of one explainer video. You did not write it. Follow build/VERIFY_brief.md in the current folder exactly: read only the '

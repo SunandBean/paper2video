@@ -143,7 +143,7 @@ check or the verifier asks for it. `{p2v} status {job}` says the next command. E
 '''
 MAX_RESUMES = 5   # a session that ends early is started again on the same files, as a person would type "go on"; counted per writer
 # a session the provider refused (a spend cap, a usage limit) says nothing about the writer: the run stops there, to be resumed
-LIMIT = re.compile(r'spend cap|usage limit|hit your [0-9-]+ ?hour limit|out of usage credits|rate limit exceeded|quota exceeded|insufficient_quota', re.I)
+LIMIT = re.compile(r'spend cap|usage limit|hit your [0-9-]+ ?hour limit|out of usage credits|rate limit exceeded|quota (?:exceeded|reached)|RESOURCE_EXHAUSTED|insufficient_quota', re.I)
 
 def skill_copy(base):
     """A copy of the skill with only what git tracks (and new files not ignored), working-tree versions, plus a link to
@@ -178,7 +178,7 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
     started = old.get('started') or datetime.datetime.now().isoformat(timespec='seconds'); code = old.get('exit')
     handed = old.get('handed_over_after')       # two models: the session after which the second one took over
     phase_sessions = dict(old.get('phase_sessions') or {})
-    print(f'[{spec}] {"resumed" if old else "started"} in {home}', flush=True)
+    print(f'[{spec}] {"resumed" if old else "started"} in {home}', flush=True); idle = 0
     with open(os.path.join(home, 'writer.log'), 'a', encoding='utf-8') as log:
         while spent < until and sessions <= last_session:
             if sessions and facts(home).get('reached') == 'video': break
@@ -194,7 +194,7 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
             log.write(f'\n===== session {sessions + 1}{" (resume)" if sessions else ""}{f" [{m}]" if len(models) > 1 else ""} =====\n'); log.flush()
             # claude prints one JSON document (result, cost, tokens): kept per session, its result text goes to the log
             out = open(os.path.join(home, 'logs', f'session-{sessions + 1}-{slug(m)}.json'), 'w', encoding='utf-8') if harness == 'claude' else log
-            t0 = time.time(); mark = log.tell()
+            t0 = time.time(); mark = log.tell(); before = progress(home)
             try: code = subprocess.run(argv, cwd=home, env={**env, **extra}, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT if out is log else log, timeout=max(60, until - spent)).returncode
             except subprocess.TimeoutExpired: code = 'timeout'
             except OSError as e: code = f'not started ({e})'; spent += time.time() - t0; sessions += 1; break
@@ -208,6 +208,11 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
             with open(log.name, encoding='utf-8', errors='replace') as f: f.seek(mark); said = f.read()
             if time.time() - t0 < 120 and LIMIT.search(said):
                 code = 'limit'; print(f'[{spec}] the provider refused the session ({LIMIT.search(said).group(0)}): stopped, resume later', flush=True); break
+            # two sessions in a row that change nothing are stuck on something outside the writer (a reader tool that
+            # fails, a step that cannot run): starting more only spends them; fix it and resume
+            idle = idle + 1 if progress(home) == before else 0
+            if idle >= 2:
+                code = 'stuck'; print(f'[{spec}] two sessions in a row changed nothing (see the end of writer.log): stopped, fix what blocks it and resume', flush=True); break
     if server: server.terminate()
     doc = {'writer': spec, 'paper': paper, 'started': started, 'minutes': round(spent / 60, 1), 'sessions': sessions, 'exit': code, **readers}
     if len(models) > 1: doc.update(handed_over_after=handed, phase_sessions=phase_sessions)
@@ -222,6 +227,12 @@ def cmd_run(args):
     readers = {'verifier': opt('--verifier', 'claude:opus'), 'reviewer': opt('--reviewer', 'codex')}
     par, minutes = int(opt('--parallel', '3')), int(opt('--minutes', '120'))
     os.makedirs(base, exist_ok=True)
+    # a Mac that goes to sleep halfway (idle, or the lid closed on power) runs the writers only in its short dark wakes: a
+    # night run that should take an hour took three, readers' timeouts (a clock that stops in sleep) never fired, and
+    # every stream was reset on wake. Keep it awake while this runs (a closed lid may still put it to sleep).
+    if sys.platform == 'darwin' and shutil.which('caffeinate'):
+        subprocess.Popen(['caffeinate', '-ims', '-w', str(os.getpid())])
+        print('the Mac is kept awake while this runs (caffeinate); keep the lid open')
     global SKILL, P2V
     SKILL = skill_copy(base); P2V = os.path.join(SKILL, 'p2v')
     print(f'skill: a clean copy in {SKILL} (no jobs of your own)')
@@ -248,6 +259,15 @@ def job_of(home):
     J = os.path.join(home, 'jobs')
     ids = [d for d in (os.listdir(J) if os.path.isdir(J) else []) if not d.startswith('_') and os.path.isdir(os.path.join(J, d))]
     return os.path.join(J, ids[0]) if ids else None
+
+AUTHORED = ('BRIEF.md', 'script.json', 'claims.json', 'scenes.js', 'VERIFY.md', 'REVIEW.md')
+def progress(home):
+    """What a session leaves behind when it got anywhere: the files the writer and the readers write, and the videos."""
+    J = job_of(home); out = []
+    for p in [os.path.join(J, f) for f in AUTHORED] if J else []:
+        if os.path.exists(p): st = os.stat(p); out.append((p, st.st_mtime_ns, st.st_size))
+    V = os.path.join(home, 'videos')
+    return out + sorted(os.listdir(V) if os.path.isdir(V) else [])
 
 def facts(home):
     import rules
