@@ -75,8 +75,17 @@ KICK = ('You are the second reviewer of one explainer video. Follow PROMPT.md in
 # allow the commands that only read.
 AGY_READ = json.dumps({'permissions': {'allow': [f'command({c})' for c in 'ls cat head tail grep wc find sort uniq cut tr pwd echo file stat'.split()]}})
 # How each tool is run without a terminal, in the packet folder, reading only. {out} is a file the tool writes its last message to.
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+
+def claude_model(m):
+    """The claude CLI's --model and --effort flags for a model name that may end in an effort, as Antigravity's names do:
+    'claude-opus-5-5-high' -> ['--model', 'claude-opus-5-5', '--effort', 'high']; 'sonnet' -> ['--model', 'sonnet']."""
+    base, _, effort = (m or '').rpartition('-')
+    if base and effort in EFFORTS: return ['--model', base, '--effort', effort]
+    return ['--model', m] if m else []
+
 PRESETS = {
-    'claude': lambda m, k: ['claude', '-p', k, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--output-format', 'text'] + (['--model', m] if m else []) + ['--tools', 'Read,Glob,Grep'],
+    'claude': lambda m, k: ['claude', '-p', k, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--output-format', 'text'] + claude_model(m) + ['--tools', 'Read,Glob,Grep'],
     'codex':  lambda m, k: ['codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '-C', '{dir}', '-o', '{out}'] + (['-m', m] if m else []) + [k],
     'gemini': lambda m, k: ['gemini', '-p', k, '-o', 'text', '--skip-trust'] + (['-m', m] if m else []),
     'agy':    lambda m, k: ['agy', '--print', k, '--mode', 'plan', '--settings', AGY_READ, '--output-format', 'text'] + (['--model', m] if m else []),
@@ -117,12 +126,13 @@ def cmd_models(args):
         os.makedirs(WORK, exist_ok=True)
         with open(CONFIG, 'w', encoding='utf-8') as f: json.dump(doc, f, indent=1); f.write('\n')
     v, r, w = role_spec('verifier'), role_spec('reviewer'), role_spec('writer')
-    print('writer    ' + (w['spec'] + '   (used by `p2v run`)' if w['spec'] else "the session's model   (`p2v run` passes no --model; set writer=<model> to change that)"))
+    print('writer    ' + (w['spec'] + '   (used by `p2v run`)' if w['spec'] else "the session's model   (`p2v run` passes no --model; set writer=<model>, or writer=agy:<model> for a headless Antigravity session)"))
     print(f'verifier  {v["spec"]}' + ('' if v['via'] != 'agent' or v.get('model') else '   (a subagent; pick another model than the writer where the session offers one)'))
     print(f'reviewer  {r["spec"]}' + ('' if r['via'] != 'agent' or r.get('model') else '   (a subagent; pick another model than the writer and the verifier where the session offers one)'))
     found = [n for n in PRESETS if shutil.which(n)]
     print(f'\ntools on this machine that can review: {", ".join(found) or "none"}')
-    print(f'set with: p2v models reviewer=<agent[:model] | {"|".join(PRESETS)}[:model] | cmd:<command> | off>   verifier=<the same, never off>   writer=<[harness:]model>')
+    print(f'set with: p2v models reviewer=<agent[:model] | {"|".join(PRESETS)}[:model] | cmd:<command> | off>   verifier=<the same, never off>   writer=<[harness:]model>'
+          '\n  a claude model may end in an effort (low, medium, high, xhigh, max), e.g. reviewer=claude:claude-opus-5-5-high')
     print(f'file: {CONFIG}' + ('' if os.path.exists(CONFIG) else ' (not written yet: defaults)') + '. P2V_REVIEWER, P2V_VERIFIER and P2V_WRITER override it for one run.')
     print('A reviewer earns its cost by being a different model from the writer and the verifier: a second pass by the same model mostly agrees with the first.')
     return 0

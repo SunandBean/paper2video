@@ -61,9 +61,20 @@ def confine(argv, home):
                + ''.join(f'(allow file-read* file-write* (subpath {q(p)}))' for p in keep))   # the last rule that matches wins
     return ['sandbox-exec', '-p', profile, *argv]
 
-def harness_cmd(harness, model, home, paper, lead=''):
-    """(argv, extra environment) for one unattended run of the whole skill in `home`."""
-    prompt = lead + PROMPT.format(root=SKILL, paper=paper, jobs=os.path.join(home, 'jobs'))
+def agy_settings(guard=()):
+    """agy's rules for an unattended writer. Headless agy refuses a command it has no rule for, and that ends the run: p2v
+    and plain file commands are allowed, nothing else. `guard`: paths it may read but not write (the real skill folder
+    and the work folder around the jobs, for `p2v run`); a deny rule is a refusal the session goes on after, where a
+    write outside its workspace with no rule would end it. A deny outranks any allow, so the jobs folder is never in it."""
+    p2v = sorted({P2V, os.path.realpath(P2V)})
+    allow = [f'command({p})' for p in p2v] + [f'command({c})' for c in AGY_COMMANDS.split()]
+    allow += [f'read_file({p})' for p in sorted({SKILL, os.path.realpath(SKILL)})] if guard else []
+    return {'permissions': {'allow': allow, 'deny': [f'write_file({p})' for p in guard]}}
+
+def harness_cmd(harness, model, home, paper, lead='', jobs=None, guard=(), prompt=None):
+    """(argv, extra environment) for one unattended run of the whole skill in `home` (writing under `jobs`, home/jobs by
+    default). `guard` (agy only, for `p2v run`): run in the real skill folder, which is read but never written."""
+    prompt = prompt or lead + PROMPT.format(root=SKILL, paper=paper, jobs=jobs or os.path.join(home, 'jobs'))
     if harness == 'claude':
         # Not `p2v run`: its /paper2video resolves to the installed skill (often a link to the real folder, with the user's
         # own jobs next to it). The session follows the clean copy's SKILL.md like the other harnesses; reading or editing
@@ -74,15 +85,16 @@ def harness_cmd(harness, model, home, paper, lead=''):
         if any(real(home).startswith(h + os.sep) for h in hidden): sys.exit(f'p2v bench: {home} is inside {hidden}: use a --dir outside it')
         allow = [f'Bash({P2V} *)', f'Bash({real(P2V)} *)', 'Bash(ls *)', 'Read', 'Glob', 'Grep'] + [f'Edit(/{j}/**)' for j in sorted({jobs, real(jobs)})]
         deny = ['Skill', 'Task', 'Agent'] + [f'{t}(/{h}/**)' for h in hidden for t in ('Read', 'Edit')]
-        return ['claude', '-p', prompt, '--model', model, '--permission-mode', 'dontAsk', '--allowedTools', ','.join(allow),
+        import review
+        return ['claude', '-p', prompt, *review.claude_model(model), '--permission-mode', 'dontAsk', '--allowedTools', ','.join(allow),
                 '--disallowedTools', ','.join(deny), '--add-dir', SKILL, '--output-format', 'json'], {}
     if harness == 'codex':  return ['codex', 'exec', '--skip-git-repo-check', '-C', home, '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', '-m', model, prompt], {}
     if harness == 'agy':
-        # headless agy refuses a command it has no rule for, and that ends the run: p2v and plain file commands are allowed, nothing else
-        allow = {'permissions': {'allow': [f'command({P2V})'] + [f'command({c})' for c in AGY_COMMANDS.split()]}}
         note = (f'\n- Shell: only {P2V} and these commands are allowed: {AGY_COMMANDS.replace(" ", ", ")}. Any other command is refused and ends the run, '
                 'so do not try one (no python, no node, no rm), and run one command per call (no `;`, `&&` or `|` chains).')
-        return ['agy', '--print', prompt + note, '--model', model, '--mode', 'accept-edits', '--add-dir', SKILL, '--settings', json.dumps(allow), '--output-format', 'text'], {}
+        # the bench's skill is a copy and joins the workspace; the real one (guard) is only read
+        where = [] if guard else ['--add-dir', SKILL]
+        return ['agy', '--print', prompt + note, '--model', model, '--mode', 'accept-edits', *where, '--settings', json.dumps(agy_settings(guard)), '--output-format', 'text'], {}
     if harness == 'cursor': return confine(['cursor-agent', '-p', prompt, '--model', model, '--workspace', home, '--force', '--trust', '--output-format', 'text'], home), {}
     if harness == 'grok':     # headless grok runs only what a rule allows: p2v, listing files, and its own file tools inside the work folder
         rules_ = [f'Bash({P2V} *)', 'Bash(ls *)', 'Read', f'Write({home}/**)', f'Edit({home}/**)']
@@ -145,6 +157,12 @@ MAX_RESUMES = 5   # a session that ends early is started again on the same files
 # a session the provider refused (a spend cap, a usage limit) says nothing about the writer: the run stops there, to be resumed
 LIMIT = re.compile(r'spend cap|usage limit|hit your [0-9-]+ ?hour limit|out of usage credits|rate limit exceeded|quota (?:exceeded|reached)|RESOURCE_EXHAUSTED|insufficient_quota', re.I)
 
+def refused(said, seconds):
+    """The provider's refusal, if a session ended on one: a short session that says so, or any session whose last lines do
+    (a quota used up halfway through a long one). The match is the reason; None when the writer just stopped."""
+    m = LIMIT.search(said) if seconds < 120 else None
+    return m or LIMIT.search(said[-800:])
+
 def skill_copy(base):
     """A copy of the skill with only what git tracks (and new files not ignored), working-tree versions, plus a link to
     the installed tools. The skill folder of the person running the bench also holds their own finished jobs, among
@@ -158,6 +176,22 @@ def skill_copy(base):
     if os.path.isdir(os.path.join(ROOT, '.tools')): os.symlink(os.path.join(ROOT, '.tools'), os.path.join(dst, '.tools'))
     return dst
 
+def step_server(d, env):
+    """The steps a confined shell cannot run (browser, readers, tools folder): a server outside, answering requests that the
+    session's p2v leaves as files in d (no socket needed). Sets P2V_REMOTE in env; returns the process, to terminate."""
+    server = subprocess.Popen([sys.executable, os.path.join(SKILL, 'scripts', 'remote.py'), 'serve', '--dir', d], env=env, stdout=subprocess.PIPE, text=True)
+    k, _, v = server.stdout.readline().strip().removeprefix('export ').partition('=')
+    env[k] = v
+    return server
+
+def keep_awake():
+    """A Mac that goes to sleep halfway (idle, or the lid closed on power) runs a session only in its short dark wakes: a
+    night run that should take an hour took three, readers' timeouts (a clock that stops in sleep) never fired, and every
+    stream was reset on wake. Keep it awake while this process runs (a closed lid may still put it to sleep)."""
+    if sys.platform == 'darwin' and shutil.which('caffeinate'):
+        subprocess.Popen(['caffeinate', '-ims', '-w', str(os.getpid())])
+        print('the Mac is kept awake while this runs (caffeinate); keep the lid open', flush=True)
+
 def run_one(spec, paper, base, readers, minutes, resume=False):
     """One writer: a session, then (while the video does not exist and time is left) new sessions on the same files.
     Every writer gets the same rule, so how often it had to be restarted is part of what is compared."""
@@ -166,11 +200,7 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
     home = os.path.join(base, slug(spec)); os.makedirs(os.path.join(home, 'jobs'), exist_ok=True); os.makedirs(os.path.join(home, 'logs'), exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith('P2V_') or k.startswith('P2V_BENCH_')}
     env.update({'P2V_HOME': home, 'P2V_VERIFIER': readers['verifier'], 'P2V_REVIEWER': readers['reviewer'], 'PWD': home})   # PWD: opencode starts from it
-    server = None
-    if harness != 'claude':   # the steps a confined shell cannot run: a server outside, for this work folder only (files: no socket needed)
-        server = subprocess.Popen([sys.executable, os.path.join(SKILL, 'scripts', 'remote.py'), 'serve', '--dir', os.path.join(home, '.p2v-requests')], env=env, stdout=subprocess.PIPE, text=True)
-        k, _, v = server.stdout.readline().strip().removeprefix('export ').partition('=')
-        env[k] = v
+    server = step_server(os.path.join(home, '.p2v-requests'), env) if harness != 'claude' else None
     old = read_json(os.path.join(home, 'bench.json'), {}) if resume else {}
     sessions, spent = old.get('sessions', 1 if old else 0), old.get('minutes', 0) * 60
     # a resume gets its own budget (time and restarts) on top of what was spent; the totals stay in bench.json
@@ -206,8 +236,9 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
             if code == 'timeout': break
             log.flush()
             with open(log.name, encoding='utf-8', errors='replace') as f: f.seek(mark); said = f.read()
-            if time.time() - t0 < 120 and LIMIT.search(said):
-                code = 'limit'; print(f'[{spec}] the provider refused the session ({LIMIT.search(said).group(0)}): stopped, resume later', flush=True); break
+            why = refused(said, time.time() - t0)
+            if why:
+                code = 'limit'; print(f'[{spec}] the provider refused the session ({why.group(0)}): stopped, resume later', flush=True); break
             # two sessions in a row that change nothing are stuck on something outside the writer (a reader tool that
             # fails, a step that cannot run): starting more only spends them; fix it and resume
             idle = idle + 1 if progress(home) == before else 0
@@ -227,12 +258,7 @@ def cmd_run(args):
     readers = {'verifier': opt('--verifier', 'claude:opus'), 'reviewer': opt('--reviewer', 'codex')}
     par, minutes = int(opt('--parallel', '3')), int(opt('--minutes', '120'))
     os.makedirs(base, exist_ok=True)
-    # a Mac that goes to sleep halfway (idle, or the lid closed on power) runs the writers only in its short dark wakes: a
-    # night run that should take an hour took three, readers' timeouts (a clock that stops in sleep) never fired, and
-    # every stream was reset on wake. Keep it awake while this runs (a closed lid may still put it to sleep).
-    if sys.platform == 'darwin' and shutil.which('caffeinate'):
-        subprocess.Popen(['caffeinate', '-ims', '-w', str(os.getpid())])
-        print('the Mac is kept awake while this runs (caffeinate); keep the lid open')
+    keep_awake()
     global SKILL, P2V
     SKILL = skill_copy(base); P2V = os.path.join(SKILL, 'p2v')
     print(f'skill: a clean copy in {SKILL} (no jobs of your own)')
@@ -261,12 +287,12 @@ def job_of(home):
     return os.path.join(J, ids[0]) if ids else None
 
 AUTHORED = ('BRIEF.md', 'script.json', 'claims.json', 'scenes.js', 'VERIFY.md', 'REVIEW.md')
-def progress(home):
+def progress(home, J=None, videos=None):
     """What a session leaves behind when it got anywhere: the files the writer and the readers write, and the videos."""
-    J = job_of(home); out = []
+    J = J or job_of(home); out = []
     for p in [os.path.join(J, f) for f in AUTHORED] if J else []:
         if os.path.exists(p): st = os.stat(p); out.append((p, st.st_mtime_ns, st.st_size))
-    V = os.path.join(home, 'videos')
+    V = videos or os.path.join(home, 'videos')
     return out + sorted(os.listdir(V) if os.path.isdir(V) else [])
 
 def facts(home):

@@ -91,9 +91,11 @@ Re-runs: steps 7, 8, 11, 12 are idempotent. Any change to `script.json`, `claims
 ## Who writes, who verifies, who reviews
 `${CLAUDE_SKILL_DIR}/p2v models` shows the three roles and the tools on this machine that can review; `p2v models reviewer=<spec>`
 (or `verifier=`, `writer=`) sets one, in `<work>/p2v.config.json`.
-- **Writer**: the session's model (for `p2v run`: `writer=<model>`). The checks, the generated briefs and the two readers are what
-  keep a cheaper writer's video correct; what a cheaper writer costs is more fix rounds and plainer custom scenes.
-- **Verifier**: always a subagent of the session (it opens the preview sheets). `verifier=agent:<model>` names its model.
+- **Writer**: the session's model (for `p2v run`: `writer=<model>`, or `writer=agy:<model>` for a headless Antigravity session,
+  which needs command-line readers). The checks, the generated briefs and the two readers are what keep another writer's
+  video correct: in blind comparisons Gemini 4 Neon through Antigravity, verified by `claude:sonnet` and reviewed by
+  `agy:gemini-4-carbon-high`, was judged ready to publish on two papers.
+- **Verifier**: by default a subagent of the session (it opens the preview sheets). `verifier=agent:<model>` names its model.
 - **Reviewer**: `agent` or `agent:<model>` (a subagent), `claude:<model>`, `codex`, `gemini`, `agy`, `grok` (that tool, run
   read-only in a copy of the files), `cmd:<command>` (any other tool; `{dir}`, `{prompt}` and `{out}` are filled in), or `off`.
   The verifier takes the same values except `off`; a command-line verifier is run by `p2v verify` itself, so a writer in any

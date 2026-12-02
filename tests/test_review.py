@@ -401,6 +401,11 @@ class BenchAndRemote(unittest.TestCase):
                      'error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h49m44s.'):
             self.assertTrue(bench.LIMIT.search(said), said)
         self.assertFalse(bench.LIMIT.search('the verifier asked to limit numbers per sentence'))
+        # a quota used up halfway through a long session ends it with the error: that is a refusal too, not a writer that stopped
+        long_ = 'Wrote BRIEF.md and the script. ' * 200 + '\nerror: Individual quota reached. Resets in 3h22m14s.\nAGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}\n'
+        self.assertTrue(bench.refused(long_, 900))
+        self.assertFalse(bench.refused('The ProcGen paragraph mentions a quota exceeded once. ' + 'More report text. ' * 100, 900))
+        self.assertTrue(bench.refused('error: Individual quota reached.', 5))
         argv, env = bench.harness_cmd('claude', 'sonnet', '/tmp/h', '2301.04104')   # the clean copy, not /paper2video (the installed skill)
         self.assertEqual(argv[:2], ['claude', '-p']); self.assertIn('SKILL.md', argv[2]); self.assertEqual(argv[argv.index('--model') + 1], 'sonnet')
         deny = argv[argv.index('--disallowedTools') + 1]
@@ -415,6 +420,49 @@ class BenchAndRemote(unittest.TestCase):
         allow = json.loads(argv[argv.index('--settings') + 1])['permissions']['allow']
         self.assertIn('command(ls)', allow); self.assertIn('plan', argv)
         self.assertFalse(any(c[8:-1] in ('rm', 'mv', 'cp', 'sed', 'python', 'p2v') for c in allow))
+        # a claude model may end in an effort, as Antigravity's names do: it becomes --effort, for the readers and the bench writers
+        argv = review.PRESETS['claude']('claude-opus-5-5-high', 'kick')
+        self.assertEqual(argv[argv.index('--model') + 1], 'claude-opus-5-5'); self.assertEqual(argv[argv.index('--effort') + 1], 'high')
+        self.assertNotIn('--effort', review.PRESETS['claude']('sonnet', 'kick')); self.assertNotIn('--model', review.PRESETS['claude']('', 'kick'))
+        self.assertEqual(review.claude_model('opus-xhigh'), ['--model', 'opus', '--effort', 'xhigh'])
+        argv, _ = bench.harness_cmd('claude', 'sonnet-medium', tempfile.gettempdir() + '/p2v-bench-x', '2301.04104')
+        self.assertEqual(argv[argv.index('--model') + 1], 'sonnet'); self.assertEqual(argv[argv.index('--effort') + 1], 'medium')
+        # p2v run with an agy writer: the real skill is read, never written, and the jobs folder (inside it in a dev checkout) is not denied
+        import writer
+        with tempfile.TemporaryDirectory() as w:
+            os.makedirs(os.path.join(w, 'jobs')); os.makedirs(os.path.join(w, 'videos')); open(os.path.join(w, 'p2v.config.json'), 'w').write('{}')
+            old = (writer.WORK, writer.JOBS)
+            try:
+                writer.WORK, writer.JOBS = w, os.path.join(w, 'jobs')
+                guard = writer.guard_paths()
+            finally: writer.WORK, writer.JOBS = old
+            self.assertIn(os.path.join(w, 'videos'), guard); self.assertIn(os.path.join(w, 'p2v.config.json'), guard)
+            self.assertIn(os.path.join(ROOT, 'scripts'), guard); self.assertIn(os.path.join(ROOT, 'SKILL.md'), guard)
+            self.assertFalse(any(p == os.path.join(w, 'jobs') or os.path.join(w, 'jobs').startswith(p + os.sep) for p in guard))
+            argv, _ = bench.harness_cmd('agy', 'gemini-4-neon-high', w, '2305.18290', jobs=os.path.join(w, 'jobs'), guard=guard)
+            rules_ = json.loads(argv[argv.index('--settings') + 1])['permissions']
+            self.assertNotIn('--add-dir', argv); self.assertIn(f'read_file({bench.SKILL})', rules_['allow'])
+            self.assertIn(f'write_file({os.path.join(ROOT, "scripts")})', rules_['deny']); self.assertIn(os.path.join(w, 'jobs'), argv[2])
+        with self.assertRaises(SystemExit): writer.main(['cursor:x', '2305.18290'])   # only the harnesses tested in the real skill folder
+        # a run that is killed (or Ctrl-C) stops its session and still writes the summary, so the next run carries on
+        import signal, threading, types, contextlib, io, time
+        with tempfile.TemporaryDirectory() as w:
+            keep = (writer.WORK, writer.JOBS, writer.VIDEOS, writer.readers_or_exit, bench.harness_cmd, bench.step_server, bench.keep_awake)
+            handler = signal.getsignal(signal.SIGTERM)
+            try:
+                writer.WORK, writer.JOBS, writer.VIDEOS = w, os.path.join(w, 'jobs'), os.path.join(w, 'videos')
+                writer.readers_or_exit = lambda: ({'spec': 'claude:sonnet'}, {'spec': 'agy:gemini-4-carbon-high'})
+                bench.harness_cmd = lambda *a, **k: (['sleep', '30'], {})
+                bench.step_server = lambda d, env: types.SimpleNamespace(terminate=lambda: None)
+                bench.keep_awake = lambda: None
+                threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGTERM)).start()
+                t0 = time.time()
+                with contextlib.redirect_stdout(io.StringIO()) as out: code = writer.run('agy', 'gemini-4-neon-high', ['2305.18290'])
+            finally:
+                writer.WORK, writer.JOBS, writer.VIDEOS, writer.readers_or_exit, bench.harness_cmd, bench.step_server, bench.keep_awake = keep
+                signal.signal(signal.SIGTERM, handler)
+            self.assertLess(time.time() - t0, 20); self.assertEqual(code, 1); self.assertIn('carries on', out.getvalue())
+            self.assertEqual(json.load(open(os.path.join(w, 'logs', '2305.18290.json')))['exit'], 'interrupted')
         with tempfile.TemporaryDirectory() as home:   # a session that changes nothing leaves the same progress
             os.makedirs(os.path.join(home, 'jobs', 'x')); p0 = bench.progress(home)
             open(os.path.join(home, 'jobs', 'x', 'build.log'), 'w').write('a reader failed')
