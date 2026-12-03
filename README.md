@@ -125,7 +125,8 @@ p2v run https://arxiv.org/abs/2305.18290
 
 - Antigravity's quota is per account: two videos at once used it up in about an hour, and Claude models inside
   Antigravity draw on a smaller separate quota. A run that hits it stops; the same command carries on after the reset,
-  as it does after Ctrl-C. To keep that quota for writing, read with Claude instead:
+  as it does after Ctrl-C. A server too busy for the model ("no capacity") is waited out, up to about 25 minutes.
+  To keep the quota for writing, read with Claude instead:
   `reviewer=claude:claude-opus-5-5-high` (a claude model may end in an effort, which becomes `--effort`).
 - A run takes about an hour. On a Mac it keeps the machine awake (`caffeinate`), but a closed lid may still put it to
   sleep, which stalls everything: keep it open.

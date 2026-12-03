@@ -9,7 +9,8 @@ than claude. The session starts in the jobs folder, reads the skill folder, and 
 skill and the rest of the work folder are denied). The verifier and the reviewer have to be command-line tools
 (`p2v models verifier=claude:sonnet reviewer=agy:gemini-4-carbon-high`): such a session has no subagents of the
 session to hand them to. As in `p2v bench`, a session that ends before the video exists is started again on the same
-files, and a provider limit (a used-up quota) or two sessions in a row that change nothing stop the run.
+files (after a wait, when the server was too busy for the model), and a provider limit (a used-up quota) or two sessions
+in a row that change nothing stop the run.
 Log: <work>/logs/<job>.writer.log (every session), <work>/logs/<job>.json (the summary).
 """
 import glob, json, os, re, signal, subprocess, sys, time
@@ -96,11 +97,12 @@ def run(harness, model, request):
     env = {k: val for k, val in os.environ.items() if k not in ('P2V_REMOTE', 'P2V_REMOTE_TOKEN')}
     server = bench.step_server(os.path.join(logs, f'.requests-{job}'), env)
     guard, started, spent, sessions, idle, code = guard_paths(), time.time(), 0.0, 0, 0, None
+    waits = waited = 0                                  # sessions the server was too busy for: in a row, and in all
     again = os.path.isdir(J) and not finished(J, job)   # a run stopped earlier (a quota, a stuck step): its first session carries on
     signal.signal(signal.SIGTERM, interrupt)            # a kill ends like Ctrl-C: the session stops, the summary is still written
     try:
         with open(log_path, 'a', encoding='utf-8') as log:
-            while spent < MINUTES * 60 and sessions <= bench.MAX_RESUMES:
+            while spent < MINUTES * 60 and sessions - waited <= bench.MAX_RESUMES:
                 if sessions and finished(J, job): break
                 lead = bench.RESUME.format(paper=paper, jobs=JOBS, p2v=bench.P2V, job=job) if sessions or again else ''
                 argv, extra = bench.harness_cmd(harness, model, WORK, paper, lead=lead, jobs=JOBS, guard=guard)
@@ -115,6 +117,14 @@ def run(harness, model, request):
                 why = bench.refused(said, time.time() - t0)
                 if why:
                     code = 'limit'; print(f'p2v run: the provider refused the session ({why.group(0)}). Run the same command again later: it carries on', flush=True); break
+                why = bench.busy(said)
+                if why:
+                    if waits == len(bench.BUSY_WAITS):
+                        code = 'busy'; print(f'p2v run: the server stayed busy ({why.group(0)}). Run the same command again later: it carries on', flush=True); break
+                    pause = bench.BUSY_WAITS[waits]; waits += 1; waited += 1
+                    print(f'p2v run: the server is busy ({why.group(0)}): trying again in {pause // 60} min', flush=True)
+                    time.sleep(pause); continue
+                waits = 0
                 idle = idle + 1 if bench.progress(WORK, J, VIDEOS) == before else 0
                 if idle >= 2:
                     code = 'stuck'; print(f'p2v run: two sessions in a row changed nothing (the end of {log_path} says why). Fix that and run the same command again', flush=True); break

@@ -406,6 +406,15 @@ class BenchAndRemote(unittest.TestCase):
         self.assertTrue(bench.refused(long_, 900))
         self.assertFalse(bench.refused('The ProcGen paragraph mentions a quota exceeded once. ' + 'More report text. ' * 100, 900))
         self.assertTrue(bench.refused('error: Individual quota reached.', 5))
+        # a server too busy for the model is waited out, not a refusal (it passes in a minute) and not a writer that stopped
+        agy503 = ('Wrote BRIEF.md. ' * 100 + '\nerror: Our servers are experiencing high traffic right now, please try again in a minute. '
+                  '(UNAVAILABLE (code 503): No capacity available for model gemini-4-neon-high on the server)\n'
+                  'AGY_ERROR: {"short_error":"UNAVAILABLE (code 503)","status":"UNAVAILABLE","error_code":503,"retryable":true}\n')
+        for said in (agy503, 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'):
+            self.assertTrue(bench.busy(said), said); self.assertFalse(bench.refused(said, 30), said)
+        for said in ('The narration overloaded the listener with seven numbers; cut to two.', 'Table 3: 503 samples, 529 tokens on average.',
+                     'error: Individual quota reached. Resets in 3h22m14s.'):
+            self.assertFalse(bench.busy(said), said)
         argv, env = bench.harness_cmd('claude', 'sonnet', '/tmp/h', '2301.04104')   # the clean copy, not /paper2video (the installed skill)
         self.assertEqual(argv[:2], ['claude', '-p']); self.assertIn('SKILL.md', argv[2]); self.assertEqual(argv[argv.index('--model') + 1], 'sonnet')
         deny = argv[argv.index('--disallowedTools') + 1]
@@ -444,25 +453,38 @@ class BenchAndRemote(unittest.TestCase):
             self.assertNotIn('--add-dir', argv); self.assertIn(f'read_file({bench.SKILL})', rules_['allow'])
             self.assertIn(f'write_file({os.path.join(ROOT, "scripts")})', rules_['deny']); self.assertIn(os.path.join(w, 'jobs'), argv[2])
         with self.assertRaises(SystemExit): writer.main(['cursor:x', '2305.18290'])   # only the harnesses tested in the real skill folder
-        # a run that is killed (or Ctrl-C) stops its session and still writes the summary, so the next run carries on
         import signal, threading, types, contextlib, io, time
-        with tempfile.TemporaryDirectory() as w:
-            keep = (writer.WORK, writer.JOBS, writer.VIDEOS, writer.readers_or_exit, bench.harness_cmd, bench.step_server, bench.keep_awake)
-            handler = signal.getsignal(signal.SIGTERM)
+
+        def fake_run(w, cmd, kill_after=None):
+            """writer.run in the work folder w, with cmd(n) as the n-th session's command line; returns (exit code, output, summary)."""
+            keep = (writer.WORK, writer.JOBS, writer.VIDEOS, writer.readers_or_exit, bench.harness_cmd, bench.step_server, bench.keep_awake, bench.BUSY_WAITS)
+            handler, n = signal.getsignal(signal.SIGTERM), []
             try:
                 writer.WORK, writer.JOBS, writer.VIDEOS = w, os.path.join(w, 'jobs'), os.path.join(w, 'videos')
-                writer.readers_or_exit = lambda: ({'spec': 'claude:sonnet'}, {'spec': 'agy:gemini-4-carbon-high'})
-                bench.harness_cmd = lambda *a, **k: (['sleep', '30'], {})
+                writer.readers_or_exit = lambda: ({'spec': 'claude:sonnet'}, {'spec': 'claude:claude-opus-5-5-high'})
+                bench.harness_cmd = lambda *a, **k: (n.append(1), (cmd(len(n)), {}))[1]
                 bench.step_server = lambda d, env: types.SimpleNamespace(terminate=lambda: None)
-                bench.keep_awake = lambda: None
-                threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGTERM)).start()
-                t0 = time.time()
+                bench.keep_awake = lambda: None; bench.BUSY_WAITS = (0, 0, 0)
+                if kill_after: threading.Timer(kill_after, os.kill, (os.getpid(), signal.SIGTERM)).start()
                 with contextlib.redirect_stdout(io.StringIO()) as out: code = writer.run('agy', 'gemini-4-neon-high', ['2305.18290'])
             finally:
-                writer.WORK, writer.JOBS, writer.VIDEOS, writer.readers_or_exit, bench.harness_cmd, bench.step_server, bench.keep_awake = keep
+                writer.WORK, writer.JOBS, writer.VIDEOS, writer.readers_or_exit, bench.harness_cmd, bench.step_server, bench.keep_awake, bench.BUSY_WAITS = keep
                 signal.signal(signal.SIGTERM, handler)
-            self.assertLess(time.time() - t0, 20); self.assertEqual(code, 1); self.assertIn('carries on', out.getvalue())
-            self.assertEqual(json.load(open(os.path.join(w, 'logs', '2305.18290.json')))['exit'], 'interrupted')
+            return code, out.getvalue(), json.load(open(os.path.join(w, 'logs', '2305.18290.json')))
+        # a run that is killed (or Ctrl-C) stops its session and still writes the summary, so the next run carries on
+        with tempfile.TemporaryDirectory() as w:
+            t0 = time.time(); code, out, summary = fake_run(w, lambda i: ['sleep', '30'], kill_after=1.5)
+            self.assertLess(time.time() - t0, 20); self.assertEqual(code, 1); self.assertIn('carries on', out); self.assertEqual(summary['exit'], 'interrupted')
+        # two sessions the server was too busy for change nothing, yet the run waits and goes on (not stuck), and the third makes the video
+        busy_ = 'echo "error: UNAVAILABLE (code 503): No capacity available for model gemini-4-neon-high on the server"'
+        with tempfile.TemporaryDirectory() as w:
+            made = os.path.join(w, 'videos', '2305.18290_DPO.mp4')
+            code, out, summary = fake_run(w, lambda i: ['sh', '-c', busy_ if i < 3 else f'mkdir -p {os.path.dirname(made)} && echo v > {made}'])
+            self.assertEqual(code, 0, out); self.assertEqual(out.count('the server is busy'), 2); self.assertEqual((summary['sessions'], summary['video']), (3, made))
+        # a server that stays busy stops the run, to be resumed
+        with tempfile.TemporaryDirectory() as w:
+            code, out, summary = fake_run(w, lambda i: ['sh', '-c', busy_])
+            self.assertEqual(code, 1); self.assertEqual(summary['exit'], 'busy'); self.assertEqual(summary['sessions'], 4)
         with tempfile.TemporaryDirectory() as home:   # a session that changes nothing leaves the same progress
             os.makedirs(os.path.join(home, 'jobs', 'x')); p0 = bench.progress(home)
             open(os.path.join(home, 'jobs', 'x', 'build.log'), 'w').write('a reader failed')

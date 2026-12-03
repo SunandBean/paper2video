@@ -163,6 +163,15 @@ def refused(said, seconds):
     m = LIMIT.search(said) if seconds < 120 else None
     return m or LIMIT.search(said[-800:])
 
+# a server too busy right now (no capacity for the model, overloaded) says nothing about the writer either, and passes in
+# a minute or two: wait, start the session again, and count it neither as a restart nor as a session that changed nothing
+BUSY = re.compile(r'no capacity available|experiencing high traffic|overloaded_error|\b(?:503|529)\b.{0,40}(?:unavailable|overloaded)', re.I)
+BUSY_WAITS = (60, 120, 240, 480, 600)   # seconds, one after another; still busy after the last: stop, to be resumed
+
+def busy(said):
+    """The server's 'too busy, try again', if the session ended on one (its last lines). The match is the reason."""
+    return BUSY.search(said[-800:])
+
 def skill_copy(base):
     """A copy of the skill with only what git tracks (and new files not ignored), working-tree versions, plus a link to
     the installed tools. The skill folder of the person running the bench also holds their own finished jobs, among
@@ -208,9 +217,9 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
     started = old.get('started') or datetime.datetime.now().isoformat(timespec='seconds'); code = old.get('exit')
     handed = old.get('handed_over_after')       # two models: the session after which the second one took over
     phase_sessions = dict(old.get('phase_sessions') or {})
-    print(f'[{spec}] {"resumed" if old else "started"} in {home}', flush=True); idle = 0
+    print(f'[{spec}] {"resumed" if old else "started"} in {home}', flush=True); idle = waits = waited = 0
     with open(os.path.join(home, 'writer.log'), 'a', encoding='utf-8') as log:
-        while spent < until and sessions <= last_session:
+        while spent < until and sessions - waited <= last_session:
             if sessions and facts(home).get('reached') == 'video': break
             J = job_of(home); job = os.path.basename(J) if J else paper
             fmt = dict(paper=paper, jobs=os.path.join(home, 'jobs'), p2v=P2V, job=job)
@@ -239,6 +248,14 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
             why = refused(said, time.time() - t0)
             if why:
                 code = 'limit'; print(f'[{spec}] the provider refused the session ({why.group(0)}): stopped, resume later', flush=True); break
+            why = busy(said)
+            if why:
+                if waits == len(BUSY_WAITS):
+                    code = 'busy'; print(f'[{spec}] the server stayed busy ({why.group(0)}): stopped, resume later', flush=True); break
+                pause = BUSY_WAITS[waits]; waits += 1; waited += 1
+                print(f'[{spec}] the server is busy ({why.group(0)}): trying again in {pause // 60} min', flush=True)
+                time.sleep(pause); continue
+            waits = 0
             # two sessions in a row that change nothing are stuck on something outside the writer (a reader tool that
             # fails, a step that cannot run): starting more only spends them; fix it and resume
             idle = idle + 1 if progress(home) == before else 0
