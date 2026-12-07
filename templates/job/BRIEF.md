@@ -20,7 +20,15 @@ environment variant such as sticky actions or difficulty, step budget, data), fr
 ## 2. Audience + angle
 Who is this for, what do they already know, what is the "so what" (industry relevance).
 
-## 3. Outline (follows the paper's own logic)
+## 3. Story (references/story.md; → script.json "story" and each scene's "q")
+The question the video answers (one, as a viewer would ask it):
+Its answer (one sentence a viewer can repeat after watching):
+
+Each scene answers the question the scene before left open, and leaves the next one. Write the chain before the script.
+| # | scene id | the viewer is wondering (q) | this scene answers, because ... | which leaves the question |
+|---|---|---|---|---|
+
+## 3b. Outline (follows the paper's own logic)
 | # | scene id | point | evidence (claim ids) |
 |---|---|---|---|
 

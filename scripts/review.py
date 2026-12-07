@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Verification and second review of a full video, as commands that stop where a reader has to act.
 
+    p2v story <job> [--again]      the story read: a reader who hears the script once judges whether it explains or lists -> STORY.md
     p2v verify <job>               write build/VERIFY_brief.md; exit 0 once VERIFY.md passes for the files as they are
     p2v review <job> [--again]     second review by another model: build the packet, run the reviewer, file REVIEW.md
-    p2v models [role=spec ...]     show or set who verifies and who reviews (roles: verifier, reviewer, writer)
+    p2v models [role=spec ...]     show or set who reads (roles: story, verifier, reviewer, writer)
     p2v status <job>               which step of the pipeline the job is at, and the next command
     (p2v render calls `gate`)      a job on the current schema renders only after both passed for exactly these files
 
-The writer of a video does not grade it. Two readers do, one after the other:
+The writer of a video does not grade it. Three readers do, one after the other:
+  story     before the narration is recorded: a reader who gets only the subtitles in order (and the abstract), like a
+            viewer hearing the video once, says per scene whether it follows from the one before and whether it explains
+            or lists (scripts/story.py, references/story.md) -> STORY.md. Jobs whose script.json has a "story" plan.
   verifier  a fresh subagent of the session. It follows build/VERIFY_brief.md (all five layers of
             references/verification.md, every claim next to the sentences that use it, and the rows R-.... of sentences
             it has to rule on) and writes VERIFY.md.
@@ -26,6 +30,7 @@ sys.path.insert(0, HERE)
 from p2v_paths import JOBS, ROOT, VIDEOS, WORK  # noqa: E402
 import check_claims  # noqa: E402
 import rules  # noqa: E402
+import story  # noqa: E402
 
 MAX_VERIFY_ROUNDS, MAX_REVIEW_ROUNDS = 3, 3   # review: the report, the check of the fixes, and one more when those fixes were themselves incomplete
 BAD_VERDICTS = ('missing-qualifier', 'misleading', 'wrong', 'unclear')
@@ -68,7 +73,7 @@ def digest(J):
 
 # ---------- who reads: <work>/p2v.config.json, or P2V_VERIFIER / P2V_REVIEWER / P2V_WRITER ----------
 CONFIG = os.path.join(WORK, 'p2v.config.json')
-ROLES = {'verifier': 'agent', 'reviewer': 'agent', 'writer': ''}
+ROLES = {'story': 'agent', 'verifier': 'agent', 'reviewer': 'agent', 'writer': ''}
 KICK = ('You are the second reviewer of one explainer video. Follow PROMPT.md in the current folder exactly: read only the '
         'files in this folder, create or edit nothing. Your final answer is the report itself, ending with the review: line.')
 # Headless agy refuses any shell command it has no rule for and then returns nothing (a model that starts with `ls` ends there):
@@ -117,23 +122,24 @@ def cmd_models(args):
         doc = read_json(CONFIG, {}) or {}
         for a in args:
             role, eq, val = a.partition('=')
-            if not eq or role not in ROLES: sys.exit(f'usage: p2v models [verifier=<spec>] [reviewer=<spec>] [writer=<model>]   (got "{a}")')
+            if not eq or role not in ROLES: sys.exit(f'usage: p2v models [story=<spec>] [verifier=<spec>] [reviewer=<spec>] [writer=<model>]   (got "{a}")')
             if role == 'verifier' and (not parse_spec(val) or parse_spec(val)['via'] == 'off'): sys.exit(f'verifier "{val}" is not understood (agent, agent:<model>, {", ".join(PRESETS)}, <tool>:<model>, cmd:<command>); verification is never off')
             if role == 'verifier' and parse_spec(val)['via'] == 'cli' and not shutil.which(parse_spec(val)['name']): sys.exit(f'"{parse_spec(val)["name"]}" is not on PATH')
-            if role == 'reviewer' and not parse_spec(val): sys.exit(f'reviewer "{val}" is not understood (agent, agent:<model>, off, {", ".join(PRESETS)}, <tool>:<model>, cmd:<command>)')
-            if role == 'reviewer' and parse_spec(val)['via'] == 'cli' and not shutil.which(parse_spec(val)['name']): sys.exit(f'"{parse_spec(val)["name"]}" is not on PATH')
+            if role in ('reviewer', 'story') and not parse_spec(val): sys.exit(f'{role} "{val}" is not understood (agent, agent:<model>, off, {", ".join(PRESETS)}, <tool>:<model>, cmd:<command>)')
+            if role in ('reviewer', 'story') and parse_spec(val)['via'] == 'cli' and not shutil.which(parse_spec(val)['name']): sys.exit(f'"{parse_spec(val)["name"]}" is not on PATH')
             doc[role] = val.strip()
         os.makedirs(WORK, exist_ok=True)
         with open(CONFIG, 'w', encoding='utf-8') as f: json.dump(doc, f, indent=1); f.write('\n')
-    v, r, w = role_spec('verifier'), role_spec('reviewer'), role_spec('writer')
+    v, r, w, sr = role_spec('verifier'), role_spec('reviewer'), role_spec('writer'), role_spec('story')
     print('writer    ' + (w['spec'] + '   (used by `p2v run`)' if w['spec'] else "the session's model   (`p2v run` passes no --model; set writer=<model>, or writer=agy:<model> for a headless Antigravity session)"))
+    print(f'story     {sr["spec"]}' + ('' if sr['via'] != 'agent' or sr.get('model') else '   (a subagent; it reads only the subtitles and the abstract, like a viewer)'))
     print(f'verifier  {v["spec"]}' + ('' if v['via'] != 'agent' or v.get('model') else '   (a subagent; pick another model than the writer where the session offers one)'))
     print(f'reviewer  {r["spec"]}' + ('' if r['via'] != 'agent' or r.get('model') else '   (a subagent; pick another model than the writer and the verifier where the session offers one)'))
     found = [n for n in PRESETS if shutil.which(n)]
     print(f'\ntools on this machine that can review: {", ".join(found) or "none"}')
-    print(f'set with: p2v models reviewer=<agent[:model] | {"|".join(PRESETS)}[:model] | cmd:<command> | off>   verifier=<the same, never off>   writer=<[harness:]model>'
+    print(f'set with: p2v models reviewer=<agent[:model] | {"|".join(PRESETS)}[:model] | cmd:<command> | off>   story=<the same>   verifier=<the same, never off>   writer=<[harness:]model>'
           '\n  a claude model may end in an effort (low, medium, high, xhigh, max), e.g. reviewer=claude:claude-opus-5-5-high')
-    print(f'file: {CONFIG}' + ('' if os.path.exists(CONFIG) else ' (not written yet: defaults)') + '. P2V_REVIEWER, P2V_VERIFIER and P2V_WRITER override it for one run.')
+    print(f'file: {CONFIG}' + ('' if os.path.exists(CONFIG) else ' (not written yet: defaults)') + '. P2V_STORY, P2V_REVIEWER, P2V_VERIFIER and P2V_WRITER override it for one run.')
     print('A reviewer earns its cost by being a different model from the writer and the verifier: a second pass by the same model mostly agrees with the first.')
     return 0
 
@@ -350,6 +356,8 @@ def fix_note(J, used):
 def cmd_verify(args):
     job = args[0] if args else sys.exit('usage: p2v verify <job>')
     J = job_dir(job)
+    why = story_block(job, J, read_json(os.path.join(J, 'script.json'), {}) or {})   # first: the story is read before narration and preview
+    if why: print(f'not verified: the story read comes first ({why}). Run: p2v story {job}'); return 2
     rows, C, script, _ = ready_for_readers(job, J)
     st = verify_state(job, J, C, script)
     if st['status'] in ('pass', 'legacy') and '--again' not in args:
@@ -615,12 +623,90 @@ def cmd_review(args):
     return 0
 
 
+# ---------- the story read ----------
+def story_block(job, J, script):
+    """None when the story read does not hold the job back (passed, off, or a job made before story plans), else why it does."""
+    if not story.applies(script) or role_spec('story')['via'] == 'off': return None
+    st = story.state(J, script)
+    return None if st['status'] == 'pass' else st['why']
+
+def story_fix_note(J, used):
+    left = story.MAX_ROUNDS - used
+    return (f'Rewrite what {J}/STORY.md lists under "to fix" ({used} of {story.MAX_ROUNDS} rounds used, {left} left' + ('; the next one is the last' if left == 1 else '') + '),\n'
+            'with the reader\'s fix column as the direction (references/story.md has before/after examples):\n'
+            '- a `jump`: open the scene on the question the scene before left (and write that question in its "q"), or end the scene before\n'
+            '  on what it leaves open. Moving a scene is a fix too.\n'
+            '- a `lists`: one idea per scene, each sentence following from the one before; say the "because" and the "so". Facts that do\n'
+            '  not serve the scene\'s question go to the screen or out.\n'
+            '- `core: missed`: the scenes that carry the paper\'s main idea get the time; side details get less.\n'
+            '- The facts stay as the paper has them: a new sentence is a new claim (claims.json "used_in"), checked like the rest.\n'
+            f'Then `p2v check` again, and run `p2v story` again. A finding you think is wrong: say why in {J}/STORY_reply.md, then run it again.')
+
+def cmd_story(args):
+    flags = [a for a in args if a.startswith('--')]; pos = [a for a in args if not a.startswith('--')]
+    job = pos[0] if pos else sys.exit('usage: p2v story <job> [--again]')
+    J = job_dir(job)
+    script = read_json(os.path.join(J, 'script.json'))
+    if script is None: sys.exit(f'p2v: {job} needs script.json first')
+    if not story.applies(script):
+        print(f'{job} has no story plan (script.json "story"): it was made before the story step and is not held to it. '
+              'To read it anyway, add the plan (references/story.md) and run this again.'); return 0
+    spec = role_spec('story')
+    if spec['via'] == 'off': print(f'the story read is off (p2v models story=...). Next: p2v tts {job}'); return 0
+    rows, C, script, paper = check_rows(job, J)
+    rows = [r for r in rows if r[1] != 'onscreen']   # the story is text: a preview older than the script does not hold it back
+    nf = sum(r[0] == 'FAIL' for r in rows); nw = sum(r[0] == 'WARN' for r in rows)
+    if nf or nw:
+        for r in rows:
+            if r[0] in ('FAIL', 'WARN'): print(f'{r[0]:6} {r[1]:10} {r[2]}')
+        print(f'\nnot ready: `p2v check {job}` is FAIL {nf} WARN {nw}. The story reader starts from FAIL 0 WARN 0.'); return 1
+    st = story.state(J, script)
+    nxt = 'Next: write the scenes, then p2v tts ' + job if not any(f.endswith('.js') and read(os.path.join(J, f)).strip() != read(os.path.join(ROOT, 'templates', 'job', f)).strip() for f in os.listdir(J)) else f'Next: p2v tts {job} && p2v preview {job}'
+    if st['status'] == 'pass' and '--again' not in flags: print(f'{st["why"]}. {nxt}'); return 0
+    if st['status'] in ('fix', 'stale') and st['open'] >= story.MAX_ROUNDS and '--again' not in flags:
+        print(f'{st["open"]} story rounds without a PASS are used up: stop and report BLOCKED (needs user) with the open items of {J}/STORY.md.\n'
+              f'(After the user decided: p2v story {job} --again)'); return 1
+    if st['status'] == 'fix': print(f'{st["why"]}.'); print(story_fix_note(J, st['open'])); return 1
+    n = st['rounds'] + 1
+    P = os.path.join(J, 'build', 'story', f'r{n}'); agent = spec['via'] == 'agent'
+    report = None
+    if agent and os.path.isfile(os.path.join(P, 'REPORT.md')) and read(os.path.join(P, 'inputs')).strip() == st['digest']:
+        report = story.extract(read(os.path.join(P, 'REPORT.md')))
+        if not report:
+            print(f'{P}/REPORT.md is not in the required format (a "# Story {job}" heading, a table with a row per scene, a core: line and a last line\n'
+                  '`story: PASS|FIX`). Send it back to the same reader to rewrite, then run this again.'); return 5
+    else:
+        shutil.rmtree(P, ignore_errors=True)
+        prev = story.last_round(read(os.path.join(J, 'STORY.md'))) if n > 1 else ''
+        old = read_json(os.path.join(J, 'build', 'story', f'r{n - 1}', 'script.json')) if n > 1 else None
+        reply = read(os.path.join(J, 'STORY_reply.md')) if st['status'] == 'answered' else ''
+        story.write_packet(P, job, script, rules.abstract_of(paper), prev_report=prev, changed=story.changed_scenes(old, script) if old else None, reply=reply, agent=agent)
+        shutil.copy(os.path.join(J, 'script.json'), P)   # kept so the next round can say which scenes changed (not named in the prompt)
+        if agent:
+            print(f'needs the story reader (round {n}). Spawn a fresh subagent that did not write this job' + (f', model "{spec["model"]}"' if spec.get('model') else '') + ',\nwith this and nothing more:\n')
+            print(f'  You are the story reader of an explainer video. You did not write it. Work only inside\n  {P}\n'
+                  '  Follow PROMPT.md there exactly: read only transcript.md, abstract.txt, plan.md and hints.md, in the order it gives,\n'
+                  '  and write your report to REPORT.md in that folder (create that one file, change nothing else). Reply with the story:\n'
+                  '  line; if you cannot write the file, reply with the whole report instead.\n')
+            print(f'If the reply carries the report instead of the file, save it unchanged as {P}/REPORT.md.\nThen run: p2v story {job}')
+            return 5
+        report = run_tool(spec, P, kick=story.KICK, who='story reader', extract=story.extract)
+        if not report:
+            print(f'Run `p2v story {job}` once more. If it fails again, use a subagent for this job: P2V_STORY=agent p2v story {job}'); return 3
+    verdict, probs = story.file_round(J, job, report, script, n, spec['spec'])
+    print(f'story round {n} by {spec["spec"]}: {verdict} -> {J}/STORY.md' + (''.join(f'\n  - {p}' for p in probs) if probs else ''))
+    if verdict == 'PASS': print(nxt); return 0
+    print(story_fix_note(J, story.state(J, script)['open'])); return 1
+
+
 # ---------- the gate of `p2v render`, and the status board ----------
 def gate_reason(job, J):
     """None when the job may be rendered, else why not."""
     C = read_json(os.path.join(J, 'claims.json'))
     if C is None: return None                      # a toolchain fixture (no claims): nothing to verify
     script = read_json(os.path.join(J, 'script.json'), {}) or {}
+    why = story_block(job, J, script)
+    if why: return f'{why}. The story read comes before verification and the render. Run: p2v story {job}'
     v = verify_state(job, J, C, script)
     if v['status'] not in ('pass', 'legacy'): return f'{v["why"]}. Only a verified job is rendered. Run: p2v verify {job}'
     if rules.schema_of(C) < rules.SCHEMA or role_spec('reviewer')['via'] == 'off': return None
@@ -654,6 +740,10 @@ def cmd_status(args):
         rows, C, script, _ = check_rows(job, J)
         clean = not any(r[0] in ('FAIL', 'WARN') for r in rows)
     steps.append(('5 check', bool(clean), f'p2v check {job}   (until FAIL 0, WARN 0)'))
+    sc = read_json(os.path.join(J, 'script.json'), {}) or {}
+    if story.applies(sc) and role_spec('story')['via'] != 'off':
+        ss = story.state(J, sc) if clean else {'status': 'none', 'why': ''}
+        steps.append(('5b story', ss['status'] == 'pass', f'p2v story {job}' + (f'   ({ss["why"]})' if ss.get('why') else '')))
     steps.append(('6 scenes', differs('scenes.js'), f'write {J}/scenes.js (references/scene-authoring.md)'))
     steps.append(('7 narration', mt(os.path.join(B, 'timing.json')) >= mt(os.path.join(J, 'script.json')) > 0, f'p2v tts {job}'))
     prev = mt(os.path.join(B, 'onscreen.json')) >= src > 0 and any(re.fullmatch(r'preview_\d+\.jpg', f) for f in (os.listdir(B) if os.path.isdir(B) else []))
@@ -672,7 +762,7 @@ def cmd_status(args):
     steps.append(('12 final check', False, f'p2v check {job} once more, look at build/contact.jpg, then the final report'))
     nxt = next((s for s in steps if not s[1]), None)
     for name, ok, _ in steps[:-1]: print(f'{"ok" if ok else "--":3} {name}')
-    print(f'\nreaders: verifier {role_spec("verifier")["spec"]}, reviewer {rv["spec"]}')
+    print(f'\nreaders: story {role_spec("story")["spec"]}, verifier {role_spec("verifier")["spec"]}, reviewer {rv["spec"]}')
     print(f'next: {nxt[2]}' if nxt else 'done')
     return 0
 
@@ -680,7 +770,7 @@ def cmd_status(args):
 def main(argv):
     if not argv: sys.exit(__doc__)
     cmd, args = argv[0], argv[1:]
-    fn = {'verify': cmd_verify, 'review': cmd_review, 'models': cmd_models, 'status': cmd_status, 'gate': cmd_gate}.get(cmd)
+    fn = {'story': cmd_story, 'verify': cmd_verify, 'review': cmd_review, 'models': cmd_models, 'status': cmd_status, 'gate': cmd_gate}.get(cmd)
     if not fn: sys.exit(__doc__)
     return fn(args)
 

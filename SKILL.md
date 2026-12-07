@@ -37,6 +37,7 @@ Run the whole pipeline below with these defaults:
 |---|---|---|
 | Length | 4-5 min, 10-14 scenes | "3 min" |
 | Language / voice | **English**, Kokoro `af_heart` | `ko` / `Korean` / `한국어` → Korean (Supertonic 3 voice `F1`); another voice id (Kokoro `am_michael`..., Supertonic `F1`-`F5`, `M1`-`M5`) |
+| Story read | step 5b: a **fresh-context reader** gets only the subtitles in order and the abstract, like a viewer, and says per scene whether it follows from the one before and whether it explains or lists (`references/story.md`) | "story reader codex", "no story read" → `p2v models story=...` (`off` to skip) |
 | Verification | step 9 always runs in a **fresh-context subagent**, all 5 layers; equations and derivations (not machine-checkable) are checked by the verifier against paper.txt with the evidence written in VERIFY.md | n/a (never skipped) |
 | Second review | step 10: a **different model** reads the verified job against the paper with a short adversarial brief. Who that is comes from `${CLAUDE_SKILL_DIR}/p2v models` (default: a subagent; the user can name a model or another command-line tool) | "reviewer codex", "reviewer agent:<model>", "no second review" → `p2v models reviewer=...` (`off` to skip) |
 | Fix loop | fix and re-verify up to 3 rounds, at most 3 review rounds, then stop with BLOCKED and the open items | n/a |
@@ -45,9 +46,9 @@ Run the whole pipeline below with these defaults:
 | Git | do not commit; leave changes for review | "commit it" |
 
 Only stop to ask the user when blocked (license forbids the planned visuals, the PDF has no text layer,
-verification BLOCKED after 3 rounds, a review BLOCKER still open after 3 rounds, or a toolchain step fails twice).
+the story read or verification BLOCKED after 3 rounds, a review BLOCKER still open after 3 rounds, or a toolchain step fails twice).
 
-The commands carry the process, so it does not depend on remembering this page: `p2v check`, `p2v verify`, `p2v review` and
+The commands carry the process, so it does not depend on remembering this page: `p2v check`, `p2v story`, `p2v verify`, `p2v review` and
 `p2v render` each refuse to go on until the step before is done for the files as they are now, and say what to do next.
 When unsure where a job stands (a resumed session, a long fix loop): `${CLAUDE_SKILL_DIR}/p2v status <id>`.
 
@@ -62,7 +63,7 @@ When the overrides ask for Korean:
 - Rendering needs a Korean font (macOS has Apple SD Gothic Neo; on Linux install Noto Sans CJK).
 
 ## Final report (always, at the end)
-Per step: done / failed + output path · VERIFY.md verdict and open items · REVIEW.md verdict, who reviewed (the `reviewer:` line),
+Per step: done / failed + output path · STORY.md verdict, rounds and what was rewritten for it · VERIFY.md verdict and open items · REVIEW.md verdict, who reviewed (the `reviewer:` line),
 what was changed because of it and every MINOR item left as it is · video path in the videos folder + length ·
 new templates added · wall-clock time · anything the user should look at first.
 Setup (`${CLAUDE_SKILL_DIR}/p2v setup`) installs Node packages, ffmpeg, Playwright Chromium, a Python 3.10-3.13 venv and the Kokoro voice model
@@ -73,28 +74,31 @@ into the tools folder, which survives updates. If the default `python3` is 3.14+
 | # | Step | Command / output |
 |---|---|---|
 | 1 | Fetch paper + license | `${CLAUDE_SKILL_DIR}/p2v fetch <arxiv id or link>` → `<jobs>/<id>/paper/{meta.json,paper.pdf,paper.txt}` and job skeleton |
-| 2 | Read + outline | Read `paper.txt` fully. Fill `<jobs>/<id>/BRIEF.md` (license block first, outline that follows the paper's own logic, shot list). For every scene that shows how something works, fill the mechanism row first (`references/mechanism-scenes.md`): the one sentence a viewer can repeat, one concrete case, the change one can see. Numbers go to the results scenes |
-| 3 | Script | `<jobs>/<id>/script.json`: scenes → sentences `[subtitle, tts_text]`. Read `references/error-types.md` first: how these videos went wrong (facts, types 1-10) and what a first-time viewer stumbled over (types 11-13), as rules with before/after sentences. At most 2 numbers and 28 narration words per sentence, and the whole video within `"seconds"` (4-5 min by default; set it from the user's override). The length is a target: write for it, and do not cut or pad a sentence over the last 10 s (the check passes up to 10 s over). Every acronym, benchmark, metric and baseline name goes into `"terms"` with words that say what it is and what sets it apart (`"common"` when this audience knows it); they are said or, better, drawn (24 px or more) where the term first appears. Names of one kind (the baselines of a chart) share one entry and are shown once |
+| 2 | Read + outline | Read `paper.txt` fully. Fill `<jobs>/<id>/BRIEF.md` (license block first, then the story: the one question the video answers, its answer, and the chain of questions, one per scene, each left open by the scene before (`references/story.md`); outline that follows the paper's own logic, shot list). For every scene that shows how something works, fill the mechanism row first (`references/mechanism-scenes.md`): the one sentence a viewer can repeat, one concrete case, the change one can see. Numbers go to the results scenes |
+| 3 | Script | `<jobs>/<id>/script.json`: `"story"` (question, answer) and per scene its `"q"` from BRIEF section 3; scenes → sentences `[subtitle, tts_text]`. Each scene opens on its question and its sentences build one idea, each following from the one before (because, so, but): an explanation, not a list of points (`references/story.md`). Read `references/error-types.md` first: how these videos went wrong (facts, types 1-10) and what a first-time viewer stumbled over (types 11-13), as rules with before/after sentences. At most 2 numbers and 28 narration words per sentence, and the whole video within `"seconds"` (4-5 min by default; set it from the user's override). The length is a target: write for it, and do not cut or pad a sentence over the last 10 s (the check passes up to 10 s over). Every acronym, benchmark, metric and baseline name goes into `"terms"` with words that say what it is and what sets it apart (`"common"` when this audience knows it); they are said or, better, drawn (24 px or more) where the term first appears. Names of one kind (the baselines of a chart) share one entry and are shown once |
 | 4 | Claims | `<jobs>/<id>/claims.json`: every factual statement and every on-screen number, with source; `used_in` lists every sentence (`<scene id>.<index>`) that says or shows it. Every claim the video uses lists the `conditions` the paper attaches to it (benchmark and split, model and size, setting, baseline, hardware, the tasks a result was measured on; `[]` only when the paper attaches none), a result without a number as much as a number. First, `settings` (the BRIEF's settings table): for every benchmark whose results the video reports, what the paper fixes for all of them, with its words (`p2v check` then asks every result on that benchmark for those conditions) |
 | 5 | Mechanical check (script) | `${CLAUDE_SKILL_DIR}/p2v check <id>` → must be **FAIL 0, WARN 0** for subtitles, narration and claims (scene numbers are checked again in step 8). It also checks the load of every sentence and that every term is listed, and lists sentences "to rule on" (absolutes, unit phrases, metric directions) in `build/VERIFY_auto.md`: read each against the paper now and fix the ones that say more than the paper |
+| 5b | Story read | `${CLAUDE_SKILL_DIR}/p2v story <id>` builds `build/story/r<N>/` (the subtitles in order, the abstract, the plan, the hints of step 5) and stops with exit 5: spawn the reader it describes, with the prompt it prints and nothing more, then run the command again → `<jobs>/<id>/STORY.md`. Exit 0 = PASS for this script. Exit 1: rewrite each scene it lists as a `jump` or `lists` (or the core idea, when `missed`) along its fix column, re-run 5, run 5b again (a fresh reader, with the earlier report). A finding that is wrong: say why in `STORY_reply.md` and run 5b again. At most 3 rounds |
 | 6 | Scenes | `<jobs>/<id>/scenes.js` (templates + custom), replacing the starter scene. See `references/scene-authoring.md` |
 | 7 | Narration + timing | `${CLAUDE_SKILL_DIR}/p2v tts <id>` → `build/narration.wav`, `build/timing.json` |
 | 8 | Preview QA + check | `${CLAUDE_SKILL_DIR}/p2v preview <id>` → `build/preview_*.jpg` and `build/onscreen.json` (every string drawn). Look at every sheet (overflow, overlap, blank, legibility, camera inside geometry), then `${CLAUDE_SKILL_DIR}/p2v check <id>` again: FAIL 0, WARN 0 now includes numbers drawn by scenes, every condition of a number and every term's gloss (in the sentence, or on screen in its scene), the labels of derived and opinion claims (really drawn where the claim is used), the end card (license, "not affiliated with the authors", narration voice) and the length measured from the narration |
-| 9 | Independent verification | `${CLAUDE_SKILL_DIR}/p2v verify <id>` writes `build/VERIFY_brief.md` (every claim next to its sentences, the rows to rule on, the id of the files judged) and stops with exit 5: spawn the verifier it describes, with the prompt it prints and nothing more → `<jobs>/<id>/VERIFY.md`. Run the command again: exit 0 = PASS for these files. Otherwise fix what the report requires, in place (correct the sentence, label or drawing it names; removing the part a fix is about is not a fix, and every added word is checked like the rest), re-run 5-8 for what changed, and run the command again: it rewrites the brief and prints the message to send to the same verifier, which appends a round. At most 3 rounds |
+| 9 | Independent verification | After 5b passed: `${CLAUDE_SKILL_DIR}/p2v verify <id>` writes `build/VERIFY_brief.md` (every claim next to its sentences, the rows to rule on, the id of the files judged) and stops with exit 5: spawn the verifier it describes, with the prompt it prints and nothing more → `<jobs>/<id>/VERIFY.md`. Run the command again: exit 0 = PASS for these files. Otherwise fix what the report requires, in place (correct the sentence, label or drawing it names; removing the part a fix is about is not a fix, and every added word is checked like the rest), re-run 5-8 for what changed, and run the command again: it rewrites the brief and prints the message to send to the same verifier, which appends a round. At most 3 rounds |
 | 10 | Second review | `${CLAUDE_SKILL_DIR}/p2v review <id>` hands a copy of the verified job to another model. A command-line reviewer is run by the command itself; for a subagent it stops with exit 5 and the prompt to spawn it with, then run the command again → `<jobs>/<id>/REVIEW.md`. Exit 0 (`review: OK` or `MINOR`) goes on. Exit 1 (`BLOCKER`): check each BLOCKER against `paper.txt`; if it is right, fix it, re-run 5-8, then 9 and 10 again; if the files already match the paper, say why in `<jobs>/<id>/REVIEW_reply.md` and run 10 again. At most 3 rounds. Details: `references/verification.md` |
 | 11 | Render | `${CLAUDE_SKILL_DIR}/p2v render <id>` → `<videos>/<id>_<Short-Title>[_ko].mp4` (shortcut to `build/<id>.mp4`) + `build/contact.jpg` (no Playwright: `render <id> --manual`, open the URL in any browser). It refuses until steps 9 and 10 passed for exactly these files |
 | 12 | Final checks | `${CLAUDE_SKILL_DIR}/p2v check <id>` once more (the render records every frame's text, so it sees more than the preview). Must be FAIL 0, WARN 0. Watch `contact.jpg`; for a closer look at one moment, `${CLAUDE_SKILL_DIR}/p2v frames <id> --at <sec>` (or `--scene <n>`) → `build/frames_extract/` |
 | 13 | Report | Final report (below). If `local/*.md` exists in the skill folder, follow those personal add-on steps after this one |
 
-Re-runs: steps 7, 8, 11, 12 are idempotent. Any change to `script.json`, `claims.json` or a scene file after step 9 → re-run 5, 7, 8, then 9 and 10 (both name the files they judged, so the render notices an edit made after them).
+Re-runs: steps 7, 8, 11, 12 are idempotent. Any change to `script.json`, `claims.json` or a scene file after step 9 → re-run 5, 7, 8, then 9 and 10 (both name the files they judged, so the render notices an edit made after them). A change to a subtitle or to the story plan also needs 5b again first: `p2v verify` waits for it. A fact fix keeps the story: it corrects the sentence in place, with its "so" and "but".
 
 ## Who writes, who verifies, who reviews
-`${CLAUDE_SKILL_DIR}/p2v models` shows the three roles and the tools on this machine that can review; `p2v models reviewer=<spec>`
-(or `verifier=`, `writer=`) sets one, in `<work>/p2v.config.json`.
+`${CLAUDE_SKILL_DIR}/p2v models` shows the four roles and the tools on this machine that can review; `p2v models reviewer=<spec>`
+(or `story=`, `verifier=`, `writer=`) sets one, in `<work>/p2v.config.json`.
 - **Writer**: the session's model (for `p2v run`: `writer=<model>`, or `writer=agy:<model>` for a headless Antigravity session,
   which needs command-line readers). The checks, the generated briefs and the two readers are what keep another writer's
   video correct: in blind comparisons Gemini 4 Neon through Antigravity, verified by `claude:sonnet` and reviewed by
   `agy:gemini-4-carbon-high`, was judged ready to publish on two papers.
+- **Story reader**: by default a subagent of the session. It reads only the subtitles, the abstract and the plan, and
+  checks no facts; `story=<spec>` takes the same values as the reviewer (`off` to skip).
 - **Verifier**: by default a subagent of the session (it opens the preview sheets). `verifier=agent:<model>` names its model.
 - **Reviewer**: `agent` or `agent:<model>` (a subagent), `claude:<model>`, `codex`, `gemini`, `agy`, `grok` (that tool, run
   read-only in a copy of the files), `cmd:<command>` (any other tool; `{dir}`, `{prompt}` and `{out}` are filled in), or `off`.
@@ -145,6 +149,9 @@ picture that looks like a model output, and use nothing from a project page.
 - **End card.** The last scene shows the paper title, authors (or first author et al.; never "et al." for two authors), arXiv id, the paper license from `meta.json`, "not affiliated with the authors" and the narration voice with its license, alone on screen for at least 3 s. `endCard({ title })` draws all of these itself.
 - **A gloss explains.** "RT-2-X, another robot model" names a kind and tells the viewer nothing; `p2v check` refuses it. Say what the paper says sets the thing apart, or show a group of names once with what they have in common. A gloss on screen costs no narration time, and the video still has to fit its length.
 - **Label approximations and opinions on screen**, not only in the claims file (`derived` / `opinion` kinds need `on_screen_label`).
+- **One story, not a list.** The video answers one question; each scene answers the one the scene before left open, and
+  its sentences follow from each other with the reason said. A tour of the paper's sections ("Next, the detection head")
+  is a list. `p2v story` holds it (`references/story.md`).
 - **Show where before how.** Open each mechanism with a location/context cue (what part of the system, where on the car) before the mechanism itself.
 - **A mechanism scene has one idea, one concrete case and a change one can see** (`references/mechanism-scenes.md`). It says almost no numbers and at most a name or two: `p2v check` stops a scene that says more than 4 numbers or more than 3 acronyms and names.
 - **Narration:** Kokoro (Apache-2.0) is the default and is cleared for public use. Do not swap in voices whose terms for public or commercial use are unchecked.
@@ -154,8 +161,8 @@ picture that looks like a model output, and use nothing from a project page.
 ## Files
 - `engine/` timeline player (`main.js`), 3D/2D primitives (`core.js`), reusable templates (`templates.js`), portrait templates for shorts
   (`templates_vertical.js`), frame format and safe area (`format.mjs`)
-- `scripts/` fetch, tts, check_claims, rules (conditions, end card, sentences to rule on), review (verify, second review, models, status, the render gate), bench (writer models compared), remote (steps a sandboxed harness cannot run), check_short, serve/render (frames → MP4 via ffmpeg), short, figures (images of the PDF), frames (stills), clean
-- `p2v` single entry point (setup, doctor, fetch, check, status, tts, preview, verify, review, models, render, short, figures, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
+- `scripts/` fetch, tts, check_claims, rules (conditions, end card, sentences to rule on), story (the story plan, hints, the story reader's packet and report), review (story read, verify, second review, models, status, the render gate), bench (writer models compared), remote (steps a sandboxed harness cannot run), check_short, serve/render (frames → MP4 via ffmpeg), short, figures (images of the PDF), frames (stills), clean
+- `p2v` single entry point (setup, doctor, fetch, check, status, story, tts, preview, verify, review, models, render, short, figures, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
 - `build/frames` (the JPEG frames, ~1.3 GB for 5 min) is deleted after the mux once the MP4's length matches the frame count (±0.2 s);
   otherwise it is kept with a warning. `p2v render <id> --keep-frames` keeps it; `p2v clean` lists leftovers and `p2v clean --yes` deletes them
   (never for a job with no MP4, changed in the last 24 h, or whose MP4 length does not match).
@@ -166,7 +173,7 @@ picture that looks like a model output, and use nothing from a project page.
 - `jobs/2610.30340/` complete worked example (copied into the jobs folder on first use) (Foundation4D, 14 scenes, 66 claims, 4.6 min)
 - `jobs/_smoke/` and `jobs/_smoke_ko/` short template-only jobs for testing the toolchain (English / Korean);
   `jobs/_smoke/shorts/demo/` the portrait fixture
-- `references/` verification (and the second review), error types, mechanism scenes, explanation rubric, scene authoring, shorts, licensing
+- `references/` story (the plan and the story read), verification (and the second review), error types, mechanism scenes, explanation rubric, scene authoring, shorts, licensing
 - `local/` (optional, git-ignored) your own add-on steps, e.g. a publishing checklist
 
 ## Smoke test (after setup)

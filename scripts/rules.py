@@ -18,6 +18,8 @@ types, and most of them start from a sentence that can be found mechanically. Th
   label        the `on_screen_label` of a derived or opinion claim is really on screen where the claim is used
   chart        a chart with no "higher is better" / "lower is better" note (type 13)
   reveal       a label of a picture built step by step that shows up a sentence before the narration names it
+  story        the story plan of script.json (the question the video answers, and the one each scene answers) is
+               complete (scripts/story.py; the story itself is judged by the story reader, `p2v story`)
 
 `warn_rows` are WARN rows of `p2v check` for jobs whose claims.json says "schema": 2 (every job made from the
 current template): the writer fixes them before verification. `rule_rows` never count as FAIL or WARN: they are the
@@ -26,6 +28,7 @@ rows R-.... of build/VERIFY_auto.md and of the verifier's brief, and the verifie
 import hashlib, json, os, re
 
 from check_claims import nums, spoken_numbers, norm
+import story
 
 SCHEMA = 2   # claims.json "schema" of the current job template
 
@@ -636,8 +639,10 @@ def chart_gaps(J, script):
 
 
 def warn_rows(J, C, script):
-    """WARN rows for a job on the current schema (older jobs are judged by the rules they were made under)."""
-    if schema_of(C) < SCHEMA: return []
+    """WARN rows for a job on the current schema (older jobs are judged by the rules they were made under). The story
+    plan is judged wherever script.json has one, whatever the schema of claims.json."""
+    plan = [('WARN', where, what + ' (references/story.md)') for where, what in story.plan_gaps(script)]
+    if schema_of(C) < SCHEMA: return plan
     rows = []
     for key, what in load_gaps(C, script):
         rows.append(('WARN', key, f'{what}: heard once, that is too much. Split the sentence or leave part of it to the screen '
@@ -704,7 +709,7 @@ def warn_rows(J, C, script):
                                                   'into the scene: nothing there, then all of it. Bring each in: fade it (alpha over 0.2-0.4 s), grow it, '
                                                   'or draw it along its path; a shape that is drawn only once its line arrives (`if (g >= 1)`) fades in instead. '
                                                   'A cut that is the point (a counter ticking): claims.json "allow_pop": {"' + sid + '": "why"}'))
-    return rows
+    return rows + plan
 
 
 # ---------- sentences to rule on ----------

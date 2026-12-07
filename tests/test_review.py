@@ -721,5 +721,133 @@ class Readers(unittest.TestCase):
             self.assertIn('ok  5 check', out); self.assertIn('--  9 verify', out); self.assertIn('next: p2v verify j', out)
 
 
+
+import story  # noqa: E402
+
+STORY_SCENES = [
+    {'id': 'a', 'q': 'How accurate is the method?', 's': [['Accuracy reaches 60.9 on ImageNet validation with the base model.', 'Accuracy reaches 60.9 on ImageNet validation with the base model.']]},
+    {'id': 'end', 's': [['Thanks for watching.', 'Thanks for watching.']]}]
+PLAN = {'question': 'How well does the method work?', 'answer': 'It reaches 60.9 on ImageNet validation with the base model.'}
+STORY_PASS = '# Story j\nretell: it is accurate.\nquestion: how accurate?\n| scene | for the viewer | link | shape | note | fix |\n|---|---|---|---|---|---|\n| a | the result | start | explains | a.0 | none |\ncore: landed\nstory: PASS\n'
+STORY_LIST = STORY_PASS.replace('| explains |', '| lists |').replace('a.0 | none', 'a.0 | open on why accuracy matters')
+
+
+class Story(unittest.TestCase):
+    def job(self, d, plan=PLAN, scenes=STORY_SCENES):
+        J = make_job(d, 'j', scenes, [CLAIM], onscreen=END)
+        doc = json.load(open(os.path.join(J, 'script.json')))
+        if plan is not None: doc['story'] = plan
+        json.dump(doc, open(os.path.join(J, 'script.json'), 'w'))
+        os.utime(os.path.join(J, 'build', 'onscreen.json'))   # the preview is as new as the script
+        return J
+
+    def tool(self, d, report):
+        f = os.path.join(d, 'fake-story.sh')
+        open(f, 'w').write('#!/bin/sh\ntest -f transcript.md || exit 9\ngrep -q "Story" PROMPT.md || exit 9\necho "listening"\ncat <<\'EOF\'\n' + report + 'EOF\n')
+        os.chmod(f, os.stat(f).st_mode | stat.S_IXUSR)
+        return {'P2V_STORY': f'cmd:{f}', 'P2V_REVIEWER': 'off'}
+
+    def test_plan_gaps(self):
+        sc = lambda *qs: [{'id': f's{i}', 'q': q, 's': [['x', 'x']]} for i, q in enumerate(qs)] + [{'id': 'end', 's': [['x', 'x']]}]
+        self.assertEqual(story.plan_gaps({'scenes': sc('')}), [])                                   # a job made before the story step
+        self.assertEqual(story.plan_gaps({'story': PLAN, 'scenes': sc('Why?', 'How?')}), [])
+        whats = lambda scr: ' '.join(w for _, w in story.plan_gaps(scr))
+        self.assertIn('no "answer"', whats({'story': {'question': 'Why?'}, 'scenes': sc('Why?')}))
+        self.assertIn('not a question', whats({'story': {'question': 'It works.', 'answer': 'x'}, 'scenes': sc('Why?')}))
+        self.assertIn('has no "q"', whats({'story': PLAN, 'scenes': sc('Why?', '')}))
+        self.assertIn('same as scene s0', whats({'story': PLAN, 'scenes': sc('Why does it work?', 'Why  does it work?')}))
+        t = json.load(open(os.path.join(ROOT, 'templates', 'job', 'script.json')))
+        self.assertIn('placeholder', whats(t))                                                         # the template itself is not a plan
+
+    def test_hints(self):
+        scr = {'lang': 'en', 'scenes': [{'id': 't', 's': [['Title.', 'x']]},
+                                        {'id': 'a', 's': [['Cars need depth.', 'x'], ['Six cameras are used.', 'x'], ['Also, the model predicts boxes.', 'x'], ['Another head does occupancy.', 'x']]},
+                                        {'id': 'b', 's': [['Quantum cats purr loudly.', 'x']]},
+                                        {'id': 'c', 's': [['So the cats need a model too.', 'x'], ['That is why the boxes matter, because cats move.', 'x'], ['But they are fast.', 'x']]},
+                                        {'id': 'end', 's': [['Bye.', 'x']]}]}
+        got = [(w, k) for w, k, _ in story.hints(scr)]
+        self.assertEqual(got, [('a', 'list'), ('b', 'jump')])
+        self.assertEqual(story.hints({**scr, 'lang': 'ko'}), [])
+
+    def test_judge(self):
+        scr = {'scenes': STORY_SCENES}
+        self.assertEqual(story.judge(STORY_PASS, scr), ('PASS', []))
+        v, probs = story.judge(STORY_LIST, scr); self.assertEqual(v, 'FIX'); self.assertIn('a: lists (open on why accuracy matters)', probs)   # the rows decide, not the last line
+        self.assertEqual(story.judge(STORY_PASS.replace('landed', 'missed'), scr)[0], 'FIX')
+        self.assertIn('a: no row', story.judge(STORY_PASS.replace('| a |', '| b |'), scr)[1])
+        self.assertIsNone(story.extract('no report here'))
+        self.assertTrue(story.extract('chatter\n' + STORY_PASS + 'more chatter').endswith('story: PASS'))
+
+    def test_check_warns_on_an_incomplete_plan(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.job(d, plan={'question': 'How well does it work?'})
+            code, out = check(d, 'j'); self.assertIn('WARN   story', out); self.assertIn('no "answer"', out)
+
+    def test_story_read_by_a_subagent(self):
+        with tempfile.TemporaryDirectory() as d:
+            J = self.job(d)
+            code, out = run(d, 'story', 'j', env={'P2V_REVIEWER': 'off'}); self.assertEqual(code, 5, out); self.assertIn('story reader', out)
+            P = os.path.join(J, 'build', 'story', 'r1')
+            for f in ('transcript.md', 'plan.md', 'abstract.txt', 'hints.md', 'PROMPT.md', 'inputs'): self.assertTrue(os.path.exists(os.path.join(P, f)), f)
+            self.assertFalse(os.path.exists(os.path.join(P, 'paper.txt'))); self.assertFalse(os.path.exists(os.path.join(P, 'claims.json')))   # it judges no facts
+            self.assertIn('Accuracy reaches 60.9', open(os.path.join(P, 'transcript.md')).read())
+            self.assertIn('How accurate is the method?', open(os.path.join(P, 'plan.md')).read())
+            self.assertNotIn('{', open(os.path.join(P, 'PROMPT.md')).read().split('The report, in exactly this format')[0].replace('{job}', ''))
+            code, out = run(d, 'verify', 'j', env={'P2V_REVIEWER': 'off'}); self.assertEqual(code, 2, out); self.assertIn('story read comes first', out)
+            self.assertEqual(run(d, 'gate', 'j')[0], 2)
+            open(os.path.join(P, 'REPORT.md'), 'w').write(STORY_PASS)
+            code, out = run(d, 'story', 'j', env={'P2V_REVIEWER': 'off'}); self.assertEqual(code, 0, out)
+            text = open(os.path.join(J, 'STORY.md')).read(); self.assertIn('## Round 1', text); self.assertIn(f'inputs: {story.digest(json.load(open(os.path.join(J, "script.json"))))}', text)
+            code, out = run(d, 'verify', 'j', env={'P2V_REVIEWER': 'off'}); self.assertEqual(code, 5, out)   # on to verification
+            self.assertIn('fresh subagent', out)
+
+    def test_story_rounds_with_a_tool(self):
+        with tempfile.TemporaryDirectory() as d:
+            J = self.job(d)
+            code, out = run(d, 'story', 'j', env=self.tool(d, 'I could not read it.\n')); self.assertEqual(code, 3, out)
+            code, out = run(d, 'story', 'j', env=self.tool(d, STORY_LIST.replace('story: PASS', 'story: PASS'))); self.assertEqual(code, 1, out)
+            self.assertIn('a: lists', out); self.assertIn('Rewrite what', out)
+            text = open(os.path.join(J, 'STORY.md')).read(); self.assertTrue(text.rstrip().endswith('story: FIX')); self.assertIn("the reader's own last line said PASS", text)
+            code, out = run(d, 'story', 'j', env=self.tool(d, STORY_PASS)); self.assertEqual(code, 1); self.assertIn('Rewrite what', out)   # nothing changed: no new round
+            # the writer rewrites the scene: the script changes, a new round reads it with the earlier report
+            doc = json.load(open(os.path.join(J, 'script.json')))
+            doc['scenes'][0]['s'][0] = ['So how accurate is it? It reaches 60.9 on ImageNet validation with the base model.'] * 2
+            json.dump(doc, open(os.path.join(J, 'script.json'), 'w'))
+            code, out = run(d, 'story', 'j', env=self.tool(d, STORY_PASS)); self.assertEqual(code, 0, out)
+            p2 = open(os.path.join(J, 'build', 'story', 'r2', 'PROMPT.md')).read()
+            self.assertIn('This is a later round', p2); self.assertIn('scenes changed: a', p2); self.assertIn('open on why accuracy matters', p2)
+            self.assertTrue(open(os.path.join(J, 'STORY.md')).read().rstrip().endswith('story: PASS'))
+            # a later change to a subtitle makes the read stale again: verification and the render wait for it
+            doc['scenes'][0]['s'][0] = ['Accuracy reaches 60.9 on ImageNet validation with the base model.'] * 2
+            json.dump(doc, open(os.path.join(J, 'script.json'), 'w'))
+            code, out = run(d, 'verify', 'j', env={'P2V_REVIEWER': 'off'}); self.assertEqual(code, 2); self.assertIn('story read comes first', out)
+
+    def test_three_rounds_then_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            J = self.job(d)
+            for i in range(3):
+                doc = json.load(open(os.path.join(J, 'script.json'))); doc['story']['answer'] = f'It reaches 60.9 on ImageNet validation with the base model, try {i}.'
+                json.dump(doc, open(os.path.join(J, 'script.json'), 'w'))
+                code, out = run(d, 'story', 'j', env=self.tool(d, STORY_LIST)); self.assertEqual(code, 1, out)
+            doc['story']['answer'] = 'It reaches 60.9 on ImageNet validation with the base model, try 4.'; json.dump(doc, open(os.path.join(J, 'script.json'), 'w'))
+            code, out = run(d, 'story', 'j', env=self.tool(d, STORY_LIST)); self.assertEqual(code, 1); self.assertIn('BLOCKED', out)
+
+    def test_older_jobs_and_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.job(d, plan=None)
+            code, out = run(d, 'story', 'j'); self.assertEqual(code, 0); self.assertIn('not held to it', out)
+            code, out = run(d, 'verify', 'j', env={'P2V_REVIEWER': 'off'}); self.assertEqual(code, 5, out)    # no story plan: verification as before
+        with tempfile.TemporaryDirectory() as d:
+            self.job(d)
+            code, out = run(d, 'verify', 'j', env={'P2V_STORY': 'off', 'P2V_REVIEWER': 'off'}); self.assertEqual(code, 5, out)
+            self.assertIn('story     off', run(d, 'models', env={'P2V_STORY': 'off'})[1])
+
+    def test_status(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.job(d)
+            code, out = run(d, 'status', 'j'); self.assertEqual(code, 0, out)
+            self.assertIn('ok  5 check', out); self.assertIn('--  5b story', out); self.assertIn('next: p2v story j', out)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=1, warnings='ignore')

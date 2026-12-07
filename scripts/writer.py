@@ -6,8 +6,8 @@
 
 `p2v run` hands over here when the writer (--writer, P2V_WRITER, or "writer" in p2v.config.json) names a harness other
 than claude. The session starts in the jobs folder, reads the skill folder, and writes under the jobs folder only (the
-skill and the rest of the work folder are denied). The verifier and the reviewer have to be command-line tools
-(`p2v models verifier=claude:sonnet reviewer=agy:gemini-4-carbon-high`): such a session has no subagents of the
+skill and the rest of the work folder are denied). The story reader, the verifier and the reviewer have to be command-line
+tools (`p2v models story=claude:sonnet verifier=claude:sonnet reviewer=agy:gemini-4-carbon-high`): such a session has no subagents of the
 session to hand them to. As in `p2v bench`, a session that ends before the video exists is started again on the same
 files (after a wait, when the server was too busy for the model), and a provider limit (a used-up quota) or two sessions
 in a row that change nothing stop the run.
@@ -38,12 +38,12 @@ def guard_paths():
 
 
 def readers_or_exit():
-    v, r = review.role_spec('verifier'), review.role_spec('reviewer')
-    bad = [role for role, s in (('verifier', v), ('reviewer', r)) if s['via'] == 'agent']
+    v, r, sr = review.role_spec('verifier'), review.role_spec('reviewer'), review.role_spec('story')
+    bad = [role for role, s in (('story reader', sr), ('verifier', v), ('reviewer', r)) if s['via'] == 'agent']
     if bad:
         sys.exit(f'p2v run: the {" and the ".join(bad)} {"is" if len(bad) == 1 else "are"} a subagent of the session (p2v models), and a '
                  'session of another harness has none to hand them to. Name command-line readers, e.g.\n'
-                 '  p2v models verifier=claude:sonnet reviewer=agy:gemini-4-carbon-high')
+                 '  p2v models story=claude:sonnet verifier=claude:sonnet reviewer=agy:gemini-4-carbon-high')
     return v, r
 
 

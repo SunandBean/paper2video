@@ -1,7 +1,9 @@
 # Verification (replaces script approval)
 
 The writer and the verifier must be different contexts. The agent that wrote the script does not
-grade it. Two readers do, one after the other, and both are started by a command that says exactly what they read:
+grade it. Two readers do, one after the other, and both are started by a command that says exactly what they read.
+(Before both, the story reader of `p2v story` judges whether the script explains or lists; it checks no facts:
+`references/story.md`. `p2v verify` waits until it passed.)
 
 1. **Verifier** (SKILL.md step 9, `p2v verify <id>`): a fresh subagent, ideally on a different model, that follows
    `build/VERIFY_brief.md`. It sees only `paper/paper.txt`, `paper/meta.json`, `script.json`, `claims.json`, the scene

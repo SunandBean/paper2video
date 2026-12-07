@@ -8,7 +8,7 @@ that runs outside the sandbox and accepts nothing but them:
     python3 scripts/remote.py serve [--port N]     prints `export P2V_REMOTE=127.0.0.1:<port>` and `export P2V_REMOTE_TOKEN=...`
     python3 scripts/remote.py serve --dir DIR      for a sandbox that blocks even loopback: requests are files in DIR
                                                    (a folder the sandboxed shell can write); prints `export P2V_REMOTE=file:DIR`
-    P2V_REMOTE=... P2V_REMOTE_TOKEN=... p2v preview <job>      (p2v sends fetch, check, status, tts, preview, render, verify, review there)
+    P2V_REMOTE=... P2V_REMOTE_TOKEN=... p2v preview <job>      (p2v sends fetch, check, status, tts, preview, render, story, verify, review there)
 
 The server runs `<skill>/p2v <step> <job> [flags]` with its own environment (its P2V_HOME decides the folders) and
 returns the output and the exit code. A request is refused unless the step is one of STEPS, the job is a job id and
@@ -18,7 +18,7 @@ import json, os, re, secrets, subprocess, sys, threading, time, urllib.request, 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STEPS = ('doctor', 'fetch', 'check', 'status', 'tts', 'preview', 'render', 'verify', 'review')
+STEPS = ('doctor', 'fetch', 'check', 'status', 'tts', 'preview', 'render', 'story', 'verify', 'review')
 FLAGS = {'--again', '--keep-frames', '--allow-stale', '--strict', '--gpu', '--workers', '--gpu-device', '--engine', '--voice', '--speed'}
 # what `p2v fetch` takes: an arXiv id or link (new style, or old style such as hep-th/9901001)
 PAPER = re.compile(r'(https?://(www\.)?arxiv\.org/(abs|pdf)/)?([0-9]{4}\.[0-9]{4,5}|[a-z-]+(\.[A-Z]{2})?/[0-9]{7})(v[0-9]+)?(\.pdf)?')

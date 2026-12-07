@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the same paper's video with different writer models, under the same readers, and compare.
 
-    p2v bench run <arxiv id> --writers <spec>[,<spec>...] [--dir DIR] [--verifier SPEC] [--reviewer SPEC] [--parallel N] [--minutes M] [--resume]
+    p2v bench run <arxiv id> --writers <spec>[,<spec>...] [--dir DIR] [--verifier SPEC] [--reviewer SPEC] [--story SPEC] [--parallel N] [--minutes M] [--resume]
     p2v bench score <DIR> [--scorers SPEC,SPEC]
     p2v bench report <DIR>
 
@@ -140,15 +140,16 @@ job is at and the next command. Everything else is as before:
 # script and the claims, checked to FAIL 0 WARN 0), the second everything after (scenes, narration, preview, verification
 # and its fixes, review, render), so a strong model is paid only where reading the paper decides the video.
 PLAN = '''This session does steps 1 to 5 of SKILL.md only: fetch, read the paper and fill BRIEF.md, write script.json and
-claims.json, and run `{p2v} check {job}` until it says FAIL 0 WARN 0. Then stop and print a short note of what you left.
+claims.json, run `{p2v} check {job}` until it says FAIL 0 WARN 0, then `{p2v} story {job}` until the story read passes.
+Then stop and print a short note of what you left.
 Another writer continues from step 6 with only the files you leave, so make BRIEF.md complete: the outline, the shot
-list, the mechanism rows and the title card picture, each concrete enough to build without reading the whole paper
+list, the story chain, the mechanism rows and the title card picture, each concrete enough to build without reading the whole paper
 again. Do not write scenes.js and do not run tts, preview, verify, review or render. If the job already exists, carry
 on from where it is. This replaces the last line of the instructions below.
 
 '''
 HANDOFF = '''The paper2video job for {paper} under {jobs} was started by another writer, who did steps 1 to 5: BRIEF.md (outline,
-shot list, mechanism rows, title card picture), script.json and claims.json, checked to FAIL 0 WARN 0. Carry on from
+shot list, mechanism rows, title card picture), script.json and claims.json, checked to FAIL 0 WARN 0 and through the story read. Carry on from
 step 6 (scenes) to the end. Read BRIEF.md first and build what it plans; change the script or the claims only where a
 check or the verifier asks for it. `{p2v} status {job}` says the next command. Everything else is as before:
 
@@ -208,7 +209,7 @@ def run_one(spec, paper, base, readers, minutes, resume=False):
     models = model.split('+') if harness == 'claude' else [model]
     home = os.path.join(base, slug(spec)); os.makedirs(os.path.join(home, 'jobs'), exist_ok=True); os.makedirs(os.path.join(home, 'logs'), exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith('P2V_') or k.startswith('P2V_BENCH_')}
-    env.update({'P2V_HOME': home, 'P2V_VERIFIER': readers['verifier'], 'P2V_REVIEWER': readers['reviewer'], 'PWD': home})   # PWD: opencode starts from it
+    env.update({'P2V_HOME': home, 'P2V_VERIFIER': readers['verifier'], 'P2V_REVIEWER': readers['reviewer'], 'P2V_STORY': readers['story'], 'PWD': home})   # PWD: opencode starts from it
     server = step_server(os.path.join(home, '.p2v-requests'), env) if harness != 'claude' else None
     old = read_json(os.path.join(home, 'bench.json'), {}) if resume else {}
     sessions, spent = old.get('sessions', 1 if old else 0), old.get('minutes', 0) * 60
@@ -273,6 +274,7 @@ def cmd_run(args):
     writers = [w.strip() for w in (opt('--writers') or sys.exit('p2v bench run: --writers claude:sonnet,codex:gpt-6-luna,...')).split(',') if w.strip()]
     base = os.path.abspath(opt('--dir') or os.path.join(os.getcwd(), f'bench-{paper}'))
     readers = {'verifier': opt('--verifier', 'claude:opus'), 'reviewer': opt('--reviewer', 'codex')}
+    readers['story'] = opt('--story', readers['verifier'])   # the story read: a command-line tool too (a writer of another harness has no subagents)
     par, minutes = int(opt('--parallel', '3')), int(opt('--minutes', '120'))
     os.makedirs(base, exist_ok=True)
     keep_awake()
@@ -303,7 +305,7 @@ def job_of(home):
     ids = [d for d in (os.listdir(J) if os.path.isdir(J) else []) if not d.startswith('_') and os.path.isdir(os.path.join(J, d))]
     return os.path.join(J, ids[0]) if ids else None
 
-AUTHORED = ('BRIEF.md', 'script.json', 'claims.json', 'scenes.js', 'VERIFY.md', 'REVIEW.md')
+AUTHORED = ('BRIEF.md', 'script.json', 'claims.json', 'STORY.md', 'scenes.js', 'VERIFY.md', 'REVIEW.md')
 def progress(home, J=None, videos=None):
     """What a session leaves behind when it got anywhere: the files the writer and the readers write, and the videos."""
     J = J or job_of(home); out = []

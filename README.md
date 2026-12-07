@@ -20,6 +20,7 @@ All visuals are generated; every on-screen number traces back to a quote or tabl
 
 - **Scenes:** Three.js (3D) + canvas (2D), timed to the narration; reusable templates plus custom scenes per paper
 - **Narration:** English by default (Kokoro, local, Apache-2.0); Korean and 30 other languages with `ko`, `ja`, ... (Supertonic 3, local, OpenRAIL-M). No API keys
+- **Story:** the script is planned as one question the video answers and a chain of questions, one per scene, each left open by the scene before. Before any narration is recorded, a fresh reader that sees only the subtitles (as a viewer would) says per scene whether it follows from the one before and whether it explains or just lists; a jump or a list sends the script back (`p2v story`, `references/story.md`)
 - **Cross-check:** every number and claim is tied to a quote or table row in the paper and checked mechanically against the paper text and against every string the renderer actually drew (`scripts/check_claims.py`), then by an independent verifier subagent, then by a second reviewer on a different model that reads the verified job against the paper (`references/verification.md`). Which model reviews is your choice: a subagent, or another command-line tool you already use (`p2v models reviewer=codex`)
 - **Output:** 1080p30 MP4, contact sheet, verification report. It never uploads or posts anything.
 - **Shorts:** 45-60 s vertical videos (1080x1920) on one angle of a finished video, re-rendered for a phone: full-bleed pictures with the text inside the platforms' safe area, a picture hook (the paper's own result figures when its license allows, with source and "selected example" on screen) and the number as the payoff, using only claims the full video already verified (`references/shorts.md`)
@@ -81,7 +82,8 @@ p2v run --selftest [--writer ...]  # check that an unattended session writes und
 p2v status <job>           # which step a job is at, and the next command
 p2v models                 # who writes, verifies and reviews, and which tools on this machine can review
 p2v models reviewer=codex  # the second reviewer: agent[:model] (a subagent), claude[:model], codex, gemini, agy[:model],
-                           # grok, cmd:<command>, or off; also verifier=<the same> and writer=<model> | agy:<model> (for `p2v run`)
+                           # grok, cmd:<command>, or off; also story=<the same>, verifier=<the same> and writer=<model> | agy:<model> (for `p2v run`)
+p2v story <job>            # story read: does the script explain, scene after scene, or list? -> jobs/<job>/STORY.md (PASS or FIX)
 p2v verify <job>           # verifier brief, then accepts VERIFY.md only for the files as they are now
 p2v review <job>           # second review by the chosen model -> jobs/<job>/REVIEW.md (OK, MINOR or BLOCKER)
 p2v bench run <arxiv id> --writers claude:sonnet,codex:gpt-6-luna,agy:gemini-4-neon-high

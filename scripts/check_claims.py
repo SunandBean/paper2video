@@ -335,7 +335,7 @@ def check(J, paper_raw, C, script):
                        f'claims.json "allow_numbers": {{"{n}": "why"}}. A typo: correct it where it is shown'))
     return rows
 
-def report(job, J, rows, n_claims, strict=False, to_rule=None, quiet=False):
+def report(job, J, rows, n_claims, strict=False, to_rule=None, quiet=False, story_hints=None):
     """Write J/build/VERIFY_auto.md, print the rows that are not PASS, and return the exit code.
     `to_rule` (scripts/rules.py): sentences where videos went wrong before. They are listed, never counted."""
     n_fail = sum(r[0] == 'FAIL' for r in rows); n_warn = sum(r[0] == 'WARN' for r in rows)
@@ -348,6 +348,11 @@ def report(job, J, rows, n_claims, strict=False, to_rule=None, quiet=False):
             f.write('\n## To rule on\n\nPlaces where earlier videos went wrong (references/error-types.md). Most are fine. The writer reads each one against the\n'
                     'paper and fixes the sentence or leaves it; the verifier gives every id a verdict.\n\n| id | type | where | text | the question |\n|---|---|---|---|---|\n')
             for r in to_rule: f.write(f'| {r["id"]} | {r["rule"]} | {r["where"]} | {cell(r["text"])[:220]} | {cell(r["ask"])} |\n')
+        if story_hints:
+            f.write('\n## Story hints\n\nScenes that read like a list, and scene openings that start over (scripts/story.py, found by counting words).\n'
+                    'Not counted. The writer reads each and rewrites what is a real list or jump; the story reader (`p2v story`) rules on each.\n\n'
+                    '| scene | kind | the question |\n|---|---|---|\n')
+            for where, kind, text in story_hints: f.write(f'| {where} | {kind} | {cell(text)} |\n')
     if quiet: return 1 if n_fail or (strict and n_warn) else 0
     for r in rows:
         if r[0] != 'PASS': print(f'{r[0]:6} {r[1]:10} {r[2]}')
@@ -355,6 +360,8 @@ def report(job, J, rows, n_claims, strict=False, to_rule=None, quiet=False):
         kinds = {}
         for r in to_rule: kinds[r['rule']] = kinds.get(r['rule'], 0) + 1
         print(f'to rule on: {len(to_rule)} ({", ".join(f"{n} {k}" for k, n in kinds.items())}): section "To rule on" of build/VERIFY_auto.md')
+    if story_hints:
+        print(f'story hints: {len(story_hints)} ({", ".join(f"{w} {k}" for w, k, _ in story_hints)}): section "Story hints" of build/VERIFY_auto.md')
     print(f'\nFAIL {n_fail}  WARN {n_warn}  PASS {sum(r[0] == "PASS" for r in rows)}  -> {os.path.join(J, "build", "VERIFY_auto.md")}')
     return 1 if n_fail or (strict and n_warn) else 0
 
@@ -372,7 +379,8 @@ def main():
     C = load('claims.json'); script = load('script.json')
     import rules   # the conditions and end-card rules of the current schema, and the sentences to rule on
     rows = check(J, paper_raw, C, script) + rules.warn_rows(J, C, script)
-    sys.exit(report(job, J, rows, len(C.get('claims', [])), strict, to_rule=rules.rule_rows(J, C, script)))
+    hs = rules.story.hints(script) if rules.story.applies(script) else []
+    sys.exit(report(job, J, rows, len(C.get('claims', [])), strict, to_rule=rules.rule_rows(J, C, script), story_hints=hs))
 
 if __name__ == '__main__':
     main()
