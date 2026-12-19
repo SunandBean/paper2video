@@ -23,6 +23,7 @@ All visuals are generated; every on-screen number traces back to a quote or tabl
 - **Cross-check:** every number and claim is tied to a quote or table row in the paper and checked mechanically against the paper text and against every string the renderer actually drew (`scripts/check_claims.py`), then by an independent verifier subagent, then by a second reviewer on a different model that reads the verified job against the paper (`references/verification.md`). Which model reviews is your choice: a subagent, or another command-line tool you already use (`p2v models reviewer=codex`)
 - **Output:** 1080p30 MP4, contact sheet, verification report. It never uploads or posts anything.
 - **Shorts:** 45-60 s vertical videos (1080x1920) on one angle of a finished video, re-rendered for a phone: full-bleed pictures with the text inside the platforms' safe area, a picture hook (the paper's own result figures when its license allows, with source and "selected example" on screen) and the number as the payoff, using only claims the full video already verified (`references/shorts.md`)
+- **Thumbnails:** local previews (1280x720 JPEG under 2 MB, plus a 320x180 phone copy) for a verified video: 2-4 words tied to the exact claims they rest on, the paper's tag, and one picture of its idea drawn from a vector scene. A preview is never an approval: a separate review of that exact image releases a candidate, and nothing is uploaded (`references/thumbnails.md`)
 
 ## Install
 
@@ -61,6 +62,8 @@ In any Claude Code session:
 /paper2video 2610.35607 한국어
 /paper2video short 2610.35607 --plan           # 2-3 candidate angles for a vertical short of a finished job
 /paper2video short 2610.35607 fast-guidance    # build one of them
+/paper2video thumbnail 2610.35607 --plan       # 1-3 thumbnail concepts for a verified job
+/paper2video thumbnail 2610.35607 <slug>       # preview one of them
 ```
 
 The skill only runs when you call it (`disable-model-invocation: true`); pasting a paper link in a normal chat does nothing special.
@@ -73,7 +76,7 @@ Everything the skill does is also a terminal command, `p2v` in the skill folder:
 ```bash
 p2v doctor                 # folders and what is installed
 p2v smoke [--ko] [--short] # toolchain test, should end with ALL PASS (--short also renders a portrait fixture)
-p2v test                   # fast regression tests for the checker, the local server, frames, clean and shorts
+p2v test                   # fast regression tests for the checker, the local server, frames, clean, shorts and thumbnails
 p2v run <arxiv link> [--writer agy:gemini-4-neon-high]
                            # unattended run (for cron or another bot): `claude -p`, or a headless Antigravity session
 p2v run short <job id>     # unattended vertical short of a finished job
@@ -96,6 +99,9 @@ p2v clean [--yes]          # list leftover build/frames and their size; --yes de
 p2v short <job> --plan     # shorts: check and show the angles in jobs/<job>/shorts/plan.json (a brief if there is none)
 p2v short <job> <slug>     # shorts: checks, narration, preview, then render once the angle's VERIFY.md passes
                            # -> videos/<video name>_short-<slug>.mp4 (1080x1920, 30 fps, H.264 + AAC, 45-60 s)
+p2v thumbnail <job> --plan # thumbnails: check and show the concepts in jobs/<job>/thumbnails/plan.json (a brief if there is none)
+p2v thumbnail <job> <slug> # thumbnails: checks, then a local preview (exit 5, not approved); with a REVIEW.md that approves
+                           # that exact image -> jobs/<job>/thumbnails/<slug>/approved/ (1280x720 JPEG < 2 MB; never uploaded)
 p2v figures <job> [--page N]   # list the images inside paper.pdf, or write those of one page to jobs/<job>/paper/figures/
 p2v gpus                   # Linux: list GPUs; pick one with --gpu-device <n> (or P2V_GPU_DEVICE)
 p2v help                   # every command and option (fetch, check, tts, preview, collect, setup, paths, ...)
@@ -139,7 +145,7 @@ p2v run https://arxiv.org/abs/2305.18290
 - `engine/` timeline player, 3D/2D primitives, templates
 - `p2v` single command for every step; `scripts/` fetch (with license detection), TTS, claims check, render/mux
 - `.claude-plugin/` plugin and marketplace manifests; `install.sh` for the git-clone route
-- `references/` verification layers and the second review, error types (how earlier videos went wrong), scene authoring, shorts, licensing
+- `references/` verification layers and the second review, error types (how earlier videos went wrong), scene authoring, shorts, thumbnails, licensing
 - `local/` optional, git-ignored: put your own extra steps here (e.g. a publishing checklist); the skill runs them after its final report
 - `jobs/2610.30340/` worked example (Foundation4D, NVIDIA, CC BY 4.0), `jobs/_smoke/`, `jobs/_smoke_ko/` toolchain tests
 

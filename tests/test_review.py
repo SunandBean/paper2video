@@ -4,6 +4,7 @@
     python3 tests/test_review.py        (or: ./p2v test)
 """
 import json, os, shutil, stat, subprocess, sys, tempfile, unittest
+from concurrent.futures import ThreadPoolExecutor, wait
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
@@ -380,11 +381,38 @@ class BenchAndRemote(unittest.TestCase):
     def test_remote_over_files(self):
         import remote, threading
         with tempfile.TemporaryDirectory() as d:
-            q = os.path.join(d, 'q')
+            q = os.path.join(d, 'q'); os.mkdir(q)  # the client may start before the first poll
             env = {**{k: v for k, v in os.environ.items() if not k.startswith('P2V_')}, 'P2V_REMOTE': f'file:{q}', 'P2V_JOBS': d}
-            threading.Thread(target=remote.serve_dir, args=(q,), daemon=True).start()
-            r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'remote.py'), 'call', 'setup'], env=env, capture_output=True, text=True, timeout=30)
+            stop = threading.Event()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                server = pool.submit(remote.serve_dir, q, stop)
+                try:
+                    r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'remote.py'), 'call', 'setup'], env=env, capture_output=True, text=True, timeout=30)
+                finally:
+                    stop.set()
+                    server.result(timeout=5)  # propagate server errors before removing the queue
             self.assertEqual(r.returncode, 2); self.assertIn('only these steps', r.stdout); self.assertEqual([f for f in os.listdir(q) if f.endswith('.json')], [])
+
+    def test_remote_stop_finishes_pending_answer(self):
+        import remote, threading
+        from unittest.mock import patch
+        stop, started, release = threading.Event(), threading.Event(), threading.Event()
+        def step(args):
+            started.set()
+            release.wait(5)
+            return 2, 'finished'
+        with tempfile.TemporaryDirectory() as q, patch.object(remote, 'run_step', step), ThreadPoolExecutor(max_workers=1) as pool:
+            with open(os.path.join(q, 'one.req.json'), 'w') as f: json.dump({'args': ['setup']}, f)
+            server = pool.submit(remote.serve_dir, q, stop)
+            try:
+                self.assertTrue(started.wait(5))
+                stop.set()
+                self.assertFalse(wait([server], timeout=.5).done, 'server returned while its worker still had files to write')
+            finally:
+                stop.set(); release.set()
+                server.result(timeout=5)
+            with open(os.path.join(q, 'one.res.json')) as f: self.assertEqual(json.load(f), {'code': 2, 'out': 'finished'})
+            self.assertFalse(os.path.exists(os.path.join(q, 'one.req.json')))
 
     def test_bench_helpers(self):
         import bench

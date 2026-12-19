@@ -8,6 +8,8 @@ jobs/*
 !jobs/_smoke_ko/
 jobs/*/build/
 jobs/*/shorts/*/build/
+jobs/*/thumbnails/*/build/
+jobs/*/thumbnails/*/approved/
 jobs/*/paper/paper.pdf
 .DS_Store
 logs/

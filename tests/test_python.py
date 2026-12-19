@@ -773,9 +773,23 @@ class Paths(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def p2v(self, *args):
-        env = {k: v for k, v in os.environ.items() if not k.startswith('P2V_')}
+        # Tools can live outside the checkout. Never inherit work paths or remote routing.
+        env = {k: v for k, v in os.environ.items() if k == 'P2V_TOOLS' or not k.startswith('P2V_')}
         r = subprocess.run([P2V, *args], capture_output=True, text=True, env=env)
         return r.returncode, r.stdout + r.stderr
+
+    def test_external_tools_without_inheriting_work_dirs(self):
+        import shlex
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            tools = os.path.join(d, 'external tools')
+            with patch.dict(os.environ, P2V_TOOLS=tools, P2V_HOME=d, P2V_JOBS=d, P2V_OUT=d):
+                code, out = self.p2v('paths')
+            self.assertEqual(code, 0, out)
+            paths = dict(shlex.split(line)[1].split('=', 1) for line in out.splitlines())
+            self.assertEqual(paths['P2V_TOOLS'], tools)
+            for key in ('P2V_HOME', 'P2V_JOBS', 'P2V_OUT'):
+                self.assertNotEqual(paths[key], d)
 
     def test_rejects_bad_job_ids(self):
         for bad in ('../scripts', 'a b', '.hidden', ''):

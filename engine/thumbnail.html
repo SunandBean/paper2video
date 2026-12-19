@@ -1,0 +1,10 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>paper2video thumbnail</title>
+<style>html,body{margin:0;background:#000}canvas{display:block;max-width:100vw}</style>
+</head><body><canvas id="out" width="1280" height="720"></canvas>
+<script type="module">
+// Drawn by scripts/thumbnail.mjs through window.drawThumb(spec, assets). Errors go to window.ERR.
+window.addEventListener('error', e => { window.ERR = (window.ERR || '') + e.message + '\n'; });
+window.addEventListener('unhandledrejection', e => { window.ERR = (window.ERR || '') + String(e.reason && (e.reason.stack || e.reason.message || e.reason)) + '\n'; });
+import('/engine/thumbnail.js').catch(e => { window.ERR = (window.ERR || '') + 'import: ' + (e.stack || e) + '\n'; });
+</script></body></html>

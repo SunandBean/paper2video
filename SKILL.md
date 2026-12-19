@@ -1,7 +1,7 @@
 ---
 name: paper2video
 description: Turn an arXiv paper into a narrated, fact-checked explainer video (1080p MP4) with animated 2D/3D scenes, subtitles and a verification report. Run with /paper2video <arxiv link or id> [overrides].
-argument-hint: <arxiv link or id> [overrides] | short <job id> --plan | short <job id> <slug>
+argument-hint: <arxiv link or id> [overrides] | short <job id> --plan | short <job id> <slug> | thumbnail <job id> --plan | thumbnail <job id> <slug>
 disable-model-invocation: true
 license: MIT
 compatibility: Claude Code with a local shell. Needs Node 18+, Python 3.10-3.13, ~1 GB disk (voice model + headless Chromium). Tools install on first run.
@@ -18,6 +18,8 @@ Paper to process: **$ARGUMENTS**
 If the arguments start with `short`, this is a request for a vertical short of a finished job: skip the pipeline
 and follow **Shorts** below. `short <job id>` with neither `--plan` nor a slug is an unattended request (`p2v run
 short <job id>`): plan, pick the angle with the strongest hook picture yourself, and build that one to the end.
+If the arguments start with `thumbnail`, this is a request for a thumbnail preview of a verified job: skip the pipeline
+and follow **Thumbnails** below.
 
 Every step runs through one command: `${CLAUDE_SKILL_DIR}/p2v <subcommand>` (works from any directory).
 Always type that full path exactly as written here, not a shell variable or `cd` + `./p2v`: the pre-approved
@@ -129,6 +131,26 @@ and keeps the earlier MP4. Never edit the job's own files for a short (`BRIEF.md
 `figures.json` and the extracted images under `paper/figures/` when it shows a paper figure. Never draw a
 picture that looks like a model output, and use nothing from a project page.
 
+## Thumbnails (`thumbnail <job id> --plan`, `thumbnail <job id> <slug>`)
+A thumbnail is a local 1280x720 JPEG (under 2 MB, with a 320x180 phone copy) for a job that is a verified video as it is
+now (the render gate; `--no-gate` does not apply). Its 2-4 words rest on claims the video already verified, the tag names
+the paper, and one picture carries the idea, drawn as a vector scene of known primitives (optional local artwork).
+Read `references/thumbnails.md` first: it has the word rules, the scene primitives, the layout and the review format.
+
+| # | Step | Command / output |
+|---|---|---|
+| 1 | Brief | `${CLAUDE_SKILL_DIR}/p2v thumbnail <id> --plan` → usable claims, rules, plan schema (exit 4 when there is no plan yet; writes nothing) |
+| 2 | Plan | Write `<jobs>/<id>/thumbnails/plan.json`: the paper's colour and 1-3 concepts (slug, hook, 2-4 word headline, emphasis, claims, source sentence, metaphor) |
+| 3 | Show | `${CLAUDE_SKILL_DIR}/p2v thumbnail <id> --plan` again → checked plan. With `--plan`, stop here and show the concepts |
+| 4 | Draw | `${CLAUDE_SKILL_DIR}/p2v thumbnail <id> <slug>` creates `thumbnails/<slug>/thumb.json` (exit 4). Draw the metaphor in `scene.items`, write the illustration note |
+| 5 | Preview | `${CLAUDE_SKILL_DIR}/p2v thumbnail <id> <slug>` → check FAIL 0, `build/preview-<inputs>.jpg`, `mobile-<inputs>.png`, `safe-<inputs>.jpg`, `review-<inputs>.md`; exit 5. Look at all three images |
+| 6 | Review | Fresh-context subagent (or the reviewer model), given only `build/review-<inputs>.md`, writes `thumbnails/<slug>/REVIEW.md` |
+| 7 | Candidate | `${CLAUDE_SKILL_DIR}/p2v thumbnail <id> <slug>` → with an approving review of that exact image and a current PASS, `approved/<job>_<slug>-<inputs>.jpg` |
+| 8 | Report | The preview path and size, the review output (source copy and attribution), the reviewer's verdict; say "preview" unless step 7 wrote the candidate |
+
+Never call a preview verified or approved, and never upload or set it anywhere. Every file is named by its inputs and
+created once: change `thumb.json` to make a new one. Never edit the job's own files for a thumbnail.
+
 ## Hard rules
 - **License first.** `meta.json.figure_reuse` decides whether paper figures may appear. Default: draw everything yourself; never paste paper figures or dataset camera images unless the license allows it (`references/licensing.md`). No company logos.
 - **Spoken numbers count too.** Narration numbers are checked as digits and as English number words. Product or model names read aloud
@@ -154,8 +176,8 @@ picture that looks like a model output, and use nothing from a project page.
 ## Files
 - `engine/` timeline player (`main.js`), 3D/2D primitives (`core.js`), reusable templates (`templates.js`), portrait templates for shorts
   (`templates_vertical.js`), frame format and safe area (`format.mjs`)
-- `scripts/` fetch, tts, check_claims, rules (conditions, end card, sentences to rule on), review (verify, second review, models, status, the render gate), bench (writer models compared), remote (steps a sandboxed harness cannot run), check_short, serve/render (frames → MP4 via ffmpeg), short, figures (images of the PDF), frames (stills), clean
-- `p2v` single entry point (setup, doctor, fetch, check, status, tts, preview, verify, review, models, render, short, figures, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
+- `scripts/` fetch, tts, check_claims, rules (conditions, end card, sentences to rule on), review (verify, second review, models, status, the render gate), bench (writer models compared), remote (steps a sandboxed harness cannot run), check_short, serve/render (frames → MP4 via ffmpeg), short, figures (images of the PDF), frames (stills), clean, check_thumbnail and thumbnail (thumbnail previews; the layout is `engine/thumb_layout.mjs`)
+- `p2v` single entry point (setup, doctor, fetch, check, status, tts, preview, verify, review, models, render, short, thumbnail, figures, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
 - `build/frames` (the JPEG frames, ~1.3 GB for 5 min) is deleted after the mux once the MP4's length matches the frame count (±0.2 s);
   otherwise it is kept with a warning. `p2v render <id> --keep-frames` keeps it; `p2v clean` lists leftovers and `p2v clean --yes` deletes them
   (never for a job with no MP4, changed in the last 24 h, or whose MP4 length does not match).
@@ -166,7 +188,7 @@ picture that looks like a model output, and use nothing from a project page.
 - `jobs/2610.30340/` complete worked example (copied into the jobs folder on first use) (Foundation4D, 14 scenes, 66 claims, 4.6 min)
 - `jobs/_smoke/` and `jobs/_smoke_ko/` short template-only jobs for testing the toolchain (English / Korean);
   `jobs/_smoke/shorts/demo/` the portrait fixture
-- `references/` verification (and the second review), error types, mechanism scenes, explanation rubric, scene authoring, shorts, licensing
+- `references/` verification (and the second review), error types, mechanism scenes, explanation rubric, scene authoring, shorts, thumbnails, licensing
 - `local/` (optional, git-ignored) your own add-on steps, e.g. a publishing checklist
 
 ## Smoke test (after setup)
