@@ -1,4 +1,5 @@
 """Writer-side checks, isolated from media and from the publication gates."""
+import io
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import MagicMock, mock_open, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
@@ -70,6 +72,87 @@ class Story(unittest.TestCase):
         self.time[2]['dur'] = 18
         self.time[1]['start'] = 40.001
         self.assertEqual(self.run_story(self.time)['timing'], 'timing.json')
+
+    def test_final_credits(self):
+        before = self.run_story(self.time)
+        estimate = self.run_story()
+        for hold in (3, 5.25, 30):
+            with self.subTest(hold=hold):
+                self.s['scenes'].append(dict(id='credits', s=[], hold_seconds=hold))
+                timed = self.time + [dict(id='credits', start=120, dur=hold, sents=[])]
+                self.assertEqual(self.run_story(), estimate)
+                self.assertEqual(self.run_story(timed), before)
+                self.s['scenes'].pop()
+
+    def test_legacy_narrated_credits(self):
+        self.s['scenes'].append(dict(id='credits', s=[['Source.', 'Source.']]))
+        timing = self.time + [dict(id='credits', start=120, dur=4, sents=[dict(start=0, dur=2, sub='Source.')])]
+        self.assertEqual(self.run_story(timing)['timing'], 'timing.json')
+
+    def test_invalid_credits(self):
+        narrated = self.s['scenes'][0]
+        credit = dict(id='credits', s=[], hold_seconds=5)
+        bad = [[credit], [credit, narrated], [narrated, credit, credit],
+               [dict(narrated, hold_seconds=5), credit], [dict(narrated, id='credits'), credit],
+               [narrated, dict(credit, id='extra')], [narrated, dict(id='extra', s=[])],
+               [narrated, dict(id='credits', s=[])], [narrated, dict(id='credits', hold_seconds=5)],
+               [narrated, dict(credit, s=narrated['s'])],
+               [narrated, dict(credit, s=None)]]
+        bad.extend([narrated, dict(credit, hold_seconds=v)]
+                   for v in (None, False, '5', 2.999, 30.001, float('nan'), float('inf')))
+        for scenes in bad:
+            with self.subTest(scenes=scenes), self.assertRaises(ValueError):
+                story.sentences({'scenes': scenes})
+        with self.assertRaises(ValueError):
+            story.sentences({'scenes': [narrated, credit], 'format': {'w': 1080, 'h': 1920}})
+
+    def test_stale_credits(self):
+        credit = dict(id='credits', start=120, dur=5, sents=[])
+        timed = self.time + [credit]
+        self.assertEqual(self.run_story(timed)['timing'], 'stale')  # unexpected slate
+        self.s['scenes'].append(dict(id='credits', s=[], hold_seconds=5))
+        bad = [self.time, [], timed + [dict(credit, start=125)],
+               [dict(credit, start=0)] + [dict(s, start=s['start'] + 5) for s in self.time],
+               self.time + [dict(id='credits', start=120, dur=5)]]
+        for change in [dict(id='extra'), dict(sents=None), dict(sents=[{}]), dict(sents={}),
+                       dict(dur=5.001), dict(dur='5'), dict(dur=True), dict(dur=float('nan')),
+                       dict(start=119), dict(start=121), dict(start=float('inf')), dict(start=False)]:
+            bad.append(self.time + [dict(credit, **change)])
+        for timing in bad:
+            with self.subTest(timing=timing):
+                result = self.run_story(timing)
+                self.assertEqual(result['timing'], 'stale')
+                self.assertFalse(result['opening'])
+                self.assertIsNone(result['beats']['payoff']['end'])
+        self.s['scenes'][-1]['hold_seconds'] = 6
+        self.assertEqual(self.run_story(timed)['timing'], 'stale')
+
+    def test_tts_pause_before_credits(self):
+        import tts
+        # Exercise the silent engine in memory, without a model, NumPy or job files.
+        for count, credits, tails in [(1, True, [1.0]), (1, False, [1.6]),
+                                      (3, True, [1.6, 0.9, 1.0]), (3, False, [1.6, 0.9, 3.5])]:
+            with self.subTest(count=count, credits=credits):
+                scenes = self.s['scenes'][:count]
+                if credits:
+                    scenes.append(dict(id='credits', s=[], hold_seconds=5.00051))
+                script = {'scenes': scenes}
+                numpy = MagicMock()
+                numpy.zeros.side_effect = lambda size, dtype: range(size)
+                with patch.dict(sys.modules, numpy=numpy), patch.object(tts, 'np'), \
+                        patch.object(sys, 'argv', ['tts', 'job', '--engine', 'silent']), \
+                        patch.object(tts, 'open', mock_open(read_data=json.dumps(script)), create=True), \
+                        patch.object(tts, 'os'), patch.object(tts, 'wave'), \
+                        patch.object(tts.json, 'dump') as dump, patch.object(sys, 'stdout', io.StringIO()):
+                    tts.main()
+                pcm = numpy.concatenate.call_args[0][0]
+                self.assertEqual(len(pcm[-2 if credits else -1]), int(tails[-1] * tts.SR))
+                timing = dump.call_args[0][0]
+                self.assertEqual(story.inspect(script, {'claims': []}, timing)['timing'], 'timing.json')
+                for scene, tail in zip(timing, tails):
+                    last = scene['sents'][-1]
+                    # Scene and sentence times round independently to milliseconds.
+                    self.assertAlmostEqual(scene['dur'] - last['start'] - last['dur'], tail, delta=.002)
 
     def test_nonfinite(self):
         self.time[0]['sents'][0]['dur'] = float('nan')

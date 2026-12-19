@@ -134,7 +134,7 @@ if (preview) try {
   // Landscape: one still per sentence, 2 x 4 per sheet. Portrait: the first frame and one still per caption chunk,
   // 4 x 2 per sheet, each sheet also written with the safe area drawn on it (preview_safe_NN.jpg).
   const T = PORTRAIT ? await page.evaluate(() => window.captionTimes())
-    : await page.evaluate(() => window.TIMING.flatMap(s => s.sents.map(x => s.start + x.start + x.dur * 0.75)));
+    : await page.evaluate(() => window.TIMING.flatMap(s => s.sents.length ? s.sents.map(x => s.start + x.start + x.dur * 0.75) : [s.start + s.dur / 2]));
   fs.mkdirSync(B, { recursive: true });
   for (const f of fs.readdirSync(B)) if (/^preview_(safe_)?\d+\.jpg$/.test(f)) fs.rmSync(path.join(B, f));   // no stale sheets from a longer script
   const save = (name, data) => { const f = path.join(B, name); fs.writeFileSync(f, Buffer.from(data.split(',')[1], 'base64')); console.log('wrote', f); };

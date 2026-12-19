@@ -144,9 +144,22 @@ def main():
             if i > 5 and j < m - 5 and j - i >= 8: out.append(round((i + j) / 2 * n / len(x), 4))
             i = j
         return out
+    # Optional final silent credit slate. Match its WAV silence to its time on screen.
+    credit = scenes[-1] if scenes and 'hold_seconds' in scenes[-1] else None
+    if credit is not None:
+        hold = credit['hold_seconds']
+        if (portrait or len(scenes) < 2 or credit.get('id') != 'credits' or credit.get('s') != []
+                or type(hold) not in (float, int) or not 3 <= hold <= 30):
+            raise ValueError('invalid silent credit slate')
+        scenes = scenes[:-1]
     for si, sc in enumerate(scenes):
+        if 'hold_seconds' in sc:
+            raise ValueError('only the last scene can hold')
         lead = LEAD0 if si == 0 else LEAD
-        tail = TAIL0 if si == 0 else (TAIL_LAST if si == len(scenes) - 1 else TAIL)
+        if credit is not None and si == len(scenes) - 1:
+            tail = 1.0  # Also when the only narrated scene is the first scene.
+        else:
+            tail = TAIL0 if si == 0 else (TAIL_LAST if si == len(scenes) - 1 else TAIL)
         start = T; silence(lead); sents = []
         for kk, (sub, tts) in enumerate(sc['s']):
             x = synth(tts)
@@ -158,6 +171,11 @@ def main():
             print(f'  {sc["id"]}.{kk}  {len(x) / SR:5.2f}s', flush=True)
         silence(tail)
         timeline.append({'id': sc['id'], 'start': round(start, 3), 'dur': round(T - start, 3), 'sents': sents})
+    if credit is not None:
+        start = T
+        silence(hold)
+        # Round the requested hold once, without accumulating sample or clock rounding.
+        timeline.append({'id': 'credits', 'start': round(start, 3), 'dur': round(hold, 3), 'sents': []})
     audio = np.clip(np.concatenate(pcm), -1, 1)
     with wave.open(os.path.join(B, 'narration.wav'), 'wb') as wf:
         wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(SR)

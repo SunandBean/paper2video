@@ -1,0 +1,2 @@
+arXiv:2401.00002v2  FICTIONAL TEST DATA. Not the real paper.
+We extend the sensor in A with a second filter. It detected 70% of signals on the same bench.

@@ -1,0 +1,2 @@
+arXiv:2301.00001v1  FICTIONAL TEST DATA. Not the real paper.
+The sensor detected 60% of signals on the test bench.

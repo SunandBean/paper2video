@@ -43,9 +43,17 @@ def text(s):
 def sentences(script):
     require(isinstance(script, dict) and isinstance(script.get('scenes'), list) and script['scenes'], 'missing script scenes')
     lines = {}
-    for scene in script['scenes']:
+    for i, scene in enumerate(script['scenes']):
         require(isinstance(scene, dict) and text(scene.get('id')), 'invalid scene id')
         sid = scene['id']
+        if 'hold_seconds' in scene:
+            hold = scene.get('hold_seconds')
+            fmt = script.get('format') or {}
+            require(sid == 'credits' and 'credits.0' not in lines and i > 0 and i == len(script['scenes']) - 1
+                    and scene.get('s') == [] and type(hold) in (int, float) and 3 <= hold <= 30
+                    and (fmt.get('h') or 1080) <= (fmt.get('w') or 1920),
+                    f'{sid}: invalid silent credit slate')
+            continue
         require(isinstance(scene.get('s'), list) and scene['s'], f'{sid}: missing sentence pairs')
         for n, pair in enumerate(scene['s']):
             ref = f'{sid}.{n}'
@@ -55,7 +63,7 @@ def sentences(script):
     return lines
 
 
-def timeline(lines, timing, lang):
+def timeline(lines, timing, lang, credit_hold=None):
     # A timing file is usable only as a whole. Scene starts are absolute; sentence starts are relative.
     if timing is not None:
         require(isinstance(timing, list), 'invalid timing file')
@@ -63,8 +71,8 @@ def timeline(lines, timing, lang):
         scene_end = 0
         # tts.py rounds starts and durations independently to milliseconds.
         tolerance = .002
-        for scene in timing:
-            require(isinstance(scene, dict) and text(scene.get('id')) and isinstance(scene.get('sents'), list) and scene['sents'], 'invalid timed scene')
+        for i, scene in enumerate(timing):
+            require(isinstance(scene, dict) and text(scene.get('id')) and isinstance(scene.get('sents'), list), 'invalid timed scene')
             sid = scene['id']
             base, duration = scene.get('start'), scene.get('dur')
             require(all(type(v) in (float, int) and math.isfinite(v) for v in (base, duration))
@@ -72,6 +80,12 @@ def timeline(lines, timing, lang):
                     'invalid scene boundaries at '+sid)
             scene_end = base + duration
             require(math.isfinite(scene_end), 'invalid scene end at '+sid)
+            if sid == 'credits' and credit_hold is not None:
+                # Credits have no sentence refs, so the coverage check below cannot validate them.
+                require(credit_hold is not None and i == len(timing) - 1 and scene['sents'] == []
+                        and duration == round(credit_hold, 3), 'stale timing at credits')
+                continue
+            require(scene['sents'], 'invalid timed scene at '+sid)
             end = base
             for n, s in enumerate(scene['sents']):
                 ref = f"{scene['id']}.{n}"
@@ -83,6 +97,7 @@ def timeline(lines, timing, lang):
                 end = start + length
                 require(end <= scene_end + tolerance, 'sentence outside scene at '+ref)
                 times[ref] = (round(start, 3), round(end, 3))
+        require(credit_hold is None or (timing and timing[-1]['id'] == 'credits'), 'missing credits timing')
         require(list(times) == list(lines), 'timing does not cover the script in order')
         return times, 'timing.json'
     if not lang.startswith('en'):
@@ -107,7 +122,7 @@ def inspect(script, claims, timing=None, stale=False):
     warnings = []
     try:
         require(not stale, 'script is newer than timing')
-        times, clock = timeline(lines, timing, script.get('lang') or 'en')
+        times, clock = timeline(lines, timing, script.get('lang') or 'en', script['scenes'][-1].get('hold_seconds'))
     except ValueError as error:
         warnings.append(f'{error}; run tts again before judging the opening.')
         times, clock = {}, 'stale'

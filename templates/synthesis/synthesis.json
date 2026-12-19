@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "title": "Fictional sensor comparison",
+  "lang": "en",
+  "tts": {
+    "engine": "kokoro",
+    "voice": "af_heart",
+    "speed": 1
+  },
+  "papers": [
+    {
+      "id": "A",
+      "version": "2301.00001v1",
+      "title": "A fictional sensor",
+      "byline": "A. Example",
+      "path": "A.txt",
+      "sha256": "4f7b95c97a17d1c18e43e8165a155e34a9de032f349ba3d6881a610743206543",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "note": "Fictional test fixture only. Not an attribution or license for an actual paper."
+    },
+    {
+      "id": "B",
+      "version": "2401.00002v2",
+      "title": "A fictional follow-up",
+      "byline": "B. Example",
+      "path": "B.txt",
+      "sha256": "14786f62d1dc66c2800e2836a1d67b505b61f995bd04ab2f691127218b4f10cc",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "note": "Fictional test fixture only. Not an attribution or license for an actual paper."
+    }
+  ],
+  "claims": [
+    {
+      "id": "A-rate",
+      "paper": "A",
+      "from": 2,
+      "to": 2,
+      "quote": "The sensor detected 60% of signals on the test bench.",
+      "claim": "Bench detection was 60%.",
+      "numbers": [
+        "60%"
+      ],
+      "conditions": [
+        "bench"
+      ]
+    },
+    {
+      "id": "B-rate",
+      "paper": "B",
+      "from": 2,
+      "to": 2,
+      "quote": "We extend the sensor in A with a second filter. It detected 70% of signals on the same bench.",
+      "claim": "Bench detection was 70%.",
+      "numbers": [
+        "70%"
+      ],
+      "conditions": [
+        "bench"
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "extension",
+      "kind": "documented",
+      "from": "A",
+      "to": "B",
+      "text": "B adds a filter to A.",
+      "refs": [
+        "A-rate",
+        "B-rate"
+      ],
+      "evidence": "B-rate",
+      "phrase": "We extend the sensor in A with a second filter."
+    }
+  ],
+  "scenes": [
+    {
+      "id": "intro",
+      "s": [
+        {
+          "sub": "Imagine a sensor.",
+          "voice": "Imagine a sensor.",
+          "refs": [
+            "ILLUSTRATION"
+          ]
+        },
+        {
+          "sub": "On the bench, A detected 60% of signals.",
+          "voice": "On the bench, A detected sixty percent of signals.",
+          "refs": [
+            "A-rate"
+          ]
+        }
+      ],
+      "visual": {
+        "kind": "original",
+        "description": "Draw a receiver and a series of pulses.",
+        "onscreen": [
+          "Bench: 60%"
+        ],
+        "refs": [
+          "ILLUSTRATION",
+          "A-rate"
+        ]
+      }
+    },
+    {
+      "id": "change",
+      "s": [
+        {
+          "sub": "B added a filter. On the bench it detected 70%.",
+          "voice": "B added a filter. On the bench it detected seventy percent.",
+          "refs": [
+            "extension"
+          ]
+        }
+      ],
+      "visual": {
+        "kind": "original",
+        "description": "Draw a second filter beside a receiver.",
+        "onscreen": [
+          "Bench: 70%",
+          "A. Example / 2301.00001v1 / CC BY 4.0",
+          "B. Example / 2401.00002v2 / CC BY 4.0",
+          "Narration: Kokoro af_heart (Apache-2.0)",
+          "License details in the credits. Not affiliated with the authors."
+        ],
+        "refs": [
+          "A-rate",
+          "B-rate"
+        ]
+      }
+    }
+  ]
+}

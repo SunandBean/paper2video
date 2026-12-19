@@ -4,6 +4,7 @@
 #   p2v setup                 install tools (Node packages, ffmpeg, headless Chromium, Python venv, voice model)
 #   p2v doctor                show folders and what is installed
 #   p2v fetch <arxiv link|id> download paper + license, create the job folder
+#   p2v synthesis <folder> [--json] [--out DIR]   validate a pinned multi-paper storyboard; optionally export a new local job
 #   p2v story <job> [--json]  editorial pass on the opening, use case, limits and number density (not verification)
 #   p2v check <job>           mechanical claims check (must end FAIL 0, WARN 0)
 #   p2v status <job>          which step the job is at, and the next command
@@ -267,6 +268,17 @@ run_unattended() {
   "$SYSPY" -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('result','')); sys.exit(1 if d.get('is_error') else 0)" "$log"
 }
 
+synthesis_preflight() {
+  "$SYSPY" -B -c '
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from synthesis import preflight
+try: preflight(Path(sys.argv[2]))
+except (OSError, ValueError, RecursionError) as exc: sys.exit("p2v synthesis: "+str(exc))
+' "$ROOT/scripts" "$P2V_JOBS/$1"
+}
+
 CMD="${1:-help}"; shift || true
 # A sandboxed agent cannot use the tools folder, start the browser or run the readers: with P2V_REMOTE set, those steps are
 # run by `scripts/remote.py serve` outside the sandbox (it accepts nothing else).
@@ -276,14 +288,19 @@ case "$CMD" in
   doctor)  doctor ;;
   paths)   "$SYSPY" "$ROOT/scripts/p2v_paths.py" --shell ;;
   fetch)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v fetch <arxiv link or id>"; exit 2; }; exec "$PY" "$ROOT/scripts/fetch_paper.py" "$@" ;;
+  synthesis) exec "$SYSPY" -B "$ROOT/scripts/synthesis.py" "$@" ;;
   story)   exec "$SYSPY" "$ROOT/scripts/story.py" "$@" ;;
   check)   need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/check_claims.py" "$@" ;;
   tts)     need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/tts.py" "$@" ;;
   preview) need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/render.mjs" "$@" --preview ;;
-  render)  need_tools; need_job "${1:-}"; "$PY" "$ROOT/scripts/review.py" gate "$@" || exit $?
+  render)  need_tools; need_job "${1:-}";
+           synthesis_preflight "$1" || exit $?
+           "$PY" "$ROOT/scripts/review.py" gate "$@" || exit $?
            ARGS=(); for a in "$@"; do [ "$a" = --no-gate ] || ARGS+=("$a"); done
            exec node "$ROOT/scripts/render.mjs" "${ARGS[@]}" ;;
-  verify|review|status) need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/review.py" "$CMD" "$@" ;;
+  verify|review|status) need_tools; need_job "${1:-}";
+           if [ "$CMD" != status ]; then synthesis_preflight "$1" || exit $?; fi
+           exec "$PY" "$ROOT/scripts/review.py" "$CMD" "$@" ;;
   models)  exec "$SYSPY" "$ROOT/scripts/review.py" models "$@" ;;
   bench)   need_tools; exec "$PY" "$ROOT/scripts/bench.py" "$@" ;;
   frames)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/frames.mjs" "$@" ;;
@@ -296,7 +313,7 @@ case "$CMD" in
   collect) exec node "$ROOT/scripts/collect.mjs" ;;
   gpus)    exec node -e 'import(process.argv[1]).then(m => console.log(m.formatGpus()))' "$ROOT/scripts/gpu.mjs" ;;
   smoke)   smoke "$@" ;;
-  test)    "$SYSPY" "$ROOT/tests/test_story.py" && "$SYSPY" "$ROOT/tests/test_python.py" && "$SYSPY" "$ROOT/tests/test_review.py" && node "$ROOT/tests/test_illustration.mjs" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" && "$SYSPY" "$ROOT/tests/test_thumbnails.py" && node "$ROOT/tests/test_thumbnails.mjs" ;;
+  test)    "$SYSPY" -B "$ROOT/tests/test_synthesis.py" && "$SYSPY" -B "$ROOT/tests/test_synthesis_numbers.py" && "$SYSPY" "$ROOT/tests/test_story.py" && "$SYSPY" "$ROOT/tests/test_python.py" && "$SYSPY" "$ROOT/tests/test_review.py" && node "$ROOT/tests/test_illustration.mjs" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" && "$SYSPY" "$ROOT/tests/test_thumbnails.py" && node "$ROOT/tests/test_thumbnails.mjs" ;;
   run)     run_unattended "$@" ;;
   help|-h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) echo "p2v: unknown command '$CMD' (try: p2v help)"; exit 2 ;;

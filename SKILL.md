@@ -1,7 +1,7 @@
 ---
 name: "paper2video"
 description: "Turn an arXiv paper into a narrated, fact-checked explainer video (1080p MP4) with animated 2D/3D scenes, subtitles and a verification report. Run with /paper2video <arxiv link or id> [overrides]."
-argument-hint: <arxiv link or id> [overrides] | short <job id> --plan | short <job id> <slug> | thumbnail <job id> --plan | thumbnail <job id> <slug>
+argument-hint: <arxiv link or id> [overrides] | synthesis <folder> [--json] [--out DIR] | short <job id> --plan | short <job id> <slug> | thumbnail <job id> --plan | thumbnail <job id> <slug>
 disable-model-invocation: true
 license: MIT
 compatibility: Claude Code with a local shell. Needs Node 18+, Python 3.10-3.13, ~1 GB disk (voice model + headless Chromium). Tools install on first run.
@@ -15,6 +15,7 @@ Paper in, explainer video out. The user picks the paper; everything after that i
 
 Paper to process: **$ARGUMENTS**
 
+If the arguments start with `synthesis`, skip setup, fetch, the unattended pipeline and any publishing steps. Follow **Multi-paper synthesis** below and stop after validation or the requested export.
 If the arguments start with `short`, this is a request for a vertical short of a finished job: skip the pipeline
 and follow **Shorts** below. `short <job id>` with neither `--plan` nor a slug is an unattended request (`p2v run
 short <job id>`): plan, pick the angle with the strongest hook picture yourself, and build that one to the end.
@@ -107,6 +108,12 @@ When spawning a reader, pass the model the command names; if the spawn fails wit
 report. A reader on the writer's own model still helps (fresh context, a different brief), but less: pick another model where one
 is available, and never ask the user to choose mid-run. Name both readers in the final report.
 
+## Multi-paper synthesis
+
+Read `references/synthesis.md`. Run `${CLAUDE_SKILL_DIR}/p2v synthesis <folder> [--json] [--out DIR]` exactly as requested. No network, additional writers or readers are needed to validate. Without an explicit output directory, leave the packet untouched. Report the counts or the failing field, never a verification verdict. An export is a local job for further authoring, not a finished video.
+
+If separately asked to finish it, retain per-paper credits and original visuals, label conceptual lineage versus documented influence, complete the BRIEF, story, terms, settings and conditions, and continue the normal checks and player workflow. Re-run synthesis on the exported folder after preview and render. Do not skip independent verification or review.
+
 ## Shorts (`short <job id> --plan`, `short <job id> <slug>`)
 A short is a 45-60 s vertical video (1080x1920) on one angle of a job whose `VERIFY.md` ends in `overall: PASS`.
 It is re-rendered for a phone, never cropped from the 16:9 video, and it only uses claims the job's `claims.json`
@@ -178,7 +185,7 @@ created once: change `thumb.json` to make a new one. Never edit the job's own fi
 - `engine/` timeline player (`main.js`), 3D/2D primitives (`core.js`), reusable templates (`templates.js`), portrait templates for shorts
   (`templates_vertical.js`), frame format and safe area (`format.mjs`)
 - `scripts/` fetch, tts, check_claims, rules (conditions, end card, sentences to rule on), review (verify, second review, models, status, the render gate), bench (writer models compared), remote (steps a sandboxed harness cannot run), check_short, serve/render (frames → MP4 via ffmpeg), short, figures (images of the PDF), frames (stills), clean, check_thumbnail and thumbnail (thumbnail previews; the layout is `engine/thumb_layout.mjs`)
-- `p2v` single entry point (setup, doctor, fetch, check, status, tts, preview, verify, review, models, render, short, thumbnail, figures, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
+- `p2v` single entry point (setup, doctor, fetch, synthesis, check, status, tts, preview, verify, review, models, render, short, thumbnail, figures, frames, clean, gpus, collect, smoke, test, run, paths; `p2v help` lists the options); `scripts/p2v_paths.py` decides the folders
 - `build/frames` (the JPEG frames, ~1.3 GB for 5 min) is deleted after the mux once the MP4's length matches the frame count (±0.2 s);
   otherwise it is kept with a warning. `p2v render <id> --keep-frames` keeps it; `p2v clean` lists leftovers and `p2v clean --yes` deletes them
   (never for a job with no MP4, changed in the last 24 h, or whose MP4 length does not match).

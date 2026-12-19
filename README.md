@@ -22,6 +22,7 @@ All visuals are generated; every on-screen number traces back to a quote or tabl
 - **Narration:** English by default (Kokoro, local, Apache-2.0); Korean and 30 other languages with `ko`, `ja`, ... (Supertonic 3, local, OpenRAIL-M). No API keys
 - **Cross-check:** every number and claim is tied to a quote or table row in the paper and checked mechanically against the paper text and against every string the renderer actually drew (`scripts/check_claims.py`), then by an independent verifier subagent, then by a second reviewer on a different model that reads the verified job against the paper (`references/verification.md`). Which model reviews is your choice: a subagent, or another command-line tool you already use (`p2v models reviewer=codex`)
 - **Output:** 1080p30 MP4, contact sheet, verification report. It never uploads or posts anything.
+- **Multi-paper synthesis:** validate a local storyboard against pinned arXiv texts and export a reviewable job. No API key or model required for this step ([guide](references/synthesis.md)).
 - **Shorts:** 45-60 s vertical videos (1080x1920) on one angle of a finished video, re-rendered for a phone: full-bleed pictures with the text inside the platforms' safe area, a picture hook (the paper's own result figures when its license allows, with source and "selected example" on screen) and the number as the payoff, using only claims the full video already verified (`references/shorts.md`)
 - **Thumbnails:** local previews (1280x720 JPEG under 2 MB, plus a 320x180 phone copy) for a verified video: 2-4 words tied to the exact claims they rest on, the paper's tag, and one picture of its idea drawn from a vector scene. A preview is never an approval: a separate review of that exact image releases a candidate, and nothing is uploaded (`references/thumbnails.md`)
 
@@ -60,6 +61,7 @@ In any Claude Code session:
 /paper2video <arxiv link or id> [overrides]
 /paper2video 2610.35607 3 min, voice am_michael
 /paper2video 2610.35607 한국어
+/paper2video synthesis <folder> --json        # validate a written multi-paper storyboard
 /paper2video short 2610.35607 --plan           # 2-3 candidate angles for a vertical short of a finished job
 /paper2video short 2610.35607 fast-guidance    # build one of them
 /paper2video thumbnail 2610.35607 --plan       # 1-3 thumbnail concepts for a verified job
@@ -81,6 +83,7 @@ p2v run <arxiv link> [--writer agy:gemini-4-neon-high]
                            # unattended run (for cron or another bot): `claude -p`, or a headless Antigravity session
 p2v run short <job id>     # unattended vertical short of a finished job
 p2v run --selftest [--writer ...]  # check that an unattended session writes under the jobs folder and nowhere in the skill
+p2v synthesis <folder> [--json] [--out DIR]  # local validation or export into a new or empty job directory
 p2v story <job> [--json]  # read the first 30 seconds, trace a use case to claims and flag number-heavy narration
 p2v status <job>           # which step a job is at, and the next command
 p2v models                 # who writes, verifies and reviews, and which tools on this machine can review
@@ -107,6 +110,10 @@ p2v figures <job> [--page N]   # list the images inside paper.pdf, or write thos
 p2v gpus                   # Linux: list GPUs; pick one with --gpu-device <n> (or P2V_GPU_DEVICE)
 p2v help                   # every command and option (fetch, check, tts, preview, collect, setup, paths, ...)
 ```
+
+## Multi-paper synthesis
+
+Run `./p2v synthesis templates/synthesis --json` on the fictional two-paper example. For your own [storyboard](references/synthesis.md), cite exact lines from each version, label interpretations separately from documented links and attach evidence to every sentence and visual. Add `--out jobs/my-story` to export the normal script, sources, credits and schema-2 gate inputs. You still author the artwork and complete the usual TTS, preview, verification and review workflow. No automatic publishing or model calls by the compiler.
 
 ## From problem to application
 
