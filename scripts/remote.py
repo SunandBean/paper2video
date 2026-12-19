@@ -77,11 +77,12 @@ def run_step(args):
 
 
 # ---------- requests as files, for a sandbox that blocks every socket ----------
-def serve_dir(d):
-    """Each <id>.req.json in d is one request; its answer is written next to it as <id>.res.json."""
+def serve_dir(d, stop=None):
+    """Answer <id>.req.json with <id>.res.json. Setting the stop event drains active answers before return."""
+    if stop is None: stop = threading.Event()
     os.makedirs(d, exist_ok=True)
     print(f'export P2V_REMOTE=file:{os.path.abspath(d)}', flush=True)
-    busy = set()
+    busy = {}  # only the poller updates this mapping; workers just write their answers
     def answer(f):
         try: args = [str(a) for a in json.load(open(f)).get('args') or []]
         except (OSError, ValueError): args = []
@@ -89,13 +90,16 @@ def serve_dir(d):
         rid = os.path.basename(f)[:-len('.req.json')]; tmp = os.path.join(d, f'.{rid}.tmp')
         json.dump({'code': code, 'out': out}, open(tmp, 'w')); os.replace(tmp, os.path.join(d, f'{rid}.res.json'))
         os.remove(f)
-    while True:
+    while not stop.is_set():
+        busy = {f: worker for f, worker in busy.items() if worker.is_alive()}
         for n in sorted(os.listdir(d)):
             f = os.path.join(d, n)
             if n.endswith('.req.json') and f not in busy:
-                busy.add(f); threading.Thread(target=lambda f=f: (answer(f), busy.discard(f)), daemon=True).start()
+                busy[f] = threading.Thread(target=answer, args=(f,), daemon=True)
+                busy[f].start()
         open(os.path.join(d, '.alive'), 'w').write(str(time.time()))
-        time.sleep(.3)
+        stop.wait(.3)
+    for worker in busy.values(): worker.join()
 
 def call_dir(d, args):
     rid = uuid.uuid4().hex; tmp = os.path.join(d, f'.{rid}.req.tmp'); res = os.path.join(d, f'{rid}.res.json')
