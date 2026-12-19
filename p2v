@@ -32,6 +32,12 @@
 #                             (script.json "short": { "rev": 2 } names them ...-r2, so the earlier MP4 is kept)
 #                             (exit 4 = write the plan or the angle first, 5 = needs verification; max 3 per job)
 #                             a short is also a job: p2v check|tts|preview|frames <job>/shorts/<slug>
+#   p2v thumbnail <job> --plan  a thumbnail (1280x720 JPEG under 2 MB) for a job whose video is verified: check and show the
+#                             1-3 concepts of <job>/thumbnails/plan.json (prints a brief from the verified claims if there is none)
+#   p2v thumbnail <job> <slug>  check <job>/thumbnails/<slug>/thumb.json, draw it locally (vector scene, optional local art) ->
+#                             build/preview-<inputs>.jpg, mobile-<inputs>.png (320x180), safe-<inputs>.jpg, review-<inputs>.md;
+#                             once REVIEW.md approves exactly that image: approved/<job>_<slug>-<inputs>.jpg (nothing is uploaded)
+#                             (exit 4 = write the plan or thumb.json first, 5 = preview only, a reviewer has to act)
 #   p2v figures <job> [--page N [--object K[,K..]]]
 #                             images stored in the paper's PDF: list them, or write those of page N unchanged to
 #                             <job>/paper/figures/ (for a short that shows a paper figure; see references/shorts.md)
@@ -281,12 +287,14 @@ case "$CMD" in
   frames)  need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/frames.mjs" "$@" ;;
   short)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v short <job> --plan | p2v short <job> <slug>"; exit 2; }; need_job "$1"
            P2V_PY="$PY" exec node "$ROOT/scripts/short.mjs" "$@" ;;
+  thumbnail) need_tools; [ -n "${1:-}" ] || { echo "usage: p2v thumbnail <job> --plan | p2v thumbnail <job> <slug>"; exit 2; }; need_job "$1"
+           P2V_PY="$PY" exec node "$ROOT/scripts/thumbnail.mjs" "$@" ;;
   figures) need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/figures.py" "$@" ;;
   clean)   exec node "$ROOT/scripts/clean.mjs" "$@" ;;
   collect) exec node "$ROOT/scripts/collect.mjs" ;;
   gpus)    exec node -e 'import(process.argv[1]).then(m => console.log(m.formatGpus()))' "$ROOT/scripts/gpu.mjs" ;;
   smoke)   smoke "$@" ;;
-  test)    "$SYSPY" "$ROOT/tests/test_python.py" && "$SYSPY" "$ROOT/tests/test_review.py" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" ;;
+  test)    "$SYSPY" "$ROOT/tests/test_python.py" && "$SYSPY" "$ROOT/tests/test_review.py" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" && "$SYSPY" "$ROOT/tests/test_thumbnails.py" && node "$ROOT/tests/test_thumbnails.mjs" ;;
   run)     run_unattended "$@" ;;
   help|-h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) echo "p2v: unknown command '$CMD' (try: p2v help)"; exit 2 ;;
