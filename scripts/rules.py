@@ -25,7 +25,7 @@ rows R-.... of build/VERIFY_auto.md and of the verifier's brief, and the verifie
 """
 import hashlib, json, os, re
 
-from check_claims import nums, spoken_numbers, norm
+from check_claims import nums, spoken_numbers, norm, valid_table_evidence
 
 SCHEMA = 2   # claims.json "schema" of the current job template
 
@@ -55,6 +55,8 @@ def small(n): return bool(re.fullmatch(r'\d', n)) or n == '10'
 
 
 def claim_nums(c):
+    # check_claims already marks malformed tables FAIL. Do not iterate invalid cells.
+    if c.get('kind') == 'table' and not valid_table_evidence(c): return set()
     ns = set()
     for v in c.get('values', []): ns.update(nums(str(v)))
     for f in ('quote', 'text', 'row', 'derivation'): ns.update(nums(c.get(f, '')))
@@ -749,7 +751,8 @@ def rule_rows(J, C, script):
         if ONLY_NAME.search(text): words.add('only')
         words = sorted(w for w in words if ('absolute', w) not in skip)
         if words:
-            src = [c['id'] for c in cited if any(w in norm(c.get('quote', '') + ' ' + ' '.join(map(str, c.get('values', [])))) for w in words)]
+            src = [c['id'] for c in cited if (c.get('kind') != 'table' or valid_table_evidence(c))
+                   and any(w in norm(c.get('quote', '') + ' ' + ' '.join(map(str, c.get('values', [])))) for w in words)]
             add('absolute', where, text, f'"{", ".join(words)}": ' + (f'the word is in the quote of {", ".join(src)}; is the paper\'s qualifier (among which methods, on which benchmark, "to our knowledge") kept here?'
                                                                        if src else 'not a word of any quote cited here. Does the paper say it, with which qualifier, and is the qualifier kept?'))
             raised |= {('absolute', w) for w in words}

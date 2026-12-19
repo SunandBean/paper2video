@@ -81,6 +81,7 @@ p2v run <arxiv link> [--writer agy:gemini-4-neon-high]
                            # unattended run (for cron or another bot): `claude -p`, or a headless Antigravity session
 p2v run short <job id>     # unattended vertical short of a finished job
 p2v run --selftest [--writer ...]  # check that an unattended session writes under the jobs folder and nowhere in the skill
+p2v story <job> [--json]  # read the first 30 seconds, trace a use case to claims and flag number-heavy narration
 p2v status <job>           # which step a job is at, and the next command
 p2v models                 # who writes, verifies and reviews, and which tools on this machine can review
 p2v models reviewer=codex  # the second reviewer: agent[:model] (a subagent), claude[:model], codex, gemini, agy[:model],
@@ -106,6 +107,10 @@ p2v figures <job> [--page N]   # list the images inside paper.pdf, or write thos
 p2v gpus                   # Linux: list GPUs; pick one with --gpu-device <n> (or P2V_GPU_DEVICE)
 p2v help                   # every command and option (fetch, check, tts, preview, collect, setup, paths, ...)
 ```
+
+## From problem to application
+
+New full-length scripts follow a concrete case from the opening through the mechanism and back to a practical limit. The writer distinguishes a demonstrated result, an author's proposal and an illustrative use. Run `p2v story <job>` before and after narration. It prints an editorial report, not a retention prediction or a verification verdict. Older scripts need no migration. See [the story guide](references/story.md).
 
 ## Which models
 

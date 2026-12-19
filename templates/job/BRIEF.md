@@ -20,11 +20,19 @@ environment variant such as sticky actions or difficulty, step budget, data), fr
 ## 2. Audience + angle
 Who is this for, what do they already know, what is the "so what" (industry relevance).
 
+### One case to follow (references/story.md)
+- First 30 seconds: whose problem, what gets in the way, what the paper changes (with evidence and scope):
+- Recurring object, input or decision: show it in the opening, change it in the mechanism, return to it in the application.
+- Application: demonstrated / proposed by the authors / illustrative only. Which quote or table supports the distinction? What remains untested?
+- One comparison to say aloud, supporting values and their conditions to draw, limitation to return to:
+
 ## 3. Outline (follows the paper's own logic)
 | # | scene id | point | evidence (claim ids) |
 |---|---|---|---|
 
 ## 4. Shot list
+For each new shot, note object / diagram / result / mixed in the template column. Which recurring object needs a light illustration? Keep abstract diagrams and charts on dark. For a mixed shot, reserve separate space for the drawing.
+
 | scene id | 2D/3D | template / custom | what moves, per sentence (S.P(k)) | on-screen numbers |
 |---|---|---|---|---|
 

@@ -21,7 +21,7 @@ Checks jobs/<job>/claims.json against paper/paper.txt and the script/scenes:
                  (scripts/rules.py, references/error-types.md); they never count as FAIL or WARN
 Writes build/VERIFY_auto.md. Exit code 1 if anything FAILs. WARNs go to the verifier for judgment.
 """
-import bisect, difflib, json, os, re, sys, unicodedata
+import bisect, difflib, json, math, os, re, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from p2v_paths import JOBS  # noqa: E402
@@ -194,8 +194,21 @@ def quote_row(c, paper, passages):
     return 'FAIL', (f'quote NOT found: "{raw[:90]}". Closest is paper.txt line {line} ({r:.0%} alike): "{words[:200]}".{d} '
                     'Copy the paper\'s words exactly (a shorter piece of them is fine)')
 
+def valid_table_values(values):
+    """An empty normalized string matches every row. Booleans are not numbers."""
+    def cell(v):
+        if isinstance(v, str): return bool(norm(v))
+        return type(v) is int or (type(v) is float and math.isfinite(v))
+    return isinstance(values, list) and bool(values) and all(cell(v) for v in values)
+
+def valid_table_evidence(c):
+    return (all(isinstance(c.get(k), str) and norm(c[k]) for k in ('table', 'row'))
+            and valid_table_values(c.get('values')))
+
 def claim_numbers(c):
     """Every number a claim vouches for (values, and the numbers in its quote, text, row, derivation and table)."""
+    # Thumbnail callers omit the table label so its number is not a measurement.
+    if c.get('kind') == 'table' and not valid_table_values(c.get('values')): return set()
     ns = set()
     for v in c.get('values', []): ns.update(nums(str(v)))
     for f in ('quote', 'text', 'row', 'derivation', 'table'): ns.update(nums(c.get(f, '')))
@@ -229,7 +242,10 @@ def check(J, paper_raw, C, script):
             st, detail = quote_row(c, paper, passages)
             rows.append((st, cid, detail))
         elif k == 'table':
-            cap = norm(c.get('table', ''))
+            if not valid_table_evidence(c):
+                rows.append(('FAIL', cid, 'table claim needs nonempty "table" and "row", and "values" as a nonempty list of nonblank strings or finite numbers'))
+                continue
+            cap = norm(c['table'])
             # "Table 2:" (most styles), "Table 2." (CVPR), a glyph separator ("Table 2 ⋃︀ ...", some LaTeX classes)
             # or "Table 2 Results ..." at a line start (no separator)
             is_cap = lambda l: re.match(re.escape(cap) + CAPSEP, l) or re.match(re.escape(cap) + r' [a-z]', l)
@@ -238,9 +254,7 @@ def check(J, paper_raw, C, script):
                               key=lambda t: (len(t), t))
                 rows.append(('FAIL', cid, f'caption "{c.get("table", "")}" not found. "table" is the caption\'s label as paper.txt writes it'
                                           + (f'; paper.txt has: {", ".join(have[:12])}' if have else '; paper.txt has no "Table N" caption: use kind "quote" with the sentence that gives the number'))); continue
-            row, vals = norm(c.get('row', '')), [norm(str(v)) for v in c.get('values', [])]
-            if not row or not vals:
-                rows.append(('FAIL', cid, f'table claim needs "table", "row" and "values" (missing: {", ".join(f for f, v in (("row", row), ("values", vals)) if not v)})')); continue
+            row, vals = norm(c['row']), [norm(str(v)) for v in c['values']]
             # search only the cited table: between the previous and the next table caption around it
             # (captions sit above or below their table depending on the template)
             # every caption line (Arabic or Roman numbering, any repeat such as a list of tables) is a boundary;

@@ -128,6 +128,24 @@ class Checker(unittest.TestCase):
         st, d = cc.quote_row({'quote': 'completely unrelated words about cooking pasta'}, paper, P)
         self.assertIn('not a paraphrase', d)
 
+    def test_table_values_require_real_cells(self):
+        bad = [[''], ['\u00ad'], ['60.9', ' '], None, True, '60.9', [], [None], [False], [{}], [float('inf')]]
+        for i, values in enumerate(bad + [[0], [60.9]]):
+            name = 'table' + str(i)
+            c = dict(id='c1', kind='table', table='Table 2', row='Ours', values=values, used_in=['a.0'])
+            paper = 'Table 2: Main results.\nOurs    0    60.9\n'
+            J = make_job(self.base, name, paper, [{'id': 'a', 's': [['The best.', 'The best.']]}], [c])
+            with open(os.path.join(J, 'claims.json'), 'w') as f:
+                json.dump({'schema': 2, 'claims': [c]}, f)
+            code, out = check(self.base, name)
+            with self.subTest(values=values):
+                self.assertNotIn('Traceback', out)
+                if i >= len(bad):
+                    self.assertIn('PASS 1', out)
+                else:
+                    self.assertEqual(code, 1, out)
+                    self.assertIn('FAIL   c1', out)
+
     def test_table_value_must_stand_alone(self):
         code, out = self.run_job(scenes=[{'id': 'a', 's': [['ok', 'ok']]}],
                                  claims=[{'id': 'c1', 'kind': 'table', 'text': 'x', 'table': 'Table 2', 'row': 'Ours', 'values': ['60']}])

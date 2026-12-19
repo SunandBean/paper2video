@@ -21,6 +21,36 @@ export const rig = () => {               // custom 3D scene
 };
 ```
 
+## Choose the background by what the viewer needs to see
+
+For **new landscape explainers**, plan each shot as `object`, `diagram`, `result` or `mixed`.
+Keep the engine's dark frame, titles, subtitles, progress and credits. Do not restyle old jobs, shorts or thumbnails.
+
+- **Object:** when the viewer must recognize a physical object, action or experiment, draw it in a bounded, softly lit area. Use dark outlines, a restrained highlight and a contact shadow. A tabletop suits a gripper, not a satellite. Keep the same object's silhouette, materials and colours from the title to the explanation. For 3D, use local light and material contrast; do not cover the scene with a panel.
+- **Diagram:** draw abstract architecture, equations and flows directly on dark. A theory paper may need no light area at all. Never add a white box just to meet a style rule.
+- **Result:** retain the dark chart, scales, legend, conditions and direction. No gradients on quantitative marks. If two tasks are hard to tell apart, show their drawings during setup or beside the chart in reserved space. Never put art over a plot or imply a drawing is measured footage.
+- **Mixed:** keep labels, arrows between panels and the reasoning on dark. Light only the object area. Reuse the illustration in `titleCard` and the mechanism scene; mark illustrative material with `artLabel` or `tag`. No borrowed figures or generated images are needed.
+
+Example: a filmed object is represented by a shaded cylinder. Replace its shape with the paper's actual subject. The callback draws in local pixels. Native canvas calls inherit the fade; pass `a` explicitly to helpers such as `txt` or `rrect` that set their own alpha. Use `colors.ink` for text **inside** the light area. Omit `horizon` for a plain background. `groundShadow` takes horizontal and vertical radii. `enamel` returns a horizontal fill gradient.
+
+```js
+import { lightStage, groundShadow, enamel } from '/engine/illustration.mjs';
+
+function objectArt(ctx, box, t, alpha) {
+  lightStage(ctx, box, alpha, (g, { w, h, colors }) => {
+    const x = w / 2, y = h * .78, r = Math.min(w, h) * .21;
+    groundShadow(g, x, y, 1.55 * r, .24 * r);
+    g.fillStyle = enamel(g, x - r, 2 * r, '#4fbdac', colors.teal, '#075451');
+    g.beginPath(); g.roundRect(x - r, y - 2 * r, 2 * r, 2 * r, r * .18); g.fill();
+    g.fillStyle = colors.rim;
+    g.beginPath(); g.ellipse(x, y - 1.92 * r, r, r * .23, 0, 0, 2 * Math.PI); g.fill();
+  }, { horizon: .66 });
+}
+// titleCard({ title, subtitle, art: objectArt }); draw the same object in a later shot.
+```
+
+Preview the opening, one return to the object and the busiest result at small size. Check silhouettes, clipping, dark-on-light contrast, fades and room for labels and subtitles. Keep the chart alone if the illustration would crowd it. All existing evidence, licensing, accuracy and timing checks still apply.
+
 ## Timing model
 - `S.t` seconds into the scene, `S.dur` scene length.
 - `S.P(k, a=0, b=1)` progress 0→1 across sentence k's window, optionally a sub-range [a, b].
