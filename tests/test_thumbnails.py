@@ -258,6 +258,15 @@ class Thumb(unittest.TestCase):
         self.assertIn('accent #5b8cff is not the plan', fail(accent='#5b8cff'))
         self.assertIn("unknown field(s) ['claims_extra']", fail(claims_extra=['c1']))
 
+    def test_tag_may_use_a_name_from_the_paper_text(self):
+        # a paper without a method name: the tag names it by words of its own text, also across a line break
+        J = make('t-id-paper')
+        def rows(**kw): set_thumb(J, **kw); return texts(ct.check('t-id-paper', 'fewer-reads')[0])
+        self.assertIn('"Memory read practice" is not a name', rows(tag='Memory read practice · arXiv 2601.00001'))
+        write(os.path.join(J, 'paper', 'paper.txt'), '=== page 1 ===\nPitfalls that compromise memory read\npractice are listed.\n')
+        self.assertNotIn('is not a name', rows(tag='Memory read practice · arXiv 2601.00001'))
+        self.assertIn('"OtherNet" is not a name', rows(tag='OtherNet · arXiv 2601.00001'))
+
     def test_build_rechecks_the_plan_and_requires_a_paper(self):
         J = make('t-plan')
         write(os.path.join(J, 'thumbnails', 'plan.json'), {'job': 'another', **PLAN})

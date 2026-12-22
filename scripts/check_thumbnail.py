@@ -246,7 +246,7 @@ def tag_rows(tag_text, job, arxiv, names):
     if len(tag_text) > MAX_TAG: rows.append(('FAIL', 'tag', f'the tag has {len(tag_text)} characters; at most {MAX_TAG}'))
     if arxiv and arxiv not in tag_text: rows.append(('FAIL', 'tag', f'the tag "{tag_text}" does not hold the arXiv id {arxiv}: it names the paper the video is about'))
     name = re.split(r'\s+[·|•-]\s+|\s+arxiv\b', tag_text, maxsplit=1, flags=re.I)[0].strip()
-    if not name or norm(name) not in names: rows.append(('FAIL', 'tag', f'"{name}" is not a name the paper\'s title, the video or its claims use: the tag names this paper'))
+    if not name or norm(name) not in names: rows.append(('FAIL', 'tag', f'"{name}" is not a name the paper (its title or text), the video or its claims use: the tag names this paper'))
     ok = set(nums(arxiv or '')) | set(nums(name))
     for n in sorted(set(nums(tag_text)) - ok): rows.append(('FAIL', 'tag', f'number {n} in the tag is neither the arXiv id nor part of the paper\'s name'))
     for pat in (rules.ABSOLUTE, HYPE):
@@ -273,6 +273,10 @@ def names_of(J, script, C):
     meta = read_json(os.path.join(J, 'paper', 'meta.json'), {}) or {}
     parts = [str(meta.get('title', '')), str(script.get('title', ''))] + [s for _, _, s, _ in rules.sentences(script)]
     parts += [str(c.get(f, '')) for c in C.get('claims', []) if isinstance(c, dict) for f in ('quote', 'text')]
+    # the paper's own text counts too: a paper with no method name is named by what it is about, in its own words
+    try:
+        with open(os.path.join(J, 'paper', 'paper.txt'), encoding='utf-8', errors='replace') as fh: parts.append(fh.read())
+    except OSError: pass
     return norm(' '.join(parts))
 
 def arxiv_of(script, C):
