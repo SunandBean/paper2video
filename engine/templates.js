@@ -282,7 +282,9 @@ export function groupBars({ heading = '', groups, series, values, min = 0, max, 
           const v = values[gi][si]; if (v == null) return;
           const rv = reveal ? reveal(S, gi, si) : 1;
           const st = Math.min(.12, .5 / groups.length), gr = eo(seg(p, .1 + gi * st, .45 + gi * st)) * rv, bh = Math.max(0, (v - min) / (hi - min)) * ph * gr, bx = gx0 + si * (bw + 8);
-          rrect(ctx, bx, py + ph - bh, bw, bh, 6, s.color, si === highlight ? C.white : null, 2, a * (rv > 0 ? 1 : 0));
+          // a bar that has not grown yet is not drawn at full strength: its outline (highlight) would show as a line on the
+          // baseline a frame or two before the fill rises. It comes in over its first 6 px.
+          rrect(ctx, bx, py + ph - bh, bw, bh, 6, s.color, si === highlight ? C.white : null, 2, a * (rv > 0 ? 1 : 0) * clamp(bh / 6));
           txt(ctx, v.toFixed(digits) + unit, bx + bw / 2, py + ph - bh - 10, { size: bw < 60 ? 17 : 20, weight: si === highlight ? 800 : 600, align: 'center', color: si === highlight ? C.white : C.gray, alpha: a * clamp(gr * 3 - 2) });
         });
       });
