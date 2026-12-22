@@ -8,7 +8,7 @@ import json, os, shutil, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 from check_claims import nums, spoken_numbers  # noqa: E402
-from fetch_paper import parse_id  # noqa: E402
+from fetch_paper import clean_text, parse_id  # noqa: E402
 
 P2V = os.path.join(ROOT, 'p2v')
 
@@ -70,6 +70,13 @@ class ArxivIds(unittest.TestCase):
         self.assertEqual(parse_id('https://arxiv.org/pdf/math.GT/0309136v1')[2], 'math.GT_0309136')
         self.assertIsNone(parse_id('12610.303401'))
         self.assertIsNone(parse_id('hello'))
+
+    def test_paper_text_has_no_control_characters(self):
+        # pdftotext wrote a figure's embedded-font labels as NUL + glyph code (2602.02905, page 8): the file read as binary
+        raw = 'ons are   \x00$\x00J\x00H\x00Q\x00W\x00\x03\x00\x0b\x00R\x00\x17\x7f\n\tTable 2: F1 46.7 \u00b1 23.4\r\n'
+        out = clean_text(raw)
+        self.assertEqual(out, 'ons are   $JHQWR\n\tTable 2: F1 46.7 \u00b1 23.4\r\n')
+        self.assertEqual(clean_text('plain text, caf\u00e9, 1,024\n'), 'plain text, caf\u00e9, 1,024\n')
 
 
 class Checker(unittest.TestCase):

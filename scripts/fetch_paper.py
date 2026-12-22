@@ -49,6 +49,13 @@ def parse_id(s):
     if not m: return None
     return m.group(1), m.group(2) or '', m.group(1).replace('/', '_')
 
+def clean_text(t):
+    """Page text without NUL and other control characters (tab and newline stay).
+
+    A figure whose labels sit in an embedded font can come out of pdftotext as NUL-prefixed glyph codes. One NUL makes
+    paper.txt binary to `file` and to a reader's file tool, which then refuses to open it (2602.02905, page 8)."""
+    return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', t)
+
 def license_url(page):
     for pat in (r'<a href="([^"]+)"[^>]*class="has_license"', r'<a href="([^"]+)"[^>]*title="Rights to this article"',
                 r'href="((?:https?:)?//(?:creativecommons\.org|arxiv\.org/licenses)/[^"]*)"'):
@@ -98,6 +105,7 @@ def main():
         print('WARNING: almost no text extracted (scanned PDF without a text layer?). Claims cannot be checked.', file=sys.stderr)
     with open(os.path.join(P, 'paper.txt'), 'w', encoding='utf-8') as f:
         for i, t in enumerate(txt):
+            t = clean_text(t)
             if t.strip(): f.write(f'\n=== page {i + 1} ===\n{t}')
     with open(os.path.join(P, 'meta.json'), 'w', encoding='utf-8') as f: json.dump(meta, f, ensure_ascii=False, indent=1)
     print(json.dumps({k: meta[k] for k in ('id', 'title', 'license', 'figure_reuse')}, ensure_ascii=False, indent=1))
