@@ -78,13 +78,16 @@ Everything the skill does is also a terminal command, `p2v` in the skill folder:
 ```bash
 p2v doctor                 # folders and what is installed
 p2v smoke [--ko] [--short] # toolchain test, should end with ALL PASS (--short also renders a portrait fixture)
-p2v test                   # fast regression tests for the checker, the local server, frames, clean, shorts and thumbnails
+p2v test                   # fast regression tests for the checker, the local server, frames, clean, shorts, thumbnails and motion
 p2v run <arxiv link> [--writer agy:gemini-4-neon-high]
                            # unattended run (for cron or another bot): `claude -p`, or a headless Antigravity session
 p2v run short <job id>     # unattended vertical short of a finished job
 p2v run --selftest [--writer ...]  # check that an unattended session writes under the jobs folder and nowhere in the skill
 p2v synthesis <folder> [--json] [--out DIR]  # local validation or export into a new or empty job directory
 p2v story <job> [--json]  # read the first 30 seconds, trace a use case to claims and flag number-heavy narration
+p2v motion <job> --plan   # (experimental) check motion.json, the planned visual beats, against the script before anything is drawn
+p2v motion <job>          # (experimental) read the finished MP4 frame by frame: one-frame changes, a still picture under the
+                           # narration, planned beats that are missing or out of order (a diagnosis, not a score)
 p2v status <job>           # which step a job is at, and the next command
 p2v models                 # who writes, verifies and reviews, and which tools on this machine can review
 p2v models reviewer=codex  # the second reviewer: agent[:model] (a subagent), claude[:model], codex, gemini, agy[:model],
@@ -118,6 +121,10 @@ Run `./p2v synthesis templates/synthesis --json` on the fictional two-paper exam
 ## From problem to application
 
 New full-length scripts follow a concrete case from the opening through the mechanism and back to a practical limit. The writer distinguishes a demonstrated result, an author's proposal and an illustrative use. Run `p2v story <job>` before and after narration. It prints an editorial report, not a retention prediction or a verification verdict. Older scripts need no migration. See [the story guide](references/story.md).
+
+## Motion and visual storytelling (experimental)
+
+Before drawing, the writer plans what the viewer sees change with each sentence in `motion.json`: every beat has a role, and a result names the beat that causes it. `p2v motion <job> --plan` checks the plan against the script. After a draft render, `p2v motion <job>` reads every frame of the MP4 with the narration timing and lists places to look at: a change that happens in one frame, a picture that stands still while the narration goes on, a block of text that arrives at once, a planned beat that is missing, late or shown before its cause. Each candidate comes with a strip of frames and the writer rules on it in `MOTION.md`. It is a diagnosis for a reader, not a score: more motion earns nothing, a planned hold is not a fault, and it does not gate check, verify, review or render. Jobs without a plan are read in legacy mode. See [the motion guide](references/motion.md).
 
 ## Which models
 

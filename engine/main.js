@@ -28,6 +28,7 @@ const STYLE = SCRIPT.style || {};
 // SEEN keeps where a string first showed: its scene and the time into that scene (`p2v check` compares it with the
 // sentence that first names it, so a label does not get ahead of the narration).
 const SEEN = new Map(), PX = new Map(); let REC = true, CUR = '', CURT = 0;
+const CUES = new Map();   // beats of the motion plan drawn with cue(): where each first showed (scene, time into the scene)
 // The size a string is drawn at, in output pixels (font size x canvas scale x the squeeze of fillText's maxWidth),
 // the largest seen (text that grows in or zooms is read at the size it settles at): `p2v check` refuses a gloss, a
 // condition or a line of text that is on screen but too small to read.
@@ -44,6 +45,7 @@ for (const fn of ['fillText', 'strokeText']) {
   };
 }
 window.onscreenText = () => [...SEEN].map(([text, [scene, t]]) => ({ text, scene, t: Math.round(t * 100) / 100, px: PX.get(text) || 0 }));
+window.cues = () => [...CUES.values()].map(([id, scene, t]) => ({ id, scene, t: Math.round(t * 100) / 100 }));
 // Portrait jobs only: every string drawn on the output canvas must lie inside SAFE, because platform UI covers the rest.
 // Checked on every call (text can move), with the canvas transform and fillText's maxWidth applied. One record per
 // string and scene keeps the largest overshoot in pixels. Shapes are not checked here: the verifier looks at the
@@ -228,7 +230,8 @@ export function renderAt(T) {
   const S = {
     t, dur: sc.dur, sents: sc.sents,
     // progress (0..1) through sentence k's window (sentence start -> next sentence start or scene end)
-    P(k, a = 0, b = 1) { const n = sc.sents.length; if (k >= n) return 0; const s0 = sc.sents[k].start, s1 = k + 1 < n ? sc.sents[k + 1].start : sc.dur; return seg(t, s0 + a * (s1 - s0), s0 + b * (s1 - s0)); }
+    P(k, a = 0, b = 1) { const n = sc.sents.length; if (k >= n) return 0; const s0 = sc.sents[k].start, s1 = k + 1 < n ? sc.sents[k + 1].start : sc.dur; return seg(t, s0 + a * (s1 - s0), s0 + b * (s1 - s0)); },
+    mark(id) { const key = sc.id + '\n' + id; if (REC && !CUES.has(key)) CUES.set(key, [String(id), sc.id, t]); }   // core.js cue()
   };
   if (obj.update) obj.update(S);
   if (obj.scene) { renderer.render(obj.scene, obj.camera); ctx.drawImage(glc, 0, 0); } else bg2d();
@@ -309,7 +312,7 @@ window.sheet = (Ts, cols = 2, w = 960, { safe = false } = {}) => {
   return c.toDataURL('image/jpeg', .82);
 };
 // Render every `step`-th frame without encoding and return the on-screen strings (fast text audit).
-window.scanText = (step = 3) => { SEEN.clear(); for (let f = 0; f < window.NFRAMES; f += step) { renderAt(f / FPS); if (PORTRAIT && f % (step * 5) === 0) measureFill(f / FPS); } return window.onscreenText(); };
+window.scanText = (step = 3) => { SEEN.clear(); CUES.clear(); for (let f = 0; f < window.NFRAMES; f += step) { renderAt(f / FPS); if (PORTRAIT && f % (step * 5) === 0) measureFill(f / FPS); } return window.onscreenText(); };
 // Pops: a part of the picture that is still, changes completely from one frame to the next, and is still again, with
 // nothing changing right next to it before or after (a bar growing or a line being drawn changes its neighbours: that
 // is motion, not a pop). Read at quarter size, captions, the label chip and the progress bar left out.
@@ -355,7 +358,7 @@ window.scanPops = (opt = {}) => {
   }
   REC = was; return found;
 };
-const postText = (mode, items) => VARIANT !== 'shorts' ? Promise.resolve() : fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items, ...(window.textAudit() || {}) }) });
+const postText = (mode, items) => VARIANT !== 'shorts' ? Promise.resolve() : fetch(`/text/${encodeURIComponent(JOB)}`, { method: 'POST', body: JSON.stringify({ mode, items, ...(window.textAudit() || {}), ...(CUES.size ? { cues: window.cues() } : {}) }) });
 window.READY = true;
 
 // Self-driving capture mode: any browser (Playwright, Aside tab, Chrome) can render the job.

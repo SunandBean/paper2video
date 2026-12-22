@@ -1,0 +1,17 @@
+{
+ "arxiv": "",
+ "title": "Motion fixture",
+ "lang": "en",
+ "seconds": [20, 30],
+ "tts": { "engine": "silent" },
+ "scenes": [
+  { "id": "title", "label": "", "s": [["Motion fixture: a plan, its scene, and the check.", "Motion fixture."]] },
+  { "id": "case", "label": "Worked case", "s": [
+    ["Two edits of the same clip sit side by side.", "Two edits."],
+    ["The candidate fades through a black frame where the reference blends.", "The candidate dips."],
+    ["So the added check marks the candidate as failed.", "So it fails."],
+    ["That verdict is the point of the example, and it stays on screen while it is read.", "It stays."]
+  ] },
+  { "id": "end", "label": "", "s": [["End of the fixture.", "End."]] }
+ ]
+}

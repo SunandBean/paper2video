@@ -150,7 +150,8 @@ if (preview) try {
   const audit = mergeAudit([await page.evaluate(() => window.textAudit())]);
   // Pops (a part of the picture that appears or changes in a single frame): every frame, at quarter size.
   const pops = await page.evaluate(() => window.scanPops());
-  fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items, ...audit, pops }, null, 1));
+  const cues = await page.evaluate(() => window.cues());   // beats drawn with cue(): none in a job without a motion plan, and then no key
+  fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'scan', at: new Date().toISOString(), items, ...audit, pops, ...(cues.length ? { cues } : {}) }, null, 1));
   console.log(`wrote ${path.join(B, 'onscreen.json')} (${items.length} strings, ${pops.length} pop(s))`);
   await browser.close(); srv.close(); process.exit(0);
 } catch (e) { bail('preview failed: ' + String(e.message || e).split('\n')[0]); }   // e.g. a template refusing its input
@@ -205,9 +206,13 @@ for (const p of pages) for (const it of await p.evaluate(() => window.onscreenTe
 }
 const items = [...seen].map(([text, v]) => ({ text, scene: v.scene, t: v.t, px: v.px })).sort((x, y) => order[x.scene] - order[y.scene]);
 const audit = mergeAudit(await Promise.all(pages.map(p => p.evaluate(() => window.textAudit()))));
+// beats drawn with cue(): each page saw part of the video, so keep the earliest time of each
+const cueMap = new Map();
+for (const p of pages) for (const c of await p.evaluate(() => window.cues())) { const k = c.scene + '\n' + c.id, old = cueMap.get(k); if (!old || c.t < old.t) cueMap.set(k, c); }
+const cues = [...cueMap.values()].sort((x, y) => order[x.scene] - order[y.scene] || x.t - y.t);
 // the pops come from the last preview (render does not look for them); `p2v check` already says when that preview is older than the files
 let pops; try { const o = JSON.parse(fs.readFileSync(path.join(B, 'onscreen.json'), 'utf8')); if (o.mode === 'scan' && Array.isArray(o.pops)) pops = o.pops; } catch {}
-if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit, ...(pops ? { pops } : {}) }, null, 1));   // a variant differs only in its end card: the first render's audit stands
+if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit, ...(pops ? { pops } : {}), ...(cues.length ? { cues } : {}) }, null, 1));   // a variant differs only in its end card: the first render's audit stands
 await browser.close();
 const t1 = Date.now();
 let r;

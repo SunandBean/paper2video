@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "scenes": {
+  "<scene id>": {
+   "order": "cause_first",
+   "beats": [
+    { "id": "setup", "at": "<scene id>.0", "role": "context", "change": "what the viewer sees appear or move" },
+    { "id": "step", "at": "<scene id>.1", "role": "cause", "change": "the thing that produces the result, shown happening" },
+    { "id": "outcome", "at": "<scene id>.2", "role": "result", "after": ["step"], "change": "what the step leads to", "text": ["the on-screen string that marks it"] },
+    { "id": "sit", "at": "<scene id>.3", "role": "hold", "change": "nothing moves: the result is read" }
+   ]
+  }
+ }
+}

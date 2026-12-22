@@ -1,0 +1,9 @@
+[
+ { "id": "title", "start": 0, "dur": 2.4, "sents": [{ "start": 0.4, "dur": 1.6, "sub": "Motion fixture: a plan, its scene, and the check." }] },
+ { "id": "case", "start": 2.4, "dur": 22.4, "sents": [
+   { "start": 0.4, "dur": 3.2, "sub": "Two edits of the same clip sit side by side." },
+   { "start": 4.0, "dur": 4.2, "sub": "The candidate fades through a black frame where the reference blends." },
+   { "start": 8.6, "dur": 3.4, "sub": "So the added check marks the candidate as failed." },
+   { "start": 12.4, "dur": 9.4, "sub": "That verdict is the point of the example, and it stays on screen while it is read." } ] },
+ { "id": "end", "start": 24.8, "dur": 2.4, "sents": [{ "start": 0.4, "dur": 1.6, "sub": "End of the fixture." }] }
+]

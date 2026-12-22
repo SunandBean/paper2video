@@ -301,6 +301,11 @@ export function drawMini(ctx, x, y, w, h, ci, ti, alpha = 1) {
 // ---------- 2D primitives that almost every job drew for itself (same signatures as in those jobs) ----------
 // fade(S, k, a, b): 0 -> 1 over the part [a, b] of sentence k's window, eased. The usual alpha of a thing that appears with a sentence.
 export const fade = (S, k, a = 0, b = .2) => eo(seg(S.P(k), a, b));
+// cue(S, id, k, a, b): fade(S, k, a, b) for a beat of the job's motion plan (motion.json "beats"). The player notes when
+// the beat first shows (build/onscreen.json "cues"), so `p2v motion` can compare the picture with the plan: a result
+// that shows before its cause, a beat that drifted into another sentence. A scene that never calls it is drawn and
+// recorded exactly as before.
+export const cue = (S, id, k, a = 0, b = .2) => { const v = fade(S, k, a, b); if (v > 0 && S.mark) S.mark(id); return v; };
 export function dot(ctx, x, y, r, color, a = 1) {
   if (a <= 0) return;
   ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();

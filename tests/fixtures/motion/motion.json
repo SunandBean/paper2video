@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "scenes": {
+  "case": {
+   "order": "cause_first",
+   "beats": [
+    { "id": "panels", "at": "case.0", "role": "context", "change": "two panels of the same clip appear" },
+    { "id": "dip", "at": "case.1", "role": "cause", "change": "the candidate panel fades through black" },
+    { "id": "verdict", "at": "case.2", "role": "result", "after": ["dip"], "change": "the badge turns to FAIL", "text": ["FAIL"] },
+    { "id": "sit", "at": "case.3", "role": "hold", "change": "nothing moves while the verdict is read" }
+   ]
+  }
+ }
+}

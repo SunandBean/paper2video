@@ -6,6 +6,13 @@
 #   p2v fetch <arxiv link|id> download paper + license, create the job folder
 #   p2v synthesis <folder> [--json] [--out DIR]   validate a pinned multi-paper storyboard; optionally export a new local job
 #   p2v story <job> [--json]  editorial pass on the opening, use case, limits and number density (not verification)
+#   p2v motion <job> --plan   (experimental) lint <job>/motion.json, the planned visual beats: what changes on screen with each
+#                             sentence, and which beat is the cause of which result (references/motion.md)
+#   p2v motion <job> [--out DIR] [--label NAME] [--no-strips] [--json]
+#                             (experimental) read the finished MP4 frame by frame with timing.json: one-frame changes, a still
+#                             picture under the narration, a block of text at once, planned beats that are missing or out of
+#                             order -> <job>/build/motion/ (MOTION_brief.md, motion.json, frame strips). Diagnostic only: no score,
+#                             and it gates nothing (not verification)
 #   p2v check <job>           mechanical claims check (must end FAIL 0, WARN 0)
 #   p2v status <job>          which step the job is at, and the next command
 #   p2v verify <job>          verification by a fresh subagent: writes <job>/build/VERIFY_brief.md and says whom to hand it to
@@ -290,6 +297,7 @@ case "$CMD" in
   fetch)   need_tools; [ -n "${1:-}" ] || { echo "usage: p2v fetch <arxiv link or id>"; exit 2; }; exec "$PY" "$ROOT/scripts/fetch_paper.py" "$@" ;;
   synthesis) exec "$SYSPY" -B "$ROOT/scripts/synthesis.py" "$@" ;;
   story)   exec "$SYSPY" "$ROOT/scripts/story.py" "$@" ;;
+  motion)  need_job "${1:-}"; exec node "$ROOT/scripts/motion.mjs" "$@" ;;
   check)   need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/check_claims.py" "$@" ;;
   tts)     need_tools; need_job "${1:-}"; exec "$PY" "$ROOT/scripts/tts.py" "$@" ;;
   preview) need_tools; need_job "${1:-}"; exec node "$ROOT/scripts/render.mjs" "$@" --preview ;;
@@ -313,7 +321,7 @@ case "$CMD" in
   collect) exec node "$ROOT/scripts/collect.mjs" ;;
   gpus)    exec node -e 'import(process.argv[1]).then(m => console.log(m.formatGpus()))' "$ROOT/scripts/gpu.mjs" ;;
   smoke)   smoke "$@" ;;
-  test)    "$SYSPY" -B "$ROOT/tests/test_synthesis.py" && "$SYSPY" -B "$ROOT/tests/test_synthesis_numbers.py" && "$SYSPY" "$ROOT/tests/test_story.py" && "$SYSPY" "$ROOT/tests/test_python.py" && "$SYSPY" "$ROOT/tests/test_review.py" && node "$ROOT/tests/test_illustration.mjs" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" && "$SYSPY" "$ROOT/tests/test_thumbnails.py" && node "$ROOT/tests/test_thumbnails.mjs" ;;
+  test)    "$SYSPY" -B "$ROOT/tests/test_synthesis.py" && "$SYSPY" -B "$ROOT/tests/test_synthesis_numbers.py" && "$SYSPY" "$ROOT/tests/test_story.py" && "$SYSPY" "$ROOT/tests/test_python.py" && "$SYSPY" "$ROOT/tests/test_review.py" && node "$ROOT/tests/test_illustration.mjs" && node "$ROOT/tests/test_server.mjs" && node "$ROOT/tests/test_frames.mjs" && node "$ROOT/tests/test_shorts.mjs" && "$SYSPY" "$ROOT/tests/test_thumbnails.py" && node "$ROOT/tests/test_thumbnails.mjs" && node "$ROOT/tests/test_motion.mjs" ;;
   run)     run_unattended "$@" ;;
   help|-h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) echo "p2v: unknown command '$CMD' (try: p2v help)"; exit 2 ;;
