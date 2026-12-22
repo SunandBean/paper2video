@@ -273,6 +273,17 @@ await t('a short (portrait) is refused for now', () => {
 });
 
 // ---------- the engine records cue() ----------
+await t('a render keeps the pops of the last preview, also a second render in a row', async () => {
+  const { carryPops } = await import('../scripts/lib.mjs');
+  const pops = [{ scene: 'a', t: 1.5, px: 1400 }], scan = { mode: 'scan', at: '2026-01-01T00:00:00.000Z', items: [], pops };
+  const first = { mode: 'render', at: '2026-01-02T00:00:00.000Z', items: [], ...carryPops(scan) };
+  assert.deepEqual(first.pops, pops); assert.equal(first.pops_at, scan.at);
+  const second = { mode: 'render', at: '2026-01-03T00:00:00.000Z', items: [], ...carryPops(first) };
+  assert.deepEqual(second.pops, pops); assert.equal(second.pops_at, scan.at, 'the time stays that of the preview that looked');
+  assert.deepEqual(carryPops({ mode: 'scan', at: 'x', items: [], pops: [] }), { pops: [], pops_at: 'x' }, 'a preview that found none is kept as none');
+  for (const none of [null, {}, { mode: 'render', items: [] }, { mode: 'scan', pops: 'no' }]) assert.deepEqual(carryPops(none), {}, 'no list: nothing is made up');
+});
+
 await t('fixture job: the engine records each cue(), and a scene without cue() keeps its onscreen.json keys', () => {
   const src = path.join(ROOT, 'tests', 'fixtures', 'motion'), mk = (id, edit = s => s) => {
     const J = path.join(jobs, id); fs.mkdirSync(path.join(J, 'build'), { recursive: true });

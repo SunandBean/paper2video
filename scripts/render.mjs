@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
-import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec, jobFormat, JOB_REF_RE, variantSuffix } from './lib.mjs';
+import { jobsDir, toolsRequire, mux, resolveFfmpeg, parseFrameSpec, jobFormat, JOB_REF_RE, variantSuffix, carryPops } from './lib.mjs';
 import { isPortrait } from '../engine/format.mjs';
 import { gpuLaunch, CPU_LAUNCH, isSoftware } from './gpu.mjs';
 
@@ -211,8 +211,8 @@ const cueMap = new Map();
 for (const p of pages) for (const c of await p.evaluate(() => window.cues())) { const k = c.scene + '\n' + c.id, old = cueMap.get(k); if (!old || c.t < old.t) cueMap.set(k, c); }
 const cues = [...cueMap.values()].sort((x, y) => order[x.scene] - order[y.scene] || x.t - y.t);
 // the pops come from the last preview (render does not look for them); `p2v check` already says when that preview is older than the files
-let pops; try { const o = JSON.parse(fs.readFileSync(path.join(B, 'onscreen.json'), 'utf8')); if (o.mode === 'scan' && Array.isArray(o.pops)) pops = o.pops; } catch {}
-if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit, ...(pops ? { pops } : {}), ...(cues.length ? { cues } : {}) }, null, 1));   // a variant differs only in its end card: the first render's audit stands
+let kept = {}; try { kept = carryPops(JSON.parse(fs.readFileSync(path.join(B, 'onscreen.json'), 'utf8'))); } catch {}
+if (!variantSuffix()) fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: 'render', at: new Date().toISOString(), items, ...audit, ...kept, ...(cues.length ? { cues } : {}) }, null, 1));   // a variant differs only in its end card: the first render's audit stands
 await browser.close();
 const t1 = Date.now();
 let r;

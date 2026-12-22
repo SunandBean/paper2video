@@ -13,7 +13,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isMain, resolveFfmpeg, mux, jobsDir, toolsDir, brandDir, JOB_REF_RE } from './lib.mjs';
+import { isMain, resolveFfmpeg, mux, jobsDir, toolsDir, brandDir, JOB_REF_RE, carryPops } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.ttf': 'font/ttf' };
@@ -49,7 +49,9 @@ export function startServer(port = 8765, { onDone, onListen } = {}) {
         } else if (kind === 'text') {
           const d = JSON.parse(body.toString('utf8'));
           fs.mkdirSync(B, { recursive: true });
-          fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: d.mode, at: new Date().toISOString(), items: d.items, ...(d.violations ? { violations: d.violations, smallest: d.smallest ?? null } : {}),
+          // a render in the browser (--manual) keeps the pops of the last preview, as the headless render does; a scan is a new preview
+          let kept = {}; if (d.mode !== 'scan') { try { kept = carryPops(JSON.parse(fs.readFileSync(path.join(B, 'onscreen.json'), 'utf8'))); } catch {} }
+          fs.writeFileSync(path.join(B, 'onscreen.json'), JSON.stringify({ mode: d.mode, at: new Date().toISOString(), items: d.items, ...kept, ...(d.violations ? { violations: d.violations, smallest: d.smallest ?? null } : {}),
             ...(d.scene_text ? { scene_text: d.scene_text } : {}), ...(d.first_frame ? { first_frame: d.first_frame } : {}), ...(d.figure_scale ? { figure_scale: d.figure_scale } : {}), ...(d.captions ? { captions: d.captions } : {}), ...(d.figure_labels ? { figure_labels: d.figure_labels } : {}), ...(d.fill ? { fill: d.fill } : {}), ...(Array.isArray(d.cues) && d.cues.length ? { cues: d.cues } : {}) }, null, 1));
         } else if (kind === 'fail') {
           status[job] = { ...(status[job] || {}), state: 'error', error: body.toString('utf8').slice(0, 4000) };

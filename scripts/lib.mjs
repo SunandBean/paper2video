@@ -112,6 +112,15 @@ export function mediaSeconds(file, ffmpeg) {
 
 // What `ffmpeg -i` says about a media file: { seconds, vcodec, width, height, fps, pixfmt, acodec, sampleRate, channels, lines }.
 // Fields ffmpeg does not report are null. `lines` are the Duration and Stream lines as printed.
+// `p2v preview` looks for things that pop up in one frame and writes them to onscreen.json; a render does not look, it keeps
+// the list. It keeps it from any earlier onscreen.json (a preview's, or a render's that kept it), with the time of the
+// preview that found them, so a second render in a row does not drop what `p2v check` reads.
+export function carryPops(prev) {
+  if (!prev || typeof prev !== 'object' || !Array.isArray(prev.pops)) return {};
+  const at = prev.mode === 'scan' ? prev.at : prev.pops_at;
+  return { pops: prev.pops, ...(at ? { pops_at: at } : {}) };
+}
+
 export function mediaInfo(file, ffmpeg) {
   const err = spawnSync(ffmpeg, ['-hide_banner', '-i', file], { encoding: 'utf8' }).stderr || '';
   const v = /Stream #[^\n]*Video: (\w+)[^\n]*?, (\w+)(?:\([^)]*\))?, (\d+)x(\d+)[^\n]*?, ([\d.]+) fps/.exec(err), a = /Stream #[^\n]*Audio: (\w+)[^\n]*?, (\d+) Hz, (\w+)/.exec(err);
