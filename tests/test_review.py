@@ -23,7 +23,7 @@ def make_job(base, name, scenes, claims, schema=2, onscreen=None, js='export con
     w = lambda f, s: open(os.path.join(J, f), 'w', encoding='utf-8').write(s)
     w('paper/paper.txt', '=== page 1 ===\n' + PAPER)
     w('paper/meta.json', json.dumps({'license': 'CC BY 4.0', 'title': 'T'}))
-    w('script.json', json.dumps({'lang': 'en', 'scenes': scenes}))
+    w('script.json', json.dumps({'lang': 'en', 'seconds': [240, 300], 'scenes': scenes}))   # these jobs are a few seconds long: the length they were written under, made explicit (test_length_window tests the default)
     doc = {'claims': claims, 'allow_numbers': {'4.0': 'license version', '2.0': 'license version'}}
     if schema: doc['schema'] = schema
     if settings is not None: doc['settings'] = settings
@@ -326,6 +326,38 @@ class Explanation(unittest.TestCase):
             json.dump(doc, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'timing.json')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
             _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
 
+    def test_length_window(self):
+        # default: 300 s, and 290 to 310 s passes, both ends included; under and over are WARN (measured from timing.json)
+        long = ' '.join(['word'] * 20)
+        scenes = [{'id': 's' + 'abcdefghijkl'[i], 's': [['A sentence.', long]] * 3} for i in range(11)] + [SCENES[1]]     # 663 words: about 296 s by estimate
+        def at(J, total, seconds=None):
+            doc = json.load(open(os.path.join(J, 'script.json'))); doc.pop('seconds', None)
+            if seconds: doc['seconds'] = seconds
+            json.dump(doc, open(os.path.join(J, 'script.json'), 'w'))
+            json.dump([{'id': 'sa', 'start': 0, 'dur': 100}, {'id': 'sb', 'start': 100, 'dur': total - 100}], open(os.path.join(J, 'build', 'timing.json'), 'w'))
+            os.utime(os.path.join(J, 'build', 'onscreen.json'))
+        with tempfile.TemporaryDirectory() as d:
+            J = make_job(d, 'j', scenes, [], onscreen=END)
+            for total, want in ((289, 'the video is 289 s; the target is 300 s and 290 to 310 s passes. Add about'), (289.9, 'the video is 289.90 s;'), (289.96, 'the video is 289.96 s;'),
+                                (290, None), (300, None), (310, None), (310.2, 'the video is 310.20 s; the target is 300 s and up to 310 s passes (from 290 s)'),
+                                (311, 'the video is 311 s; the target is 300 s and up to 310 s passes (from 290 s)')):
+                at(J, total); _, out = check(d, 'j')
+                if want is None: self.assertIn('FAIL 0  WARN 0', out, total)
+                else:
+                    self.assertIn(want, out, total); self.assertIn('FAIL 0  WARN 1', out, total)
+                    self.assertIn('no added silence, no filler sentence, no slower or faster voice', out, total)
+            # another length was asked for: the older rule, unchanged (nothing under the minimum, 10 s over the maximum passes)
+            for total, sec, warn in ((120, [150, 180], False), (170, [150, 180], False), (190, [150, 180], False), (191, [150, 180], True), (250, [240, 300], False), (310, [240, 300], False), (311, [240, 300], True)):
+                at(J, total, sec); _, out = check(d, 'j')
+                self.assertIn('FAIL 0  WARN 1' if warn else 'FAIL 0  WARN 0', out, (total, sec))
+                if warn: self.assertIn(f'the target is {sec[1]} s and up to {sec[1] + 10} s passes (script.json "seconds")', out)
+            # before tts: the word count is an estimate and only warns of a script that is clearly short
+            doc = json.load(open(os.path.join(J, 'script.json'))); doc.pop('seconds', None); json.dump(doc, open(os.path.join(J, 'script.json'), 'w'))
+            os.remove(os.path.join(J, 'build', 'timing.json')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+            _, out = check(d, 'j'); self.assertIn('FAIL 0  WARN 0', out)
+            doc['scenes'] = doc['scenes'][:9] + doc['scenes'][-1:]; json.dump(doc, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+            _, out = check(d, 'j'); self.assertIn('an estimate, and only the measured length counts (290 to 310 s, target 300 s)', out)
+
     def test_label_on_screen(self):
         op = {'id': 'o1', 'kind': 'opinion', 'text': 'suits offline use', 'used_in': ['a.1'], 'on_screen_label': "yellow tag 'our view' on the card"}
         with tempfile.TemporaryDirectory() as d:
@@ -596,7 +628,7 @@ class Readers(unittest.TestCase):
             open(os.path.join(J, 'VERIFY.md'), 'w').write(verify_md(dg, ['c1', 'flow', 'viewer', 'screen', 'licensing'], overall='FIX-AND-RERUN', verdict='misleading'))
             self.assertEqual(run(d, 'verify', 'j')[0], 1)                    # fixes are due: nothing to hand to a verifier yet
             scenes = json.loads(json.dumps(SCENES)); scenes[1]['s'][0] = ['Thank you for watching.', 'Thank you for watching.']
-            json.dump({'lang': 'en', 'scenes': scenes}, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+            json.dump({'lang': 'en', 'seconds': [240, 300], 'scenes': scenes}, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
             code, out = run(d, 'verify', 'j'); self.assertEqual(code, 5, out); self.assertIn('same verifier as before', out)
             brief = open(os.path.join(J, 'build', 'VERIFY_brief.md')).read()
             self.assertIn('This is round 2', brief); self.assertIn('- sentences: end.0', brief); self.assertIn('- claims: none', brief); self.assertIn('- scene files: none', brief)
@@ -606,7 +638,7 @@ class Readers(unittest.TestCase):
             code, out = run(d, 'verify', 'j'); self.assertEqual(code, 0, out)
             # round 3: the sentence that says c1's number changes, so c1 needs a row in that round; a row of an earlier round is not enough
             scenes[0]['s'][0] = ['Accuracy is 60.9 on ImageNet validation with the base model.'] * 2
-            json.dump({'lang': 'en', 'scenes': scenes}, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
+            json.dump({'lang': 'en', 'seconds': [240, 300], 'scenes': scenes}, open(os.path.join(J, 'script.json'), 'w')); os.utime(os.path.join(J, 'build', 'onscreen.json'))
             self.assertEqual(run(d, 'verify', 'j')[0], 5); d3 = digest(d, 'j')
             self.assertIn('for every fix you confirm: c1', open(os.path.join(J, 'build', 'VERIFY_brief.md')).read())
             tail = lambda rows: f'\n## Round 3\ninputs: {d3}\n| item | layer | verdict | note | fix |\n|---|---|---|---|---|\n{rows}\noverall: PASS\n'

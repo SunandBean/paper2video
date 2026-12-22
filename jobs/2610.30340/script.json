@@ -2,6 +2,7 @@
  "arxiv": "2610.30340",
  "title": "Foundation4D: Towards a unified perception and reconstruction model for autonomous vehicles",
  "lang": "en",
+ "seconds": [240, 300],
  "tts": {
   "engine": "kokoro",
   "voice": "af_heart",

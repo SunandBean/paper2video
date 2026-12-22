@@ -86,8 +86,10 @@ gloss in footnote type is on screen and still not read); any line of text of 4 c
 `on_screen_label` is in no subtitle and no on-screen string of the scenes that use it (a label may describe the tag,
 "yellow tag 'our view'": then the quoted words have to be there).
 
-Length (same schema). WARN when the video runs more than 10 s over the maximum of `script.json` `"seconds": [min, max]`
-(default `[240, 300]`; the maximum is what the script is written for, and 10 s either way is not worth a cut sentence):
+Length (same schema). A full video is written for 300 s, and 290 to 310 s passes (both ends included): WARN under 290 s
+and over 310 s. When another length was asked for, `script.json` has `"seconds": [min, max]` and the rule is the older one:
+WARN only when the video runs more than 10 s over that maximum. Shorts have their own length (45-60 s). The length is
+reached with what is said: no added silence, no filler sentence, no change of voice speed. It is
 measured from `build/timing.json` once narration exists, estimated from the word count before that (English), with the
 number of words to cut.
 

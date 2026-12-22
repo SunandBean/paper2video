@@ -558,15 +558,26 @@ def term_gaps(J, C, script):
 
 
 # ---------- length ----------
-SECONDS = (240, 300)     # the default length of a full video; script.json "seconds": [min, max] overrides it
-SLACK = 10               # seconds over the maximum that pass: the length is a target to write for, not a line to cut a sentence at
+SECONDS = (290, 310)     # the default length of a full video: 5 minutes, give or take 10 s, both ends included
+LEGACY_SECONDS = (240, 300)   # the default before the 5-minute window; still the rule for synthesis jobs
+TARGET = 300             # what the script is written for when script.json has no "seconds"
+SLACK = 10               # with script.json "seconds": [min, max]: seconds over that maximum that pass (a target to write for, not a line to cut a sentence at)
+EST_SLACK = 10           # the word-count estimate is rough: it only warns of a short script this far under the window
 WORDS_PER_SECOND = 2.28  # English narration with the default voice, measured over the finished videos
+NO_PADDING = 'Change what is said, not the clock: no added silence, no filler sentence, no slower or faster voice.'
+
+def _s(x): return f'{x:.0f}' if abs(x - round(x)) < 0.05 else f'{x:.1f}'
 
 def length_gap(J, script):
-    """(status, message) when the video is longer than its limit, measured from build/timing.json when that is not
-    older than script.json, else estimated from the narration words (English only). None when it fits."""
-    lim = script.get('seconds') if isinstance(script.get('seconds'), list) and len(script.get('seconds')) == 2 else SECONDS
-    hi = float(lim[1])
+    """(status, message) when the video is outside its length, measured from build/timing.json when that is not older
+    than script.json, else estimated from the narration words (English only). None when it fits.
+    Default (no script.json "seconds"): 290 to 310 s, both included, and a video under or over it is a WARN.
+    With script.json "seconds": [min, max] (another length was asked for), and for a synthesis job: only more than
+    10 s over max is a WARN. Shorts are measured by check_short.py, not here."""
+    lim = script.get('seconds') if isinstance(script.get('seconds'), list) and len(script.get('seconds')) == 2 else None
+    if lim is None and os.path.exists(os.path.join(J, 'sources.json')): lim = LEGACY_SECONDS   # a synthesis job (compiled from a manifest) keeps the older rule
+    given = lim is not None
+    lo, hi, target = (None, float(lim[1]) + SLACK, float(lim[1])) if given else (float(SECONDS[0]), float(SECONDS[1]), float(TARGET))
     words = sum(len(tts.split()) for _, _, _, tts in sentences(script))
     by_scene = {s['id']: sum(len(x[1].split()) for x in s.get('s', [])) for s in script.get('scenes', [])}
     tf, sf = os.path.join(J, 'build', 'timing.json'), os.path.join(J, 'script.json')
@@ -576,19 +587,33 @@ def length_gap(J, script):
             tm = json.load(open(tf, encoding='utf-8'))
             total = max(float(t.get('start', 0)) + float(t.get('dur', 0)) for t in tm)
             secs = {t.get('id'): float(t.get('dur', 0)) for t in tm}
+            if total <= 0: total = None   # an empty timing file measures nothing: fall back to the word estimate
         except (OSError, ValueError, TypeError, AttributeError): total = None
+    passes = f'the target is {target:.0f} s and up to {hi:.0f} s passes' + ('' if given else f' (from {lo:.0f} s)') + ' (script.json "seconds")'
     # where to cut: the longest scenes. A fix that added a sentence is paid for in its own scene first.
     scenes = script.get('scenes', [])
     longest = sorted((s['id'] for s in scenes[1:-1] if s['id'] in secs), key=lambda k: -secs[k])[:3]
     where = ' Longest scenes: ' + ', '.join(f'{k} {secs[k]:.0f} s ({by_scene.get(k, 0)} words)' for k in longest) + '. A fix that added words is paid for in its own scene first' if longest else ''
+    shortest = sorted((s['id'] for s in scenes[1:-1] if s['id'] in secs), key=lambda k: secs[k])[:3]
+    room = ' Shortest scenes: ' + ', '.join(f'{k} {secs[k]:.0f} s ({by_scene.get(k, 0)} words)' for k in shortest) + '.' if shortest else ''
+    add = ('a step the script skips, a condition of a result, a worked number, a limit the paper states. Every added sentence needs its claim. ' + NO_PADDING)
     if total is not None:
-        if total <= hi + SLACK: return None
-        return ('WARN', f'the video is {total:.0f} s; the target is {hi:.0f} s and up to {hi + SLACK:.0f} s passes (script.json "seconds"). Cut about {max(5, round((total - hi) * words / total))} words of narration: '
-                        'move glosses and conditions from the sentence to the screen, drop a detail, or drop a scene.' + where)
+        # 289.96 s must not print as "290 s" next to "290 to 310 s passes": near a limit, show the hundredths
+        shown = _s(total) if all(abs(total - b) >= 0.5 for b in (lo, hi) if b is not None) else f'{total:.2f}'
+        if total > hi:
+            return ('WARN', f'the video is {shown} s; {passes}. Cut about {max(5, round((total - target) * words / total))} words of narration: '
+                            'move glosses and conditions from the sentence to the screen, drop a detail, or drop a scene.' + where + ('' if given else '. ' + NO_PADDING))
+        if lo is not None and total < lo:
+            return ('WARN', f'the video is {shown} s; the target is {target:.0f} s and {lo:.0f} to {hi:.0f} s passes. Add about {max(5, round((target - total) * words / total))} words of narration that explain something: ' + add + room)
+        return None
     if not str(script.get('lang', 'en')).lower().startswith('en') or not words: return None
     est = words / WORDS_PER_SECOND + 5
-    if est <= hi + SLACK: return None
-    return ('WARN', f'about {est:.0f} s of narration by word count ({words} words); the target is {hi:.0f} s and up to {hi + SLACK:.0f} s passes (script.json "seconds"). Cut about {round((est - hi) * WORDS_PER_SECOND)} words before running tts.' + where)
+    if est > hi:
+        return ('WARN', f'about {est:.0f} s of narration by word count ({words} words); {passes}. Cut about {round((est - target) * WORDS_PER_SECOND)} words before running tts.' + where)
+    if lo is not None and est < lo - EST_SLACK:
+        return ('WARN', f'about {est:.0f} s of narration by word count ({words} words): an estimate, and only the measured length counts ({lo:.0f} to {hi:.0f} s, target {target:.0f} s). '
+                        f'About {round((target - est) * WORDS_PER_SECOND)} more words would reach the target: ' + add + room)
+    return None
 
 
 # ---------- labels of derived and opinion claims ----------
