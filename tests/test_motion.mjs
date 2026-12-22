@@ -288,6 +288,14 @@ await t('fixture job: the engine records each cue(), and a scene without cue() k
   assert.ok(at.panels < at.dip && at.dip < at.verdict, JSON.stringify(on.cues));
   const J2 = mk('fxbad', s => s.replace('export { case_good as case };', 'export { case_bad as case };')); node('render.mjs', ['fxbad', '--preview']);
   const bad = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(J2, 'build', 'onscreen.json'), 'utf8')).cues.map(c => [c.id, c.t])); assert.ok(bad.verdict < bad.dip);
+  // beats inside templates: the title card, its picture (art gets S), a chart, its groups one by one, the end card
+  const J4 = mk('fxtpl', s => s.replace("import { C, txt,", "import { titleCard, endCard, groupBars } from '/engine/templates.js';\nimport { C, txt,")
+    .replace(/export const title = .*\n/, "export const title = () => titleCard({ title: 'Motion fixture', cue: 'title-card', art: (ctx, box, t, a, S) => { rrect(ctx, box.x, box.y, 200, 200, 8, '#7fc4e8', null, 0, cue(S, 'art', 0, .5, .7)); } });\n")
+    .replace(/export const end = .*\n?/, "export const end = () => { const bars = groupBars({ groups: [{ label: 'a' }, { label: 'b' }], series: [{ name: 'x', color: '#7fc4e8' }], values: [[1], [2]], cue: 'chart', groupCues: ['ga', 'gb'], reveal: (S, gi) => gi === 0 ? 1 : (S.P(0) > .6 ? 1 : 0) }), card = endCard({ title: 'End', credits: false, cue: 'credits' }); return { draw(ctx, S) { card.draw(ctx, S); bars.draw(ctx, S); } }; };\n"));
+  const r4 = node('render.mjs', ['fxtpl', '--preview']); assert.equal(r4.status, 0, r4.stderr);
+  const tp = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(J4, 'build', 'onscreen.json'), 'utf8')).cues.map(c => [c.scene + '/' + c.id, c.t]));
+  for (const k of ['title/title-card', 'title/art', 'end/chart', 'end/ga', 'end/gb', 'end/credits']) assert.ok(k in tp, `${k} missing: ${JSON.stringify(tp)}`);
+  assert.ok(tp['title/title-card'] < tp['title/art'] && tp['end/chart'] <= tp['end/ga'] && tp['end/ga'] < tp['end/gb'], JSON.stringify(tp));
   const J3 = mk('fxplain', s => s.replace(/cue\(S, '[a-z]+', /g, 'fade(S, ')); node('render.mjs', ['fxplain', '--preview']);
   assert.ok(!('cues' in JSON.parse(fs.readFileSync(path.join(J3, 'build', 'onscreen.json'), 'utf8'))));
 });

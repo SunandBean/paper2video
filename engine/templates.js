@@ -11,11 +11,17 @@ const need = (ok, msg) => { if (!ok) throw new Error(`template input: ${msg}`); 
 // box = { x, y, w, h } (fade with a; t = seconds into the scene, for a slow loop). Draw it, do not paste a paper figure:
 // the drawing the method scene uses is often the right one (StreamingLLM: the KV cache streaming; VideoDex: a human
 // hand, then a robot hand). artLabel marks it as a drawing ('' when it shows the paper's own result).
-export function titleCard({ title, subtitle = '', note = '', tag: chipText = '', art = null, artLabel = 'illustration' }) {
+// A template draws inside itself, so a scene cannot wrap its parts in cue(). These options name the beat of the motion
+// plan (motion.json) that a part is, and the player records when it first shows (references/motion.md).
+const markCue = (S, id) => { if (id && S.mark) S.mark(id); };
+
+// cue: the beat that is the title arriving. art(ctx, box, t, a, S): S is there so the picture can draw its own beats with cue(S, ...).
+export function titleCard({ title, subtitle = '', note = '', tag: chipText = '', art = null, artLabel = 'illustration', cue: cueId = null }) {
   const half = typeof art === 'function', maxW = half ? 900 : 1680;
   return {
     draw(ctx, S) {
       const a1 = eo(seg(S.t, .2, 1.1)), a2 = eo(seg(S.t, .7, 1.6)), a3 = eo(seg(S.t, 1.1, 2)), a4 = eo(seg(S.t, .9, 2));
+      if (a1 > 0) markCue(S, cueId);
       const big = title.length > (half ? 14 : 22);
       txt(ctx, title, 120 - 30 * (1 - a1), 470, { size: big ? (half ? 72 : 84) : 120, weight: 800, alpha: a1, maxW });
       rrect(ctx, 124, 500, 220 * a1, 6, 3, C.green, null, 0, a1);
@@ -32,7 +38,7 @@ export function titleCard({ title, subtitle = '', note = '', tag: chipText = '',
       if (half && a4 > 0) {
         const box = { x: 1100, y: 190, w: 720, h: 560 };
         ctx.save(); ctx.beginPath(); ctx.rect(box.x - 20, box.y - 20, box.w + 40, box.h + 40); ctx.clip();
-        art(ctx, box, S.t, a4); ctx.restore();
+        art(ctx, box, S.t, a4, S); ctx.restore();
         if (artLabel) tag(ctx, artLabel, box.x + box.w, box.y + box.h + 44, a4, 'right');
       }
     }
@@ -139,7 +145,7 @@ export function flow({ boxes, sentence = 0, y = 700, note = '' }) {
 // The end card. It draws the credits itself from the paper's record and the job's voice (core.js creditLines:
 // authors, arXiv id, paper license, "not affiliated", narration voice), after any `lines` given; a credit that `lines`
 // already carries is not repeated. credits: false leaves them out (a fixture, or a card that is not the last scene).
-export function endCard({ title, lines = [], secs = 4.4, maxW = 1700, credits = true }) {
+export function endCard({ title, lines = [], secs = 4.4, maxW = 1700, credits = true, cue: cueId = null }) {
   secs = Math.max(secs, 4.4);
   const have = lines.join(' \n ').toLowerCase(), first = String((PAPER && PAPER.authors && PAPER.authors[0]) || '').split(',')[0].trim().toLowerCase();
   const dup = l => (/^arxiv /i.test(l) && /arxiv/.test(have)) || (/license:/i.test(l) && /licen[sc]e/.test(have)) || (/^not affiliated/i.test(l) && have.includes('not affiliated'))
@@ -149,6 +155,7 @@ export function endCard({ title, lines = [], secs = 4.4, maxW = 1700, credits = 
     draw(ctx, S) {
       const ea = eo(seg(S.t, S.dur - secs, S.dur - secs + .8));
       if (ea <= 0) return;
+      markCue(S, cueId);   // the beat that is the end card arriving
       ctx.save(); ctx.globalAlpha = ea; ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H); ctx.restore();
       // long titles shrink to fit the frame instead of running into its edges
       ctx.save(); ctx.font = `800 96px ${FONT}`; const tw = ctx.measureText(title).width; ctx.restore();
@@ -249,8 +256,11 @@ export function noisyTile(ctx, x, y, size, noise, seeds = [1], alpha = 1, { cell
 // highlight: series index drawn with value in bold; legend sits above the plot.
 // scaleNote replaces the "higher/lower is better" note when neither direction is "better" (e.g. an upper bound).
 export function groupBars({ heading = '', groups, series, values, min = 0, max, digits = 3, unit = '', lowerBetter = false,
-  sentence = 0, box = [100, 150, 1720, 700], highlight = -1, footnote = '', reveal = null, scaleNote = null }) {
+  sentence = 0, box = [100, 150, 1720, 700], highlight = -1, footnote = '', reveal = null, scaleNote = null, cue: cueId = null, groupCues = null }) {
+  // cue: the beat that is the chart arriving (frame, legend, axis). groupCues: one beat id per group (null to skip), recorded
+  // when that group's first bar starts to grow, so a result revealed group by group is measured where it shows.
   need(Array.isArray(groups) && groups.length && Array.isArray(series) && series.length, 'groupBars needs groups and series');
+  need(groupCues == null || (Array.isArray(groupCues) && groupCues.length === groups.length), `groupBars groupCues must list ${groups.length} beat ids (null to skip one)`);
   need(Array.isArray(values) && values.length === groups.length && values.every(r => Array.isArray(r) && r.length === series.length),
     `groupBars values must be ${groups.length} rows x ${series.length} columns`);
   const [x, y, w, h] = box;
@@ -260,6 +270,7 @@ export function groupBars({ heading = '', groups, series, values, min = 0, max, 
     draw(ctx, S) {
       const p = S.P(sentence), a = eo(seg(p, 0, .15));
       if (a <= 0) return;
+      markCue(S, cueId);
       panel(ctx, x, y, w, h, a);
       txt(ctx, heading, x + 36, y + 56, { size: 30, weight: 800, alpha: a, maxW: w * .55 });
       txt(ctx, (scaleNote ?? (lowerBetter ? 'lower is better' : 'higher is better')) + (min ? `  ·  axis starts at ${min}` : ''), x + w - 36, y + 56, { size: 20, color: C.gray, align: 'right', alpha: a });
@@ -284,6 +295,7 @@ export function groupBars({ heading = '', groups, series, values, min = 0, max, 
           const st = Math.min(.12, .5 / groups.length), gr = eo(seg(p, .1 + gi * st, .45 + gi * st)) * rv, bh = Math.max(0, (v - min) / (hi - min)) * ph * gr, bx = gx0 + si * (bw + 8);
           // a bar that has not grown yet is not drawn at full strength: its outline (highlight) would show as a line on the
           // baseline a frame or two before the fill rises. It comes in over its first 6 px.
+          if (bh > 0 && groupCues) markCue(S, groupCues[gi]);
           rrect(ctx, bx, py + ph - bh, bw, bh, 6, s.color, si === highlight ? C.white : null, 2, a * (rv > 0 ? 1 : 0) * clamp(bh / 6));
           txt(ctx, v.toFixed(digits) + unit, bx + bw / 2, py + ph - bh - 10, { size: bw < 60 ? 17 : 20, weight: si === highlight ? 800 : 600, align: 'center', color: si === highlight ? C.white : C.gray, alpha: a * clamp(gr * 3 - 2) });
         });

@@ -34,6 +34,10 @@ optional, and a job without one is read in legacy mode.
 - Draw a planned beat with `cue(S, id, k, a, b)` from `core.js`: it is `fade(S, k, a, b)`, and the player records when
   the beat first shows. `k` is the sentence, `a`..`b` the part of its window (0..1), so one sentence can carry
   several steps: `cue(S, 'dip', 1, .35, .6)` starts a third of the way in.
+- A template draws inside itself, so its beats are named by an option instead: `titleCard({ cue: 'title-card' })` and
+  `endCard({ cue: 'credits' })` (the card arriving), `groupBars({ cue: 'chart', groupCues: ['hard', 'medium', null] })`
+  (the chart arriving, then each group when its first bar starts to grow). The title card's picture gets the scene state
+  as a fifth argument, `art(ctx, box, t, a, S)`, so it can draw its own beats with `cue(S, ...)`.
 - The cause is on screen before its result. If the sentence says "A, so B", A arrives on the first clause and B on
   the second, not both with the first word.
 - One change at a time. Several panels that fade in together are one beat the eye cannot follow.

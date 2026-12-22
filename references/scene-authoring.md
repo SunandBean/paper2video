@@ -79,7 +79,7 @@ Preview the opening, one return to the object and the busiest result at small si
 - A picture built step by step brings each piece in with the sentence that names it (`S.P(k)`): a label that shows up a
   sentence early is a word the viewer reads before anyone says it. A chart or a set of panels may come in whole and be
   walked through. `p2v check` lists the early ones to rule on (rule `reveal`).
-- The title card carries the paper's key visual: `titleCard({ title, subtitle, tag, art: (ctx, box, t, a) => ... })` puts the
+- The title card carries the paper's key visual: `titleCard({ title, subtitle, tag, art: (ctx, box, t, a, S) => ... })` puts the
   text on the left and draws `art` inside `box` (`{ x, y, w, h }`, the right half) with fade `a`, tagged "illustration". It is
   one picture of the core idea that a viewer takes in within two seconds, drawn for this paper, not a paper figure pasted in:
   StreamingLLM shows its KV cache streaming (first tokens kept, the middle evicted), VideoDex a human hand and then a robot
